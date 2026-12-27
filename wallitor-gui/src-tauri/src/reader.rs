@@ -1,64 +1,41 @@
-use serde::{Serialize, Serializer};
-use std::collections::HashMap;
+use crate::handler::{local_metadata, IMPORT_PREFIX};
+use serde::Serialize;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-enum FileType {
-    File(String),
-    Directory(HashMap<String, FileType>),
-}
-
-impl Serialize for FileType {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        match self {
-            FileType::File(file) => serializer.serialize_str(file), // 文件只序列化路径
-            FileType::Directory(dir) => dir.serialize(serializer),  // 目录序列化为HashMap
-        }
-    }
-}
-
 #[derive(Serialize)]
 pub struct FileMap {
-    files: HashMap<String, FileType>, // 用于存储文件名和路径
+    // Keep the existing IPC shape: absolute directory -> file name -> absolute path.
+    files: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl FileMap {
-    pub fn new() -> FileMap {
-        FileMap {
-            files: HashMap::new(),
-        }
-    }
-
-    fn read_resource(&self, p: &Path) -> std::io::Result<HashMap<String, FileType>> {
-        let mut files: HashMap<String, FileType> = HashMap::new();
-        for entry in fs::read_dir(p)? {
-            let dir = entry?;
+    pub fn read(root: &Path) -> std::io::Result<Self> {
+        let mut files = BTreeMap::new();
+        for dir in fs::read_dir(root)? {
+            let dir = dir?;
+            if dir.file_name().to_string_lossy().starts_with(IMPORT_PREFIX) {
+                continue;
+            }
             let path = dir.path();
-            if path.is_file() {
-                files.insert(
-                    path.file_name().unwrap().to_string_lossy().to_string(),
-                    FileType::File(path.to_string_lossy().to_string()),
-                );
+            if !local_metadata(&path).is_ok_and(|m| m.is_dir()) {
+                continue;
+            }
+            let mut contents = BTreeMap::new();
+            for entry in fs::read_dir(&path)? {
+                let file = entry?;
+                if local_metadata(&file.path()).is_ok_and(|m| m.is_file()) {
+                    contents.insert(
+                        file.file_name().to_string_lossy().into_owned(),
+                        file.path().to_string_lossy().into_owned(),
+                    );
+                }
+            }
+            if contents.contains_key("config.json") {
+                files.insert(path.to_string_lossy().into_owned(), contents);
             }
         }
-        Ok(files)
-    }
-
-    pub fn read_resourse_directory(&mut self, p: &Path) -> std::io::Result<()> {
-        for entry in fs::read_dir(p)? {
-            let dir = entry?;
-            let path = dir.path();
-            if path.is_dir() {
-                let resource = self.read_resource(path.as_path())?;
-                self.files.insert(
-                    path.to_string_lossy().to_string(),
-                    FileType::Directory(resource),
-                );
-            }
-        }
-        Ok(())
+        Ok(Self { files })
     }
 }

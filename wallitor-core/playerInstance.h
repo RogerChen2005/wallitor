@@ -1,5 +1,5 @@
 #pragma once
-#include <string>
+#include "framework.h"
 
-BOOL set_as_wallpaper(const char* window_title);
+BOOL set_as_wallpaper(HWND player);
 BOOL detectWindowMaximized();

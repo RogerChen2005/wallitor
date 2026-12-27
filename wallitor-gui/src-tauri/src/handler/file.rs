@@ -1,51 +1,31 @@
-use crate::handler::get_absolute_path;
+use super::{get_absolute_path, resource_dir, save_json, wallpaper};
 use crate::{reader, VERSION};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
-use std::fs;
-use std::path::Path;
+use std::{fs, io, path::Path};
 use tauri::ipc::Response;
 
 #[tauri::command]
-pub async fn get_file(path: String) -> Response {
-    let p = get_absolute_path(&path);
-    if let Ok(true) = fs::exists(&p) {
-        let data: Vec<u8> = fs::read(&p).unwrap();
-        return tauri::ipc::Response::new(data);
-    }
-    tauri::ipc::Response::new(String::from(""))
+pub async fn get_file(path: String) -> Result<Response, String> {
+    fs::read(get_absolute_path(&path)?)
+        .map(Response::new)
+        .map_err(|e| format!("无法读取文件：{e}"))
 }
 
 #[tauri::command]
-pub async fn read_resource_dir() -> String {
-    let mut file_map = reader::FileMap::new();
-    let path = get_absolute_path(&String::from(".\\resource"));
-    if let Ok(false) = fs::exists(&path) {
-        fs::create_dir(&path).expect("Can't create dir");
-    }
-    file_map
-        .read_resourse_directory(&path)
-        .expect("Can't read dir");
-    serde_json::to_string(&file_map).unwrap()
+pub async fn read_resource_dir() -> Result<String, String> {
+    let entries =
+        reader::FileMap::read(&resource_dir()?).map_err(|e| format!("无法读取资源库：{e}"))?;
+    serde_json::to_string(&entries).map_err(|e| format!("无法加载壁纸列表：{e}"))
 }
 
 #[tauri::command]
-pub async fn del_folder(path: String) -> bool {
-    let p = Path::new(&path);
-    if p.starts_with(".\\") {
-        let folder_path = get_absolute_path(&path);
-        if folder_path.is_dir() {
-            if let Ok(true) = fs::exists(&folder_path) {
-                if fs::remove_dir_all(&folder_path).is_ok() {
-                    return true;
-                }
-            }
-        }
-    }
-    false
+pub async fn del_folder(id: String) -> Result<bool, String> {
+    wallpaper::delete(&resource_dir()?, &id)?;
+    Ok(true)
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     title_bar: String,
     auto_start: bool,
@@ -53,8 +33,8 @@ pub struct Settings {
     version: String,
 }
 
-impl Settings {
-    fn new() -> Settings {
+impl Default for Settings {
+    fn default() -> Self {
         Settings {
             title_bar: String::from("win"),
             auto_start: false,
@@ -64,26 +44,53 @@ impl Settings {
     }
 }
 
-static SETTING_PATH: &str = "./settings.json";
+const SETTING_PATH: &str = "settings.json";
 
-#[tauri::command]
-pub async fn get_settings() -> String {
-    let setting_path = get_absolute_path(&String::from(SETTING_PATH));
-    if let Ok(file) = fs::read(setting_path) {
-        let mut settings: Settings = serde_json::from_slice(&file).unwrap();
-        settings.version = String::from(VERSION);
-        return json!(settings).to_string();
-    } else {
-        set_settings(Settings::new()).await;
-        return json!(Settings::new()).to_string();
+fn load_settings(path: &Path) -> Result<Settings, String> {
+    match fs::read(path) {
+        Ok(data) => {
+            let mut settings: Settings = serde_json::from_slice(&data)
+                .map_err(|e| format!("设置文件格式有误，已保留原文件：{e}"))?;
+            settings.version = VERSION.into();
+            Ok(settings)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let settings = Settings::default();
+            save_json(path, &settings).map_err(|e| format!("无法创建设置文件：{e}"))?;
+            Ok(settings)
+        }
+        Err(e) => Err(format!("无法读取设置文件：{e}")),
     }
 }
 
 #[tauri::command]
+pub async fn get_settings() -> Result<String, String> {
+    let settings = load_settings(&get_absolute_path(SETTING_PATH)?)?;
+    serde_json::to_string(&settings).map_err(|e| format!("无法加载设置：{e}"))
+}
+
+#[tauri::command]
 pub async fn set_settings(settings: Settings) -> bool {
-    let setting_path = get_absolute_path(&String::from(SETTING_PATH));
-    if fs::write(setting_path, json!(settings).to_string()).is_ok() {
-        return true;
+    get_absolute_path(SETTING_PATH).is_ok_and(|path| save_json(&path, &settings).is_ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_migrate_missing_fields_and_preserve_invalid_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTING_PATH);
+        assert!(load_settings(&path).unwrap().auto_pause);
+        assert!(path.is_file());
+        fs::write(&path, r#"{"auto_start":true,"version":"0.9"}"#).unwrap();
+        let settings = load_settings(&path).unwrap();
+        assert!(settings.auto_start && settings.auto_pause);
+        assert_eq!(settings.version, VERSION);
+
+        fs::write(&path, "{").unwrap();
+        assert!(load_settings(&path).is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), "{");
     }
-    false
 }

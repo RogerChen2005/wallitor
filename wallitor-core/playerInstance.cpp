@@ -1,64 +1,94 @@
 #include "pch.h"
 #include "playerInstance.h"
 
-HWND hWorkerw = NULL;
+namespace {
+    constexpr UINT createWorkerMessage = 0x052C;
 
-static BOOL CALLBACK EnumWindowsProc(_In_ HWND hwnd, _In_ LPARAM Lparam) {
-	HWND hDefView = FindWindowEx(hwnd, 0, L"SHELLDLL_DefView", 0);
-	if (hDefView != 0) {
-		hWorkerw = FindWindowEx(0, hwnd, L"WorkerW", 0);
-		return FALSE;		
-	}
-	return TRUE;
+    DWORD ownerProcess(HWND window) {
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        return process;
+    }
+
+    struct DesktopSearch {
+        DWORD shellProcess;
+        HWND worker;
+    };
+
+    BOOL CALLBACK findDesktopWorker(HWND window, LPARAM context) {
+        auto& search = *reinterpret_cast<DesktopSearch*>(context);
+        if (ownerProcess(window) == search.shellProcess &&
+            FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr)) {
+            // Older Explorer versions place a sibling WorkerW behind the icons.
+            HWND candidate = FindWindowExW(nullptr, window, L"WorkerW", nullptr);
+            if (candidate && ownerProcess(candidate) == search.shellProcess) {
+                search.worker = candidate;
+                return FALSE;
+            }
+        }
+        return TRUE;
+    }
+
+    HWND findWorker(HWND progman) {
+        // Newer Explorer versions host both the icons and WorkerW under Progman.
+        if (FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr)) {
+            HWND worker = FindWindowExW(progman, nullptr, L"WorkerW", nullptr);
+            if (worker && ownerProcess(worker) == ownerProcess(progman)) {
+                return worker;
+            }
+        }
+        DesktopSearch search{ ownerProcess(progman), nullptr };
+        EnumWindows(findDesktopWorker, reinterpret_cast<LPARAM>(&search));
+        return search.worker;
+    }
+
+    BOOL CALLBACK checkMaximized(HWND window, LPARAM context) {
+        if (IsWindowVisible(window) && !IsIconic(window) && IsZoomed(window)) {
+            *reinterpret_cast<BOOL*>(context) = TRUE;
+            return FALSE;
+        }
+        return TRUE;
+    }
 }
 
-BOOL try_find_worker(HWND hProgman,HWND hPlayer) {
-	HWND hWorkerW = FindWindowEx(hProgman, 0, L"WorkerW", 0);
-	if (hWorkerW != NULL) {
-		SetParent(hPlayer, hWorkerW);
-		return TRUE;
-	}
-	else return FALSE;
-}
+BOOL set_as_wallpaper(HWND player) {
+    if (!IsWindow(player) || ownerProcess(player) != GetCurrentProcessId()) {
+        return FALSE;
+    }
 
-HWND shell_in_progman(HWND hProgman) {
-	HWND hShell = FindWindowEx(hProgman, 0, L"SHELLDLL_DefView", 0);
-	return hShell;
-}
+    HWND progman = FindWindowW(L"Progman", nullptr);
+    if (!progman) return FALSE;
 
-BOOL set_as_wallpaper(const char* window_title) {
-	HWND hProgman = FindWindow(L"Progman", 0);// 找到PI窗口
-	SendMessageTimeout(hProgman, 0x052c, 0, 0, SMTO_NORMAL, 0x3e8, 0);// 给它发特殊消息
-	std::string tmp = window_title;
-	HWND hPlayer = FindWindowW(0, std::wstring(tmp.begin(), tmp.end()).c_str());// 找到视频窗口
-	if (hPlayer == NULL) return FALSE;
-	HWND hDefView = shell_in_progman(hProgman);
-	if (hDefView!=NULL) {
-		if (try_find_worker(hProgman, hPlayer)) {
-			ShowWindow(hDefView, SW_HIDE);
-			Sleep(0);
-			ShowWindow(hDefView, SW_SHOWNORMAL);
-			return TRUE;
-		}
-		else return FALSE;
-	}
-	else {
-		SetParent(hPlayer, hProgman);// 将视频窗口设苦为PM的子窗口
-		EnumWindows(EnumWindowsProc, 0);// 找到第二个workerw窗口并隐藏它
-		if (hWorkerw) {
-			ShowWindow(hWorkerw, SW_HIDE);
-			return TRUE;
-		}
-		return FALSE;
-	}
-}
+    HWND worker = findWorker(progman);
+    if (!worker) {
+        SendMessageTimeoutW(progman, createWorkerMessage, 0, 0,
+                            SMTO_ABORTIFHUNG, 1000, nullptr);
+        worker = findWorker(progman);
+    }
+    if (!worker || !IsWindow(worker)) return FALSE;
+    if (GetAncestor(player, GA_PARENT) == worker) return TRUE;
 
-static BOOL CALLBACK CheckMaximized(_In_ HWND hwnd, _In_ LPARAM Lparam) {
-	BOOL isMaximized = IsZoomed(hwnd);
-	if (isMaximized) return FALSE;
-	else return TRUE;
+    // SetParent does not change WS_POPUP / WS_CHILD for us.
+    const LONG_PTR style = GetWindowLongPtrW(player, GWL_STYLE);
+    SetLastError(ERROR_SUCCESS);
+    if (!SetWindowLongPtrW(player, GWL_STYLE, (style & ~WS_POPUP) | WS_CHILD)
+        && GetLastError() != ERROR_SUCCESS) {
+        return FALSE;
+    }
+
+    // A top-level window can have a null previous parent on success.
+    SetLastError(ERROR_SUCCESS);
+    const HWND previous = SetParent(player, worker);
+    if ((!previous && GetLastError() != ERROR_SUCCESS) ||
+        GetAncestor(player, GA_PARENT) != worker) {
+        SetWindowLongPtrW(player, GWL_STYLE, style);
+        return FALSE;
+    }
+    return TRUE;
 }
 
 BOOL detectWindowMaximized() {
-	return EnumWindows(CheckMaximized, 0);
+    BOOL found = FALSE;
+    EnumWindows(checkMaximized, reinterpret_cast<LPARAM>(&found));
+    return found;
 }

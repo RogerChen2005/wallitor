@@ -1,34 +1,26 @@
 [package]
 name = "wallitor-gui"
-version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+version = "1.0.1"
+description = "Dynamic video wallpapers for Windows"
 edition = "2021"
-
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
 name = "wallitor_gui_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.0.0-rc", features = [] }
+tauri-build = "2.8.1"
 
 [dependencies]
-tauri = { version = "2.0.0-rc", features = ["unstable", "tray-icon"] }
-tauri-plugin-shell = "2.0.0-rc"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-window-vibrancy = "0.5.2"
-tauri-plugin-fs = "2.0.0-rc"
-tauri-plugin-dialog = "2.0.0-rc"
-chrono = "0.4.38"
-libloading = "0.8.5"
-lazy_static = "1.5.0"
+tauri = { version = "2.13.1", features = ["tray-icon"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri-plugin-dialog = "2.9.0"
+chrono = "0.4.46"
+tempfile = "3.27.0"
 
-[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-autostart = "2.0.0-rc"
-tauri-plugin-single-instance = "2.0.0-rc"
-
-
+[target.'cfg(windows)'.dependencies]
+libloading = "0.9.1"
+window-vibrancy = "0.9.0"
+tauri-plugin-autostart = "2.7.0"
+tauri-plugin-single-instance = "2.5.5"
