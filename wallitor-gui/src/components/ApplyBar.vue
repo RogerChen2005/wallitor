@@ -1,244 +1,116 @@
-<template>
-    <div class="apply-bar-mask" v-if="visible_" @click.self="handleClose">
-        <div ref="bg" class="apply-bar-bg" :class="{
-            'apply-bar-left': position == 'left',
-            'apply-bar-right': position == 'right'
-        }">
-            <div class="apply-bar-content rowbox">
-                <img :src="cell.img" class="apply-bar-img">
-                <div class="apply-bar-title">{{ cell.config.name }}</div>
-                <div class="apply-bar-info colbox" style="align-items: center;">
-                    <div class="apply-bar-info-tag">
-                        类型
-                    </div>
-                    <div class="apply-bar-info-main">
-                        {{ cell.config.info.media_type }}
-                    </div>
-                </div>
-                <div class="apply-bar-info rowbox">
-                    <div class="apply-bar-info-tag">
-                        描述
-                    </div>
-                    <div class="apply-bar-info-main">
-                        {{ cell.config.info.description }}
-                    </div>
-                </div>
-                <div class="apply-bar-info colbox" style="align-items: center;">
-                    <div class="apply-bar-info-tag">
-                        创建时间
-                    </div>
-                    <div class="apply-bar-info-main">
-                        {{ (new Date(cell.config.info.created * 1000)).toLocaleString() }}
-                    </div>
-                </div>
-                <div class="apply-bar-info rowbox">
-                    <div class="apply-bar-info-tag">
-                        设置
-                    </div>
-                    <div class="apply-bar-info-main">
-                        <div class="apply-bar-settings colbox">
-                            <div>静音</div>
-                            <div><input type="checkbox" v-model="cell.config.option.mute" /></div>
-                        </div>
-                    </div>
-                </div>
-                <button class="apply-button" @click="apply">应用</button>
-            </div>
-            <div class="apply-bar-close" @click="handleClose">
-                <svg-icon name="close" color="var(--text-color)"></svg-icon>
-            </div>
-        </div>
-    </div>
-</template>
-
 <script setup lang="ts">
-import { defineProps, defineExpose, defineEmits, defineModel, watch, ref, type PropType, computed } from 'vue';
-type Position = "left" | "right";
-import type { Cell, Settings } from '@/ts/types'
-import { useStore } from 'vuex';
-import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-const appWindow = getCurrentWebviewWindow();
-const props = defineProps({
-    position: {
-        type: String as PropType<Position>,
-        default: "right"
-    },
+import { ref } from 'vue'
+import { ElButton, ElDrawer, ElMessage, ElSwitch } from 'element-plus'
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
+import { useWallpaperStore } from '@/store'
+import type { Cell } from '@/ts/types'
+import WallpaperCover from './WallpaperCover.vue'
+import SvgIcon from './SvgIcon.vue'
 
-})
-const store = useStore();
-const settings = computed<Settings>(() => store.state.settings)
-const visible = defineModel<boolean>();
-defineEmits(["submit"]);
-const visible_ = ref(false);
-const cell = ref<Cell>({
-    img: "",
-    path: "",
-    config: {
-        name: "",
-        info: {
-            description: "",
-            created: 0,
-            media_type: "Video",
-            entry_point: ""
-        },
-        option: {
-            mute: true
-        }
-    }
-})
-const bg = ref<HTMLDivElement | null>(null);
-defineExpose({ open })
-watch(() => visible.value, (val) => {
-    if (val) {
-        visible_.value = true;
-    }
-    else {
-        if (bg.value) bg.value.style.animation = `apply-bar-disappear-${props.position} .3s ease-in`;
-        setTimeout(() => { visible_.value = false }, 295);
-    }
-})
+const props = defineProps<{ cell: Cell }>()
+const emit = defineEmits<{ close: []; edit: [] }>()
+const store = useWallpaperStore()
+const visible = ref(true)
+const mute = ref(props.cell.config.option.mute)
+const error = ref('')
 
-function handleClose() {
-    visible.value = false;
-}
+async function apply() {
+  if (store.applying) return
+  error.value = ''
+  const { config } = props.cell
+  try {
+    await store.applyWallpaper({
+      ...props.cell,
+      config: { ...config, option: { ...config.option, mute: mute.value } }
+    })
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : String(reason)
+    return
+  }
 
-function open(conFig: Cell) {
-    cell.value = conFig;
-    visible.value = true;
-}
-
-function apply() {
-    let params: { [key: string]: string } = {
-        url: `${cell.value.path}\\res\\${cell.value.config.info.entry_point}`,
-        mute: `${cell.value.config.option.mute}`,
-        auto_pause: `${settings.value.auto_pause}`
-    }
-    store.dispatch("apply_wallpaper", {
-        url: `/video/?${(new URLSearchParams(params)).toString()}`,
-        title: "wallitor_video_playback"
-    }).then(() => appWindow.minimize())
+  emit('close')
+  try {
+    await getCurrentWebviewWindow().minimize()
+  } catch {
+    ElMessage.warning('已应用壁纸，窗口未能最小化。')
+  }
 }
 </script>
 
-<style>
-@keyframes apply-bar-appear-left {
-    0% {
-        transform: translate(-100%, -50%);
-    }
+<template>
+  <ElDrawer
+    v-model="visible"
+    title="壁纸详情"
+    class="wallitor-drawer"
+    size="min(380px, 100%)"
+    :show-close="!store.applying"
+    :close-on-click-modal="!store.applying"
+    :close-on-press-escape="!store.applying"
+    @closed="emit('close')"
+  >
+    <div class="cover"><WallpaperCover :cell="cell" /></div>
+    <h2>{{ cell.config.name }}</h2>
+    <p class="meta">
+      视频 · {{ new Date(cell.config.info.created * 1000).toLocaleDateString('zh-CN') }} 添加
+    </p>
+    <p v-if="cell.config.info.description" class="description">
+      {{ cell.config.info.description }}
+    </p>
+    <div class="mute">
+      本次播放静音
+      <ElSwitch v-model="mute" :disabled="store.applying" aria-label="本次播放静音" />
+    </div>
+    <template #footer>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <ElButton :disabled="store.applying" @click="emit('edit')">
+        <SvgIcon name="edit" />编辑
+      </ElButton>
+      <ElButton type="primary" :loading="store.applying" @click="apply">
+        {{ store.applying ? '正在应用…' : '应用壁纸' }}
+      </ElButton>
+    </template>
+  </ElDrawer>
+</template>
 
-    100% {
-        transform: translate(0, -50%);
-    }
+<style scoped>
+.cover {
+  aspect-ratio: 16 / 9;
+  background: #35547d;
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: 16px;
 }
 
-@keyframes apply-bar-appear-right {
-    0% {
-        transform: translate(100%, -50%);
-    }
-
-    100% {
-        transform: translate(0, -50%);
-    }
+p,
+h2 {
+  overflow-wrap: anywhere;
 }
 
-@keyframes apply-bar-disappear-left {
-    0% {
-        opacity: 100%;
-        transform: translate(0, -50%);
-    }
-
-    100% {
-        opacity: 0%;
-        transform: translate(-100%, -50%);
-    }
+.meta {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 4px;
 }
 
-@keyframes apply-bar-disappear-right {
-    0% {
-        opacity: 100%;
-        transform: translate(0, -50%);
-    }
-
-    100% {
-        opacity: 0%;
-        transform: translate(100%, -50%);
-    }
+.description {
+  margin-top: 14px;
+  white-space: pre-wrap;
 }
 
-.apply-bar-mask {
-    z-index: 200;
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
+.mute {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid var(--bd-color);
+  margin-top: 16px;
+  padding-top: 12px;
 }
 
-.apply-bar-bg {
-    border: solid var(--bd-color) 1px;
-    backdrop-filter: blur(30px) saturate(180%);
-    box-shadow: var(--shadow-edge-glow), var(--shadow);
-    background-color: var(--bg-color-alpha-darker);
-    border-radius: 8px;
-    transform: translate(0, -50%);
-    top: calc(50% + 15px);
-    position: absolute;
-    width: 50%;
-    height: 85%;
-}
-
-.apply-bar-content {
-    padding: 20px 15% 0 15%;
-    height: calc(100% - 40px);
-    width: 70%;
-    overflow: auto;
-    color: var(--text-color);
-}
-
-.apply-bar-img {
-    width: 100%;
-    border-radius: 7px;
-}
-
-.apply-bar-close {
-    position: absolute;
-    right: 0;
-    top: 0;
-    margin: 15px;
-    cursor: pointer;
-}
-
-.apply-bar-left {
-    left: 10px;
-    animation: apply-bar-appear-left .6s cubic-bezier(0, 0.6, 0.2, 1.0);
-}
-
-.apply-bar-right {
-    right: 10px;
-    animation: apply-bar-appear-right .6s cubic-bezier(0, 0.6, 0.2, 1.0);
-}
-
-.apply-bar-title {
-    font-size: 35px;
-    font-weight: 700;
-    margin-top: 5px;
-    margin-bottom: 5px;
-}
-
-.apply-bar-info-tag {
-    border-radius: 2px;
-    border: 1px solid var(--bd-color);
-    width: fit-content;
-    padding: 4px;
-    margin-top: 7px;
-    margin-bottom: 5px;
-    font-size: 12px;
-    font-weight: 200;
-    margin-right: 5px;
-}
-
-.apply-bar-info-main {
-    font-size: 15px;
-    font-weight: 500;
+.error {
+  color: var(--danger);
+  text-align: left;
+  margin-bottom: 12px;
+  max-height: 24vh;
+  overflow: auto;
 }
 </style>

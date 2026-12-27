@@ -1,162 +1,161 @@
-import { createStore } from 'vuex'
+import { ref } from 'vue'
+import { defineStore } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
-import type { ResourceDir, wpConfig, Cell, Settings } from '@/ts/types'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { emit } from '@tauri-apps/api/event'
-import { enable, isEnabled, disable } from '@tauri-apps/plugin-autostart'
-import { ElMessage } from 'element-plus'
+import { emitTo } from '@tauri-apps/api/event'
+import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
+import { AUTO_PAUSE, PLAYER } from '@/ts/playback'
+import type { Resource, ResourceDir, wpConfig, Cell, Settings } from '@/ts/types'
+import { switchWallpaper } from './player'
 
-function arrayBufferToString(buffer: ArrayBuffer): string {
-  const decoder = new TextDecoder('utf-8')
-  return decoder.decode(buffer)
+function releaseCovers(items: Cell[]) {
+  for (const { img } of items) if (img) URL.revokeObjectURL(img)
 }
 
-function check_auto_start(settings: Settings) {
-  const status = settings.auto_start
-  isEnabled().then((current) => {
-    if (current == true && status == false) {
-      disable().then(() =>
-        ElMessage({
-          type: 'success',
-          message: '已经禁用开机自启'
-        })
-      )
-    } else if (current == false && status == true) {
-      enable().then(() =>
-        ElMessage({
-          type: 'success',
-          message: '已经启用开机自启'
-        })
-      )
-    }
+async function loadCell([path, files]: [string, Resource]): Promise<Cell> {
+  const data = await invoke<ArrayBuffer>('get_file', { path: files['config.json'] })
+  const config: wpConfig = JSON.parse(new TextDecoder().decode(data))
+  if (
+    typeof config.name !== 'string' ||
+    !config.name ||
+    typeof config.info?.entry_point !== 'string' ||
+    !config.info.entry_point ||
+    typeof config.info.description !== 'string' ||
+    !Number.isFinite(config.info.created) ||
+    typeof config.option?.mute !== 'boolean'
+  ) {
+    throw new Error('壁纸配置不完整')
+  }
+
+  const preview = Object.keys(files).find((name) => /^preview\.(jpe?g|png|gif|webp)$/i.test(name))
+  let img = ''
+  if (preview) {
+    const cover = await invoke<ArrayBuffer>('get_file', { path: files[preview] }).catch(() => null)
+    if (cover) img = URL.createObjectURL(new Blob([cover]))
+  }
+  return { path, config, img }
+}
+
+export const useWallpaperStore = defineStore('wallpaper', () => {
+  const wpList = ref<Cell[]>([])
+  const currentPath = ref('')
+  const loading = ref(false)
+  const applying = ref(false)
+  const loadError = ref('')
+  const settings = ref<Settings>({
+    title_bar: 'win',
+    auto_pause: true,
+    auto_start: false,
+    version: '1.0.1'
   })
-}
 
-const support_ext = ['.jpg', '.png', '.gif', '.webp']
-const support_ext_map: { [key in (typeof support_ext)[number]]: string } = {
-  '.jpg': 'image/jpeg',
-  '.png': 'image/png',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp'
-}
+  let generation = 0
+  async function loadWallpapers() {
+    const current = ++generation
+    loading.value = true
+    loadError.value = ''
+    try {
+      const resource: ResourceDir = JSON.parse(await invoke<string>('read_resource_dir'))
+      const entries = Object.entries(resource.files)
+      const loaded = await Promise.allSettled(entries.map(loadCell))
+      const items = loaded.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value] : []
+      )
+      if (current !== generation) {
+        releaseCovers(items)
+        return
+      }
+      releaseCovers(wpList.value)
+      wpList.value = items
+      if (items.length < entries.length)
+        loadError.value = `有 ${entries.length - items.length} 个壁纸配置无法读取`
+    } catch (error) {
+      if (current === generation) loadError.value = String(error)
+    } finally {
+      if (current === generation) loading.value = false
+    }
+  }
 
-type VideoWindow = null | WebviewWindow
-export const store = createStore({
-  state() {
-    return {
-      wpList: [] as Cell[],
-      videoWindow: null as VideoWindow,
-      settings: {
-        title_bar: 'win',
-        auto_pause: true,
-        auto_start: false,
-        version: '1.0.0'
-      } as Settings
+  let busy = false
+  function checkIdle() {
+    if (applying.value || busy) throw new Error('正在处理壁纸，请稍后再试')
+  }
+
+  async function deleteWallpaper(cell: Cell) {
+    checkIdle()
+    if (currentPath.value === cell.path) throw new Error('请先停止播放或切换到其他壁纸')
+    const id = cell.path.split(/[\\/]/).pop()
+    if (!id) throw new Error('无效的壁纸目录')
+    busy = true
+    try {
+      if (!(await invoke<boolean>('del_folder', { id }))) throw new Error('删除失败')
+      await loadWallpapers()
+    } finally {
+      busy = false
     }
-  },
-  mutations: {
-    getWpList(state) {
-      state.wpList = []
-      invoke('read_resource_dir', {}).then((res) => {
-        const resource = JSON.parse(res as string) as ResourceDir
-        for (const id of Object.keys(resource.files)) {
-          const dir = resource.files[id]
-          if ('config.json' in dir)
-            invoke('get_file', {
-              path: `${id}\\config.json`
-            }).then((cfg) => {
-              const config: wpConfig = JSON.parse(arrayBufferToString(cfg as ArrayBuffer))
-              let hasPreview = false
-              for (const ext of support_ext) {
-                const filename = 'preview' + ext
-                if (filename in dir) {
-                  hasPreview = true
-                  invoke('get_file', {
-                    path: dir[filename]
-                  }).then((res) => {
-                    const binary_data_arr = new Uint8Array(res as number[])
-                    const blob = new Blob([binary_data_arr], {
-                      type: support_ext_map[ext]
-                    })
-                    const imageUrl = URL.createObjectURL(blob)
-                    invoke('get_file', {
-                      path: `${id}\\config.json`
-                    }).then((cfg) => {
-                      const config: wpConfig = JSON.parse(arrayBufferToString(cfg as ArrayBuffer))
-                      state.wpList.push({
-                        path: id,
-                        img: imageUrl,
-                        config: config
-                      })
-                    })
-                  })
-                }
-              }
-              if (!hasPreview) {
-                state.wpList.push({
-                  path: id,
-                  img: '',
-                  config: config
-                })
-              }
-            })
-        }
-      })
-    },
-    new_wallpaper_window(
-      state,
-      payload: {
-        title: string
-        url: string
-      }
-    ) {
-      const window_options = {
-        title: payload.title,
-        url: payload.url,
-        fullscreen: true,
-        shadow: false,
-        decorations: false,
-        transparent: true
-      }
-      state.videoWindow = new WebviewWindow(payload.title, window_options)
+  }
+
+  async function stopWallpaper() {
+    checkIdle()
+    busy = true
+    try {
+      const player = await WebviewWindow.getByLabel(PLAYER)
+      await player?.destroy()
+      currentPath.value = ''
+    } finally {
+      busy = false
     }
-  },
-  actions: {
-    async apply_wallpaper(
-      { state, commit },
-      payload: {
-        title: string
-        url: string
-      }
-    ) {
-      return new Promise<boolean>((resolve) => {
-        if (state.videoWindow) {
-          state.videoWindow.destroy().then(() => {
-            commit('new_wallpaper_window', payload)
-            resolve(true)
-          })
-        } else {
-          commit('new_wallpaper_window', payload)
-          resolve(true)
-        }
+  }
+
+  async function applyWallpaper(cell: Cell) {
+    checkIdle()
+    applying.value = true
+    try {
+      await switchWallpaper(cell, settings.value.auto_pause, () => {
+        currentPath.value = ''
       })
-    },
-    async get_settings({ state }) {
-      const settings = await invoke('get_settings')
-      state.settings = JSON.parse(settings as string) as Settings
-      check_auto_start(state.settings)
-      return
-    },
-    async set_settings({ state }, payload: Settings) {
-      state.settings = payload
-      const settings: boolean = await invoke('set_settings', {
-        settings: state.settings
-      })
-      if (state.settings.auto_pause) {
-        await emit('start_auto_pause')
-      } else await emit('stop_auto_pause')
-      check_auto_start(state.settings)
-      return settings
+      currentPath.value = cell.path
+    } finally {
+      applying.value = false
     }
+  }
+
+  async function loadSettings() {
+    settings.value = JSON.parse(await invoke<string>('get_settings'))
+    settings.value.auto_start = await isEnabled()
+  }
+
+  async function saveSettings(next: Settings) {
+    const previous = settings.value
+    const changeStartup = next.auto_start !== previous.auto_start
+    const changePause = next.auto_pause !== previous.auto_pause && currentPath.value
+    if (applying.value) throw new Error('请等壁纸切换完成后再保存')
+    if (changeStartup) await (next.auto_start ? enable() : disable())
+    try {
+      if (changePause) await emitTo(PLAYER, AUTO_PAUSE, next.auto_pause)
+      if (!(await invoke<boolean>('set_settings', { settings: next }))) {
+        throw new Error('无法写入设置文件')
+      }
+      settings.value = { ...next }
+    } catch (error) {
+      if (changeStartup) await (previous.auto_start ? enable() : disable())
+      if (changePause) await emitTo(PLAYER, AUTO_PAUSE, previous.auto_pause)
+      throw error
+    }
+  }
+
+  return {
+    wpList,
+    currentPath,
+    loading,
+    applying,
+    loadError,
+    settings,
+    loadWallpapers,
+    deleteWallpaper,
+    applyWallpaper,
+    stopWallpaper,
+    loadSettings,
+    saveSettings
   }
 })

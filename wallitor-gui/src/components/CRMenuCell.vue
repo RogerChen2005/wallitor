@@ -1,37 +1,24 @@
 <template>
-    <div class="cui-rmenu-cell-wrapper">
-        <div class="cui-rmenu-cell-icon">
-            <slot name="icon"></slot>
-        </div>
-        <slot></slot>
-    </div>
+  <button>
+    <SvgIcon :name="icon" color="currentColor" />
+    <slot />
+  </button>
 </template>
 
-<style>
-.cui-rmenu-cell-wrapper {
-    display: flex;
-    align-items: center;
-    flex-direction: row;
-    width: auto;
-    height: 30px;
-    margin: 5px;
-    border-radius: 3px;
-    transition: .5s;
-    background-color: var(--bg-color-solid);
-    font-size: 14px;
-    padding: 2px 7px 2px 2px;
-    cursor: pointer;
-}
+<script setup lang="ts">
+import SvgIcon from './SvgIcon.vue'
+defineProps<{ icon: string }>()
+</script>
 
-.cui-rmenu-cell-wrapper:hover {
-    background-color: var(--bg-color-alter);
+<style scoped>
+button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 7px;
+  padding: 7px 12px;
 }
-
-.cui-rmenu-cell-icon {
-    width: 30px;
-    height: 30px;
-    display: flex;
-    justify-content: center;
-    align-items: center;
+button:hover {
+  background: var(--bg-hover-fill);
 }
 </style>

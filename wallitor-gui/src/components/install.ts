@@ -1,14 +1,8 @@
-import SvgIcon from "./SvgIcon.vue";
-import type {App,Component} from 'vue'
-
-const global_components:{[key:string]:Component} = {
-    SvgIcon
-}
+import type { App } from 'vue'
+import SvgIcon from './SvgIcon.vue'
 
 export default {
-    install(app:App){
-       Object.keys(global_components).forEach((key)=>{
-        app.component(key,global_components[key]);
-       })
-    }
+  install(app: App) {
+    app.component('SvgIcon', SvgIcon)
+  }
 }

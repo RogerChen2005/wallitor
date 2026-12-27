@@ -1,16 +1,10 @@
 import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import 'element-plus/dist/index.css'
+import 'element-plus/theme-chalk/dark/css-vars.css'
+import '@/style/global.css'
 import App from './App.vue'
 import router from './router'
-import "virtual:svg-icons-register";
 import globalComponents from '@/components/install'
-import "@/style/global.css"
-import {store} from '@/store'
-import 'element-plus/theme-chalk/dark/css-vars.css'
 
-const app = createApp(App)
-
-app.use(router);
-app.use(globalComponents);
-app.use(store)
-
-app.mount('#app')
+createApp(App).use(createPinia()).use(router).use(globalComponents).mount('#app')
