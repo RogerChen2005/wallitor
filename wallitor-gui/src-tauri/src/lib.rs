@@ -14,6 +14,7 @@ pub fn run() {
         .setup(setup::init)
         .invoke_handler(tauri::generate_handler![
             handler::file::get_file,
+            handler::wallpaper::get_media,
             handler::file::read_resource_dir,
             handler::file::del_folder,
             handler::wallpaper::new_wallpaper,

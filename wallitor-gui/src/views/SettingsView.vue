@@ -55,7 +55,7 @@ async function save(change: Partial<Settings>) {
         <section>
           <div>
             <h3>最大化时自动暂停</h3>
-            <p>窗口最大化时暂停壁纸，返回桌面后恢复播放</p>
+            <p>窗口最大化时暂停视频和网页动画，返回桌面后恢复播放</p>
           </div>
           <ElSwitch
             aria-label="最大化时自动暂停"

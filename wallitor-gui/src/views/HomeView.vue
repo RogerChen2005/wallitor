@@ -22,11 +22,12 @@ const stopping = ref(false)
 const busy = computed(() => store.loading || deleting.value || stopping.value)
 const keyword = computed(() => query.value.trim().toLowerCase())
 const items = computed(() => {
-  const result = store.wpList.filter(({ config }) =>
-    [config.name, config.info.description, config.info.entry_point].some((value) =>
+  const result = store.wpList.filter(({ config }) => {
+    const type = config.info.media_type === 'html' ? 'html 网页' : 'video 视频'
+    return [config.name, config.info.description, config.info.entry_point, type].some((value) =>
       value.toLowerCase().includes(keyword.value)
     )
-  )
+  })
   return result.sort((a, b) => {
     if (sort.value === 'name')
       return a.config.name.localeCompare(b.config.name, 'zh-CN', { numeric: true })
@@ -84,7 +85,7 @@ async function remove(item?: Cell) {
   }
   try {
     await ElMessageBox.confirm(
-      `将永久删除「${item.config.name}」及其在壁纸库中的文件。原始视频不受影响。`,
+      `将永久删除「${item.config.name}」及其在壁纸库中的文件。原始文件不受影响。`,
       '删除壁纸',
       {
         confirmButtonText: '删除',
@@ -121,6 +122,7 @@ async function remove(item?: Cell) {
         clearable
         placeholder="搜索壁纸"
         aria-label="搜索壁纸"
+        title="按标题、描述、文件名或类型（视频、HTML）搜索"
         class="search"
       >
         <template #prefix>
@@ -192,7 +194,7 @@ async function remove(item?: Cell) {
     <div v-else-if="!store.wpList.length" class="notice">
       <img src="@/assets/landscape.svg" alt="" class="empty-art" />
       <h2>添加第一张动态壁纸</h2>
-      <p>选择本地视频，自定义封面和标题。</p>
+      <p>选择本地视频或单文件 HTML，自定义封面和标题。</p>
       <ElButton type="primary" @click="openEditor()">添加第一张壁纸</ElButton>
     </div>
     <div v-else-if="!items.length" class="notice">

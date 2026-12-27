@@ -2,7 +2,10 @@
   <article class="item-card" :class="{ current }" @contextmenu.prevent="menu">
     <button class="card-body" :title="cell.config.name" @click="emit('open')">
       <WallpaperCover :cell="cell" />
-      <span v-if="current" class="now-playing"><i></i>正在播放</span>
+      <span class="badges">
+        <span v-if="current" class="now-playing"><i></i>正在播放</span>
+        <span v-if="cell.config.info.media_type === 'html'" class="html-badge">HTML</span>
+      </span>
       <span class="item-card-title">{{ cell.config.name }}</span>
     </button>
     <button
@@ -91,13 +94,22 @@ function menu(event: MouseEvent) {
   font-size: 16px;
 }
 
+.badges {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 44px;
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
 .options,
-.now-playing {
+.now-playing,
+.html-badge {
   display: flex;
   align-items: center;
   justify-content: center;
-  position: absolute;
-  top: 10px;
   background: rgb(14 25 48 / 52%);
   color: white;
   backdrop-filter: blur(8px);
@@ -105,6 +117,8 @@ function menu(event: MouseEvent) {
 }
 
 .options {
+  position: absolute;
+  top: 10px;
   height: 28px;
   width: 28px;
   right: 10px;
@@ -117,8 +131,16 @@ function menu(event: MouseEvent) {
 .now-playing {
   padding: 4px 10px;
   gap: 6px;
-  left: 10px;
   font-size: 12px;
+}
+
+.html-badge {
+  background: rgb(25 40 82 / 76%);
+  padding: 4px 9px;
+  font:
+    600 11px/18px 'Segoe UI',
+    sans-serif;
+  letter-spacing: 0.5px;
 }
 
 .now-playing i {

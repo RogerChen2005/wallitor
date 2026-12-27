@@ -3,7 +3,7 @@ export interface wpConfig {
   info: Info
   option: Option
 }
-type WallpaperType = 'video' | 'Video'
+type WallpaperType = 'video' | 'Video' | 'html'
 export interface Info {
   media_type: WallpaperType
   description: string

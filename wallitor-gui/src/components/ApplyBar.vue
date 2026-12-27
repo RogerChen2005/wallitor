@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ElButton, ElDrawer, ElMessage, ElSwitch } from 'element-plus'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useWallpaperStore } from '@/store'
@@ -11,6 +11,7 @@ const props = defineProps<{ cell: Cell }>()
 const emit = defineEmits<{ close: []; edit: [] }>()
 const store = useWallpaperStore()
 const visible = ref(true)
+const isHtml = computed(() => props.cell.config.info.media_type === 'html')
 const mute = ref(props.cell.config.option.mute)
 const error = ref('')
 
@@ -21,7 +22,7 @@ async function apply() {
   try {
     await store.applyWallpaper({
       ...props.cell,
-      config: { ...config, option: { ...config.option, mute: mute.value } }
+      config: { ...config, option: { ...config.option, mute: isHtml.value || mute.value } }
     })
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
@@ -51,12 +52,14 @@ async function apply() {
     <div class="cover"><WallpaperCover :cell="cell" /></div>
     <h2>{{ cell.config.name }}</h2>
     <p class="meta">
-      视频 · {{ new Date(cell.config.info.created * 1000).toLocaleDateString('zh-CN') }} 添加
+      {{ isHtml ? 'HTML 网页' : '视频' }} ·
+      {{ new Date(cell.config.info.created * 1000).toLocaleDateString('zh-CN') }} 添加
     </p>
     <p v-if="cell.config.info.description" class="description">
       {{ cell.config.info.description }}
     </p>
-    <div class="mute">
+    <p v-if="isHtml" class="meta">{{ cell.config.info.entry_point }}</p>
+    <div v-else class="mute">
       本次播放静音
       <ElSwitch v-model="mute" :disabled="store.applying" aria-label="本次播放静音" />
     </div>

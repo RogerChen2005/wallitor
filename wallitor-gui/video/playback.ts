@@ -11,7 +11,7 @@ import {
 import { WallpaperPlayer } from './player'
 
 const player = new WallpaperPlayer(
-  (path) => invoke<ArrayBuffer>('get_file', { path }),
+  (id) => invoke<ArrayBuffer>('get_media', { id }),
   () => invoke<boolean>('any_zoomed')
 )
 

@@ -1,0 +1,17 @@
+[[permission]]
+identifier = "manage-wallpapers"
+description = "Manage the wallpaper library, read previews and change preferences."
+commands.allow = [
+    "get_file",
+    "read_resource_dir",
+    "new_wallpaper",
+    "edit_wallpaper",
+    "del_folder",
+    "get_settings",
+    "set_settings",
+]
+
+[[permission]]
+identifier = "play-wallpapers"
+description = "Read media by library ID, attach the player and detect maximized windows."
+commands.allow = ["get_media", "set_wallpaper", "any_zoomed"]

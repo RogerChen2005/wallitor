@@ -1,6 +1,13 @@
 import { emitTo, listen } from '@tauri-apps/api/event'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { PLAYER, SWITCH, TIMEOUT, type PlaybackRequest, type PlaybackResult } from '@/ts/playback'
+import {
+  PLAYER,
+  SWITCH,
+  TIMEOUT,
+  wallpaperId,
+  type PlaybackRequest,
+  type PlaybackResult
+} from '@/ts/playback'
 import type { Cell } from '@/ts/types'
 
 // Reuse the attached WebView. A new window receives its first request via its URL
@@ -9,7 +16,9 @@ export async function switchWallpaper(cell: Cell, autoPause: boolean, onClosed: 
   const existing = await WebviewWindow.getByLabel(PLAYER)
   const request: PlaybackRequest = {
     reply: `wallitor:result:${crypto.randomUUID()}`,
-    path: `${cell.path}\\res\\${cell.config.info.entry_point}`,
+    id: wallpaperId(cell.path),
+    filename: cell.config.info.entry_point,
+    kind: cell.config.info.media_type === 'html' ? 'html' : 'video',
     mute: cell.config.option.mute,
     autoPause,
     deadline: Date.now() + TIMEOUT

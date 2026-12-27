@@ -5,7 +5,9 @@ export const TIMEOUT = 30_000
 
 export interface PlaybackRequest {
   reply: string
-  path: string
+  id: string
+  filename: string
+  kind: 'video' | 'html'
   mute: boolean
   autoPause: boolean
   deadline: number
@@ -13,4 +15,10 @@ export interface PlaybackRequest {
 
 export interface PlaybackResult {
   error?: string
+}
+
+export function wallpaperId(path: string): string {
+  const id = path.split(/[\\/]/).pop()
+  if (!id) throw new Error('无效的壁纸目录')
+  return id
 }

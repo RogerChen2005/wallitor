@@ -96,7 +96,9 @@ describe('wallpaper replacement', () => {
       body: { append }
     })
     const request: PlaybackRequest = {
-      path: 'video.webm',
+      id: '1700000000',
+      kind: 'video',
+      filename: 'video.webm',
       mute: false,
       autoPause: true,
       reply: 'test',

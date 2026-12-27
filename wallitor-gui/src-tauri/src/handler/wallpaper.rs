@@ -2,8 +2,9 @@ use super::{local_metadata, resource_dir, save_json, IMPORT_PREFIX};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use tauri::ipc::Response;
 
 #[derive(Deserialize)]
 pub struct AddInfo {
@@ -33,13 +34,13 @@ struct Config {
     option: Opt,
 }
 
-// Both edits and deletion must identify one existing entry, never an arbitrary path.
+fn single_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['/', '\\', ':', '\0']) && !name.ends_with(['.', ' '])
+}
+
+// Always resolve the requested entry from the library, never an arbitrary path.
 fn open_entry(root: &Path, id: &str) -> Result<(PathBuf, Config), String> {
-    if id.is_empty()
-        || id.starts_with(IMPORT_PREFIX)
-        || id.contains(['/', '\\', ':', '\0'])
-        || id.ends_with(['.', ' '])
-    {
+    if !single_name(id) || id.starts_with(IMPORT_PREFIX) {
         return Err("壁纸 ID 必须是单个目录名".into());
     }
     let dir = root.join(id);
@@ -73,12 +74,77 @@ fn stage_preview(source: &Path, staging: &Path) -> io::Result<String> {
     Ok(name)
 }
 
+const MAX_HTML_BYTES: u64 = 20 * 1024 * 1024;
+
+fn media_type(path: &Path) -> Option<&'static str> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "html" | "htm" => Some("html"),
+        "mp4" | "webm" | "mkv" | "ts" | "flv" => Some("video"),
+        _ => None,
+    }
+}
+
+// Apply the same checks when opening an imported page that may have changed on disk.
+fn read_html(path: &Path) -> io::Result<Vec<u8>> {
+    let file = fs::File::open(path)?;
+    let too_large = || io::Error::new(io::ErrorKind::InvalidData, "HTML 壁纸不能超过 20 MiB");
+    if file.metadata()?.len() > MAX_HTML_BYTES {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_HTML_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_HTML_BYTES {
+        return Err(too_large());
+    }
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "HTML 壁纸必须使用 UTF-8 编码"))?;
+    if text.trim_start_matches('\u{feff}').trim().is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "HTML 壁纸内容为空",
+        ));
+    }
+    Ok(bytes)
+}
+
+fn read_media(root: &Path, id: &str) -> Result<Vec<u8>, String> {
+    let (dir, config) = open_entry(root, id)?;
+    let filename = &config.info.entry_point;
+    if !single_name(filename) {
+        return Err("壁纸入口必须是单个文件名".into());
+    }
+    let kind = media_type(Path::new(filename))
+        .filter(|kind| kind.eq_ignore_ascii_case(&config.info.media_type))
+        .ok_or("壁纸格式不受支持或与配置不匹配")?;
+    let res = dir.join("res");
+    let media = res.join(filename);
+    if !local_metadata(&res).is_ok_and(|m| m.is_dir())
+        || !local_metadata(&media).is_ok_and(|m| m.is_file())
+    {
+        return Err("壁纸文件不存在或不是普通文件".into());
+    }
+    if kind == "html" {
+        read_html(&media)
+    } else {
+        fs::read(media)
+    }
+    .map_err(|e| format!("无法读取壁纸：{e}"))
+}
+
+#[tauri::command]
+pub async fn get_media(id: String) -> Result<Response, String> {
+    read_media(&resource_dir()?, &id).map(Response::new)
+}
+
 fn import(root: &Path, info: AddInfo) -> io::Result<()> {
     let media = Path::new(&info.media);
+    let kind = media_type(media)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "壁纸格式不受支持"))?;
     let filename = media
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "视频文件名无效"))?;
+        .filter(|name| single_name(name))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "壁纸文件名无效"))?;
     let staging = tempfile::Builder::new()
         .prefix(IMPORT_PREFIX)
         .tempdir_in(root)?;
@@ -87,12 +153,17 @@ fn import(root: &Path, info: AddInfo) -> io::Result<()> {
         stage_preview(Path::new(&info.preview), folder)?;
     }
     fs::create_dir(folder.join("res"))?;
-    fs::copy(media, folder.join("res").join(filename))?;
+    let destination = folder.join("res").join(filename);
+    if kind == "html" {
+        fs::write(destination, read_html(media)?)?;
+    } else {
+        fs::copy(media, destination)?;
+    }
     let now = Local::now();
     let config = Config {
         name: info.name,
         info: Info {
-            media_type: String::from("video"),
+            media_type: kind.into(),
             description: info.description,
             created: now.timestamp(),
             entry_point: String::from(filename),
@@ -208,6 +279,119 @@ mod tests {
         dir
     }
 
+    fn add_info(media: &Path) -> AddInfo {
+        AddInfo {
+            name: "新壁纸".into(),
+            preview: String::new(),
+            media: media.to_str().unwrap().into(),
+            description: String::new(),
+        }
+    }
+
+    #[test]
+    fn import_and_edit_single_file_html_without_copying_siblings() {
+        for name in ["星空.HtMl", "clock.HTM"] {
+            let root = tempfile::tempdir().unwrap();
+            let source = tempfile::tempdir().unwrap();
+            let page = source.path().join(name);
+            let html = "\u{feff}<!doctype html><p>星空</p>";
+            fs::write(&page, html).unwrap();
+            fs::write(source.path().join("other.txt"), "other").unwrap();
+            import(root.path(), add_info(&page)).unwrap();
+
+            let folder = fs::read_dir(root.path())
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path();
+            let id = folder.file_name().unwrap().to_str().unwrap();
+            assert_eq!(fs::read_dir(folder.join("res")).unwrap().count(), 1);
+            edit(
+                root.path(),
+                EditInfo {
+                    path: folder.to_str().unwrap().into(),
+                    name: "更新".into(),
+                    description: String::new(),
+                    preview: String::new(),
+                    mute: true,
+                },
+            )
+            .unwrap();
+            let (_, config) = open_entry(root.path(), id).unwrap();
+            assert_eq!(config.info.media_type, "html");
+            assert_eq!(config.info.entry_point, name);
+            assert_eq!(read_media(root.path(), id).unwrap(), html.as_bytes());
+
+            fs::File::create(folder.join("res").join(name))
+                .unwrap()
+                .set_len(MAX_HTML_BYTES + 1)
+                .unwrap();
+            assert!(read_media(root.path(), id).unwrap_err().contains("20 MiB"));
+        }
+    }
+
+    #[test]
+    fn reject_empty_invalid_or_oversized_html_and_unsupported_media() {
+        let root = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let page = source.path().join("index.html");
+        for bytes in [b"".as_slice(), "\u{feff} \n\t".as_bytes(), b"\xff"] {
+            fs::write(&page, bytes).unwrap();
+            assert!(import(root.path(), add_info(&page)).is_err());
+        }
+        fs::File::create(&page)
+            .unwrap()
+            .set_len(MAX_HTML_BYTES + 1)
+            .unwrap();
+        assert!(import(root.path(), add_info(&page))
+            .unwrap_err()
+            .to_string()
+            .contains("20 MiB"));
+        let unsupported = source.path().join("index.html.txt");
+        fs::write(&unsupported, "text").unwrap();
+        assert!(import(root.path(), add_info(&unsupported)).is_err());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn read_media_requires_a_matching_local_entry_point() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = entry(root.path(), "video");
+        for name in ["a.MP4", "a.WebM", "a.mkv", "a.ts", "a.FLV"] {
+            assert_eq!(media_type(Path::new(name)), Some("video"));
+        }
+        assert_eq!(read_media(root.path(), "video").unwrap(), b"video");
+        assert!(read_media(root.path(), "../video").is_err());
+        fs::write(dir.join("a.mp4"), "outside res").unwrap();
+        fs::write(dir.join("res/a.html"), "<p>HTML</p>").unwrap();
+        fs::write(dir.join("res/a.txt"), "unsupported").unwrap();
+        let (_, mut config) = open_entry(root.path(), "video").unwrap();
+        for name in ["../a.mp4", r"..\a.mp4", r"C:\a.mp4", "a.txt", "a.html"] {
+            config.info.entry_point = name.into();
+            save_json(&dir.join("config.json"), &config).unwrap();
+            assert!(read_media(root.path(), "video").is_err(), "{name}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuse_links_in_media_paths() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let outside = source.path().join("a.mp4");
+        fs::write(&outside, "outside").unwrap();
+        let res = entry(root.path(), "video").join("res");
+        fs::remove_file(res.join("a.mp4")).unwrap();
+        symlink(outside, res.join("a.mp4")).unwrap();
+        assert!(read_media(root.path(), "video").is_err());
+        fs::remove_file(res.join("a.mp4")).unwrap();
+        fs::remove_dir(&res).unwrap();
+        symlink(source.path(), &res).unwrap();
+        assert!(read_media(root.path(), "video").is_err());
+    }
+
     #[test]
     fn delete_by_id_only_removes_the_selected_copy() {
         let tmp = tempfile::tempdir().unwrap();
@@ -215,16 +399,7 @@ mod tests {
         let other = entry(&root, "1700000000");
         let original = tmp.path().join("影片.mp4");
         fs::write(&original, b"original").unwrap();
-        import(
-            &root,
-            AddInfo {
-                name: "新壁纸".into(),
-                preview: String::new(),
-                media: original.to_str().unwrap().into(),
-                description: String::new(),
-            },
-        )
-        .unwrap();
+        import(&root, add_info(&original)).unwrap();
 
         let list = serde_json::to_value(FileMap::read(&root).unwrap()).unwrap();
         let files = list["files"].as_object().unwrap();

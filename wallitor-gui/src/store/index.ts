@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { emitTo } from '@tauri-apps/api/event'
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
-import { AUTO_PAUSE, PLAYER } from '@/ts/playback'
+import { AUTO_PAUSE, PLAYER, wallpaperId } from '@/ts/playback'
 import type { Resource, ResourceDir, wpConfig, Cell, Settings } from '@/ts/types'
 import { switchWallpaper } from './player'
 
@@ -20,6 +20,9 @@ async function loadCell([path, files]: [string, Resource]): Promise<Cell> {
     !config.name ||
     typeof config.info?.entry_point !== 'string' ||
     !config.info.entry_point ||
+    /[\\/:]/.test(config.info.entry_point) ||
+    !['html', 'video', 'Video'].includes(config.info.media_type) ||
+    (config.info.media_type === 'html') !== /\.html?$/i.test(config.info.entry_point) ||
     typeof config.info.description !== 'string' ||
     !Number.isFinite(config.info.created) ||
     typeof config.option?.mute !== 'boolean'
@@ -84,8 +87,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   async function deleteWallpaper(cell: Cell) {
     checkIdle()
     if (currentPath.value === cell.path) throw new Error('请先停止播放或切换到其他壁纸')
-    const id = cell.path.split(/[\\/]/).pop()
-    if (!id) throw new Error('无效的壁纸目录')
+    const id = wallpaperId(cell.path)
     busy = true
     try {
       if (!(await invoke<boolean>('del_folder', { id }))) throw new Error('删除失败')

@@ -1,10 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "video",
-  "description": "Player events and visibility after attaching to the desktop",
-  "windows": ["wallitor_video_playback"],
+  "description": "Play library media and report playback status to the main webview",
+  "local": true,
+  "webviews": ["wallitor_video_playback"],
   "permissions": [
-    "core:event:default",
+    "play-wallpapers",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:event:allow-emit-to",
     "core:window:allow-show",
     "core:window:allow-destroy"
   ]
