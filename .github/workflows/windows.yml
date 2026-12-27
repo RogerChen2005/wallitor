@@ -1,0 +1,39 @@
+name: Windows
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: wallitor-gui
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: microsoft/setup-msbuild@v2
+      - name: Install pinned frontend tools
+        run: |
+          $pnpmVersion = (Get-Content -Raw package.json | ConvertFrom-Json).packageManager
+          npm install --global $pnpmVersion
+          pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      - name: Build matching x64 DLL
+        run: msbuild ..\wallitor-core\wallitor-core.sln /m /p:Configuration=Release /p:Platform=x64
+      - name: Run Rust tests
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build desktop app and stage portable files
+        run: |
+          cargo build --locked --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item ..\wallitor-core\x64\Release\wallitor-core.dll src-tauri\target\release\
+          Get-Item src-tauri\target\release\wallitor-gui.exe
