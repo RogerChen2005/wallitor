@@ -108,10 +108,49 @@ namespace {
         search.result |= coverage::classify(search.display, candidate);
         return search.result != (coverage::Maximized | coverage::Fullscreen);
     }
+
+    DWORD monitorCoverage(HMONITOR monitor) {
+        MONITORINFO info{};
+        info.cbSize = sizeof(info);
+        if (!monitor || !GetMonitorInfoW(monitor, &info)) return coverage::Uncovered;
+
+        CoverageSearch search{ monitor, { bounds(info.rcMonitor), bounds(info.rcWork) },
+                               GetShellWindow(), GetCurrentProcessId(), coverage::Uncovered };
+        EnumWindows(checkCoverage, reinterpret_cast<LPARAM>(&search));
+        return search.result;
+    }
+
+    BOOL CALLBACK checkMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM context) {
+        auto& span = *reinterpret_cast<coverage::Span*>(context);
+        span.include(monitorCoverage(monitor));
+        return span.result() != coverage::Uncovered;
+    }
+
+    bool positionPlayer(HWND player, HWND worker, const RECT& target) {
+        // The host uses a per-monitor DPI context for the whole call. Map the
+        // physical desktop rectangle (possibly negative) into WorkerW coordinates.
+        RECT local = target;
+        SetLastError(ERROR_SUCCESS);
+        if (!MapWindowPoints(nullptr, worker, reinterpret_cast<POINT*>(&local), 2)
+            && GetLastError() != ERROR_SUCCESS) return false;
+
+        // The first move to another DPI can cause WM_DPICHANGED to adjust the
+        // suggested size. Reapply the requested physical bounds once if needed.
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            if (!SetWindowPos(player, nullptr, local.left, local.top,
+                              local.right - local.left, local.bottom - local.top,
+                              SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED)) return false;
+            const auto actual = clientBounds(player);
+            if (coverage::covers(actual, bounds(target)) &&
+                coverage::covers(bounds(target), actual)) return true;
+        }
+        return false;
+    }
 }
 
-BOOL set_as_wallpaper(HWND player) {
-    if (!IsWindow(player) || ownerProcess(player) != GetCurrentProcessId()) {
+BOOL set_as_wallpaper(HWND player, const RECT& target) {
+    if (!IsWindow(player) || ownerProcess(player) != GetCurrentProcessId() ||
+        target.left >= target.right || target.top >= target.bottom) {
         return FALSE;
     }
 
@@ -125,12 +164,13 @@ BOOL set_as_wallpaper(HWND player) {
         worker = findWorker(progman);
     }
     if (!worker || !IsWindow(worker)) return FALSE;
-    if (GetAncestor(player, GA_PARENT) == worker) return TRUE;
+    if (GetAncestor(player, GA_PARENT) == worker) return positionPlayer(player, worker, target);
 
     // SetParent does not change WS_POPUP / WS_CHILD for us.
     const LONG_PTR style = GetWindowLongPtrW(player, GWL_STYLE);
     SetLastError(ERROR_SUCCESS);
-    if (!SetWindowLongPtrW(player, GWL_STYLE, (style & ~WS_POPUP) | WS_CHILD)
+    const LONG_PTR childStyle = (style & ~(WS_POPUP | WS_OVERLAPPEDWINDOW)) | WS_CHILD;
+    if (!SetWindowLongPtrW(player, GWL_STYLE, childStyle)
         && GetLastError() != ERROR_SUCCESS) {
         return FALSE;
     }
@@ -143,20 +183,21 @@ BOOL set_as_wallpaper(HWND player) {
         SetWindowLongPtrW(player, GWL_STYLE, style);
         return FALSE;
     }
-    return TRUE;
+    if (positionPlayer(player, worker, target)) return TRUE;
+    SetParent(player, previous);
+    SetWindowLongPtrW(player, GWL_STYLE, style);
+    return FALSE;
 }
 
-DWORD detectWallpaperCoverage(HWND player) {
-    const DWORD process = GetCurrentProcessId();
-    if (!IsWindow(player) || ownerProcess(player) != process) return coverage::Uncovered;
+DWORD detectWallpaperCoverage(HWND player, bool span) {
+    if (!IsWindow(player) || ownerProcess(player) != GetCurrentProcessId()) {
+        return coverage::Uncovered;
+    }
+    if (!span) return monitorCoverage(MonitorFromWindow(player, MONITOR_DEFAULTTONULL));
 
-    HMONITOR monitor = MonitorFromWindow(player, MONITOR_DEFAULTTONULL);
-    MONITORINFO info{};
-    info.cbSize = sizeof(info);
-    if (!monitor || !GetMonitorInfoW(monitor, &info)) return coverage::Uncovered;
-
-    CoverageSearch search{ monitor, { bounds(info.rcMonitor), bounds(info.rcWork) },
-                           GetShellWindow(), process, coverage::Uncovered };
-    EnumWindows(checkCoverage, reinterpret_cast<LPARAM>(&search));
-    return search.result;
+    coverage::Span result;
+    if (!EnumDisplayMonitors(nullptr, nullptr, checkMonitor, reinterpret_cast<LPARAM>(&result))) {
+        return coverage::Uncovered;
+    }
+    return result.result();
 }

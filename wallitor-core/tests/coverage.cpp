@@ -36,9 +36,31 @@ constexpr Case cases[] = {
 };
 
 int main() {
-    static_assert(Uncovered == 0 && Maximized == 1 && Fullscreen == 2, "DLL bit assignments");
+    static_assert(Uncovered == 0 && Maximized == 1 && Fullscreen == 2 && Mixed == 4,
+                  "DLL bit assignments");
     static_assert((classify(primary, { screen, true, false }) |
                    classify(primary, { primary.work, true, true })) == 3, "both bits");
+    // Mixed applies only if all displays have coverage but no bit in common.
+    Span span;
+    if (span.result() != Uncovered) return 1;
+    span.include(Maximized | Fullscreen);
+    if (span.result() != (Maximized | Fullscreen)) return 1;
+    span.include(Fullscreen);
+    if (span.result() != Fullscreen) return 1;
+    span.include(Maximized);
+    if (span.result() != Mixed) return 1;
+    span.include(Uncovered);
+    if (span.result() != Uncovered) return 1;
+    span = {};
+    span.include(Maximized);
+    span.include(Fullscreen);
+    if (span.result() != Mixed) return 1;
+    span = {};
+    span.include(Maximized);
+    span.include(Maximized);
+    if (span.result() != Maximized) return 1;
+    span.include(Uncovered);
+    if (span.result() != Uncovered) return 1;
     for (const auto& item : cases) {
         if (classify(item.display, item.window) != item.expected) {
             std::fprintf(stderr, "Failed: %s\n", item.name);

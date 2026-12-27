@@ -1,6 +1,7 @@
 use super::{get_absolute_path, resource_dir, save_json, wallpaper};
 use crate::{reader, VERSION};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::{fs, io, path::Path};
 use tauri::ipc::Response;
 
@@ -25,12 +26,22 @@ pub async fn del_folder(id: String) -> Result<bool, String> {
 }
 
 #[derive(Serialize, Deserialize)]
+struct RotationQueue {
+    ids: Vec<String>,
+    interval: u16,
+    enabled: bool,
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     title_bar: String,
     auto_start: bool,
     auto_pause: bool,
     pause_fullscreen: bool,
+    pause_battery: bool,
+    fps_limit: u8,
+    queues: BTreeMap<String, RotationQueue>,
     version: String,
 }
 
@@ -41,12 +52,31 @@ impl Default for Settings {
             auto_start: false,
             auto_pause: true,
             pause_fullscreen: true,
+            pause_battery: false,
+            fps_limit: 0,
+            queues: BTreeMap::new(),
             version: String::from(VERSION),
         }
     }
 }
 
 const SETTING_PATH: &str = "settings.json";
+
+impl Settings {
+    fn validate(&self) -> Result<(), String> {
+        if !matches!(self.fps_limit, 0 | 15 | 24 | 30 | 60) {
+            return Err("帧率上限无效".into());
+        }
+        if self
+            .queues
+            .values()
+            .any(|queue| !(1..=1440).contains(&queue.interval))
+        {
+            return Err("轮换间隔须在 1 到 1440 分钟之间".into());
+        }
+        Ok(())
+    }
+}
 
 fn load_settings(path: &Path) -> Result<Settings, String> {
     match fs::read(path) {
@@ -61,6 +91,7 @@ fn load_settings(path: &Path) -> Result<Settings, String> {
             let mut settings: Settings = serde_json::from_value(fields.into())
                 .map_err(|e| format!("设置文件格式有误，已保留原文件：{e}"))?;
             settings.version = VERSION.into();
+            settings.validate()?;
             Ok(settings)
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -80,12 +111,46 @@ pub async fn get_settings() -> Result<String, String> {
 
 #[tauri::command]
 pub async fn set_settings(settings: Settings) -> bool {
-    get_absolute_path(SETTING_PATH).is_ok_and(|path| save_json(&path, &settings).is_ok())
+    settings.validate().is_ok()
+        && get_absolute_path(SETTING_PATH).is_ok_and(|path| save_json(&path, &settings).is_ok())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn performance_and_rotation_round_trip_without_changing_legacy_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, r#"{"auto_pause":true}"#).unwrap();
+        let mut settings = load_settings(&path).unwrap();
+        assert!(settings.queues.is_empty());
+        assert!(!settings.pause_battery);
+        assert_eq!(settings.fps_limit, 0);
+        settings.pause_battery = true;
+        settings.fps_limit = 24;
+        let device = r"\\.\DISPLAY2";
+        settings.queues.insert(
+            device.into(),
+            RotationQueue {
+                ids: vec!["123".into(), "456".into()],
+                interval: 30,
+                enabled: true,
+            },
+        );
+        save_json(&path, &settings).unwrap();
+        let mut restored = load_settings(&path).unwrap();
+        assert!(restored.pause_battery);
+        assert_eq!(restored.fps_limit, 24);
+        assert_eq!(restored.queues[device].ids, ["123", "456"]);
+        assert!(restored.queues[device].enabled);
+        restored.queues.get_mut(device).unwrap().interval = 0;
+        assert!(restored.validate().is_err());
+        restored.queues.clear();
+        restored.fps_limit = 255;
+        assert!(restored.validate().is_err());
+    }
 
     #[test]
     fn fullscreen_inherits_legacy_pause_until_saved_independently() {

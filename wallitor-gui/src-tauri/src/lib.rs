@@ -5,6 +5,20 @@ mod setup;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn run() {
+    let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        handler::apply::list_displays,
+        handler::apply::power_status,
+        handler::file::get_file,
+        handler::wallpaper::get_media,
+        handler::file::read_resource_dir,
+        handler::file::del_folder,
+        handler::wallpaper::new_wallpaper,
+        handler::apply::set_wallpaper,
+        handler::wallpaper::edit_wallpaper,
+        handler::apply::wallpaper_coverage,
+        handler::file::get_settings,
+        handler::file::set_settings,
+    ];
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             setup::show_main(app)
@@ -12,18 +26,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .setup(setup::init)
-        .invoke_handler(tauri::generate_handler![
-            handler::file::get_file,
-            handler::wallpaper::get_media,
-            handler::file::read_resource_dir,
-            handler::file::del_folder,
-            handler::wallpaper::new_wallpaper,
-            handler::apply::set_wallpaper,
-            handler::wallpaper::edit_wallpaper,
-            handler::apply::wallpaper_coverage,
-            handler::file::get_settings,
-            handler::file::set_settings,
-        ])
+        .invoke_handler(move |invoke| {
+            let label = invoke.message.webview_ref().label();
+            // Tauri capability globs constrain the prefix, but their trailing
+            // wildcard cannot restrict every character in the player suffix.
+            if label != "main" && handler::apply::player_suffix(label).is_none() {
+                invoke.resolver.reject("无效的播放器窗口");
+                return true;
+            }
+            commands(invoke)
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

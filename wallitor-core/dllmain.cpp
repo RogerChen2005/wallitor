@@ -1,11 +1,15 @@
 #include "pch.h"
 #include "playerInstance.h"
 
-// v1.0.1 uses a distinct export so an older DLL cannot interpret an HWND as text.
-extern "C" __declspec(dllexport) BOOL set_wallpaper_hwnd(HWND player) {
-    return set_as_wallpaper(player);
+// Keep the new target rectangle distinct from the older one-argument ABI.
+extern "C" __declspec(dllexport) BOOL set_wallpaper_rect(HWND player, const RECT* target) {
+    return target && set_as_wallpaper(player, *target);
 }
 
 extern "C" __declspec(dllexport) DWORD wallpaper_coverage(HWND player) {
-    return detectWallpaperCoverage(player);
+    return detectWallpaperCoverage(player, false);
+}
+
+extern "C" __declspec(dllexport) DWORD wallpaper_span_coverage(HWND player) {
+    return detectWallpaperCoverage(player, true);
 }

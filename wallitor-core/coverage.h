@@ -4,7 +4,26 @@ namespace coverage {
     enum Kind : unsigned {
         Uncovered = 0,
         Maximized = 1,
-        Fullscreen = 2
+        Fullscreen = 2,
+        Mixed = 4
+    };
+
+    // Every display must be covered. Mixed requires both pause options.
+    struct Span {
+        unsigned common = Maximized | Fullscreen;
+        bool seen = false;
+        bool allCovered = true;
+
+        constexpr void include(unsigned flags) {
+            common &= flags;
+            allCovered = allCovered && (flags & (Maximized | Fullscreen)) != 0;
+            seen = true;
+        }
+
+        constexpr unsigned result() const {
+            if (!seen || !allCovered) return Uncovered;
+            return common ? common : Mixed;
+        }
     };
 
     struct Rect {
