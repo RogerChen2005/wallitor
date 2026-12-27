@@ -16,7 +16,7 @@ const mute = ref(props.cell.config.option.mute)
 const error = ref('')
 
 async function apply() {
-  if (store.applying) return
+  if (store.applying || store.queueBusy) return
   error.value = ''
   const { config } = props.cell
   try {
@@ -64,11 +64,20 @@ async function apply() {
       <ElSwitch v-model="mute" :disabled="store.applying" aria-label="本次播放静音" />
     </div>
     <template #footer>
+      <div class="target">
+        <span>应用到</span>
+        <strong>{{ store.targetLabel }}</strong>
+      </div>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <ElButton :disabled="store.applying" @click="emit('edit')">
         <SvgIcon name="edit" />编辑
       </ElButton>
-      <ElButton type="primary" :loading="store.applying" @click="apply">
+      <ElButton
+        type="primary"
+        :loading="store.applying"
+        :disabled="store.queueBusy || !store.targetId"
+        @click="apply"
+      >
         {{ store.applying ? '正在应用…' : '应用壁纸' }}
       </ElButton>
     </template>
@@ -107,6 +116,19 @@ h2 {
   border-top: 1px solid var(--bd-color);
   margin-top: 16px;
   padding-top: 12px;
+}
+
+.target {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+
+.target strong {
+  color: var(--text-color);
+  overflow-wrap: anywhere;
 }
 
 .error {

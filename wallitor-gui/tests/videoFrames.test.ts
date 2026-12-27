@@ -1,0 +1,84 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { VideoFrames } from '../video/videoFrames'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+function setup() {
+  vi.useFakeTimers()
+  let id = 0
+  const callbacks = new Map<number, VideoFrameRequestCallback>()
+  const video = {
+    videoWidth: 1920,
+    videoHeight: 1080,
+    paused: false,
+    hidden: false,
+    muted: false,
+    playbackRate: 1,
+    requestVideoFrameCallback(fn: VideoFrameRequestCallback) {
+      callbacks.set(++id, fn)
+      return id
+    },
+    cancelVideoFrameCallback(key: number) {
+      callbacks.delete(key)
+    }
+  }
+  const draw = vi.fn()
+  const canvas = {
+    width: 0,
+    height: 0,
+    remove: vi.fn(),
+    getContext: () => ({ canvas, drawImage: draw })
+  }
+  const append = vi.fn()
+  vi.stubGlobal('document', { createElement: vi.fn(() => canvas), body: { append } })
+  const output = new VideoFrames(video as unknown as HTMLVideoElement)
+  function frame(time: number) {
+    const pending = [...callbacks.values()]
+    callbacks.clear()
+    for (const callback of pending)
+      callback(time, { expectedDisplayTime: time } as VideoFrameCallbackMetadata)
+  }
+  return { video, output, frame, callbacks, canvas, draw, append }
+}
+
+it.each([15, 24, 30, 60])(
+  'presents a 60 Hz video at %i fps without altering its clock or audio',
+  (fps) => {
+    const { video, output, frame, canvas, draw, callbacks } = setup()
+    output.setFps(fps)
+    expect(canvas.width / canvas.height).toBe(video.videoWidth / video.videoHeight)
+    expect(video.hidden).toBe(true)
+    expect(callbacks.size).toBe(1)
+    for (let i = 1; i < 60; i++) frame((i * 1000) / 60)
+    expect(draw).toHaveBeenCalledTimes(fps)
+    expect(video.muted).toBe(false)
+    expect(video.playbackRate).toBe(1)
+    output.dispose()
+    expect(callbacks.size).toBe(0)
+  }
+)
+
+it('keeps native playback uncapped and stops all drawing on pause, disable and disposal', () => {
+  const { video, output, frame, canvas, draw, callbacks, append } = setup()
+  output.setFps(0)
+  expect(document.createElement).not.toHaveBeenCalled()
+  output.setFps(15)
+  output.setFps(30)
+  expect(append).toHaveBeenCalledOnce()
+  expect(callbacks.size).toBe(1)
+  output.stop()
+  frame(40)
+  expect(draw).toHaveBeenCalledOnce()
+  output.start()
+  frame(80)
+  expect(draw).toHaveBeenCalledTimes(2)
+  output.setFps(0)
+  expect(video.hidden).toBe(false)
+  expect(canvas.remove).toHaveBeenCalledOnce()
+  expect(callbacks.size).toBe(0)
+  output.dispose()
+  expect(canvas.remove).toHaveBeenCalledOnce()
+})

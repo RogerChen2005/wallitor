@@ -1,6 +1,7 @@
 import { AutoPause } from './autoPause'
 import { htmlSurface } from './html'
-import type { PausePolicy, PlaybackRequest, WindowCoverage } from '@/ts/playback'
+import { VideoFrames } from './videoFrames'
+import type { PausePolicy, PlaybackRequest, PowerStatus, WindowCoverage } from '@/ts/playback'
 
 const formats: Record<string, string> = {
   mp4: 'video/mp4',
@@ -13,12 +14,14 @@ const formats: Record<string, string> = {
 interface Surface extends Pick<HTMLVideoElement, 'paused' | 'play' | 'pause'> {
   prepare(): Promise<void>
   show(): void
+  setFps(fps: number): void
   dispose(): void
 }
 
 function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
   const extension = request.filename.split('.').pop()!.toLowerCase()
   const video = document.createElement('video')
+  const frames = new VideoFrames(video)
   video.loop = true
   video.muted = true
   video.src = URL.createObjectURL(new Blob([data], { type: formats[extension] }))
@@ -26,8 +29,15 @@ function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
     get paused() {
       return video.paused
     },
-    play: () => video.play(),
-    pause: () => video.pause(),
+    async play() {
+      await video.play()
+      frames.start()
+    },
+    pause() {
+      frames.stop()
+      video.pause()
+    },
+    setFps: (fps) => frames.setFps(fps),
     async prepare() {
       await video.play().catch(() => {
         throw new Error('视频无法播放，请检查文件或编码格式')
@@ -39,6 +49,7 @@ function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
       document.body.append(video)
     },
     dispose() {
+      frames.dispose()
       video.pause()
       URL.revokeObjectURL(video.src)
       video.removeAttribute('src')
@@ -54,11 +65,17 @@ export class WallpaperPlayer {
 
   constructor(
     private readonly readMedia: (id: string) => Promise<ArrayBuffer>,
-    private readonly getCoverage: () => Promise<WindowCoverage>
+    private readonly getCoverage: () => Promise<WindowCoverage>,
+    private readonly getPower: () => Promise<PowerStatus>
   ) {}
 
   setAutoPause(policy: PausePolicy) {
+    this.current?.setFps(policy.fps)
     this.autoPause?.setPolicy(policy)
+  }
+
+  refreshCoverage() {
+    this.autoPause?.refresh()
   }
 
   async switchTo(request: PlaybackRequest) {
@@ -67,7 +84,10 @@ export class WallpaperPlayer {
     const data = await this.readMedia(id)
     if (Date.now() >= deadline) throw timeout
     if (!data.byteLength) throw new Error('壁纸文件为空')
-    const next = request.kind === 'html' ? htmlSurface(data) : videoSurface(data, request)
+    const next =
+      request.kind === 'html'
+        ? htmlSurface(data, request.autoPause.fps)
+        : videoSurface(data, request)
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       // Keep the current wallpaper and its pause policy alive until the
@@ -80,6 +100,7 @@ export class WallpaperPlayer {
       ])
       if (Date.now() >= deadline) throw timeout
       next.show()
+      next.setFps(request.autoPause.fps)
     } catch (error) {
       next.dispose()
       throw error
@@ -89,8 +110,8 @@ export class WallpaperPlayer {
 
     this.dispose()
     this.current = next
-    this.autoPause = new AutoPause(next, this.getCoverage)
-    this.setAutoPause(request.autoPause)
+    this.autoPause = new AutoPause(next, this.getCoverage, this.getPower)
+    this.autoPause.setPolicy(request.autoPause)
   }
 
   dispose() {

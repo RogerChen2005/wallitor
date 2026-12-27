@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElOption, ElSelect, ElSwitch } from 'element-plus'
 import { useWallpaperStore } from '@/store'
@@ -9,6 +9,30 @@ import type { Settings } from '@/ts/types'
 const router = useRouter()
 const store = useWallpaperStore()
 const saving = ref(false)
+const powerFailed = ref(false)
+let powerTimer: number | undefined
+const powerStatus = computed(() => {
+  const { onBattery, percent } = store.power
+  if (powerFailed.value) return '暂时无法读取电源状态'
+  if (onBattery === null) return '电源状态未知'
+  const source = onBattery ? '正在使用电池' : '已接通电源'
+  return percent === null ? source : `${source} · 电量 ${percent}%`
+})
+
+async function refreshPower() {
+  try {
+    await store.refreshPower()
+    powerFailed.value = false
+  } catch {
+    powerFailed.value = true
+  }
+}
+
+onMounted(() => {
+  void refreshPower()
+  powerTimer = window.setInterval(refreshPower, 10_000)
+})
+onUnmounted(() => window.clearInterval(powerTimer))
 
 async function save(change: Partial<Settings>) {
   if (saving.value) return
@@ -78,6 +102,39 @@ async function save(change: Partial<Settings>) {
             :disabled="saving"
             @change="save({ auto_pause: Boolean($event) })"
           />
+        </section>
+        <section>
+          <div>
+            <h3>电池供电时暂停</h3>
+            <p role="status">{{ powerStatus }}</p>
+          </div>
+          <ElSwitch
+            aria-label="电池供电时暂停"
+            :model-value="store.settings.pause_battery"
+            :disabled="saving"
+            @change="save({ pause_battery: Boolean($event) })"
+          />
+        </section>
+        <section>
+          <div>
+            <h3>帧率上限</h3>
+            <p>视频仅限制画面显示频率，网页限制 requestAnimationFrame 回调频率</p>
+          </div>
+          <ElSelect
+            aria-label="帧率上限"
+            class="title-style"
+            :model-value="store.settings.fps_limit"
+            :disabled="saving"
+            @change="save({ fps_limit: Number($event) })"
+          >
+            <ElOption label="不限" :value="0" />
+            <ElOption
+              v-for="fps in [15, 24, 30, 60]"
+              :key="fps"
+              :label="`${fps} FPS`"
+              :value="fps"
+            />
+          </ElSelect>
         </section>
       </div>
       <h2>外观</h2>
@@ -164,6 +221,7 @@ h3 {
 p {
   font-size: 13px;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .title-style {

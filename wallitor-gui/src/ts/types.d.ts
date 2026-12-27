@@ -46,10 +46,19 @@ export interface EditInfo {
   mute: boolean
 }
 
+export interface RotationQueue {
+  ids: string[]
+  interval: number
+  enabled: boolean
+}
+
 export interface Settings {
   title_bar: 'win' | 'mac'
   auto_start: boolean
   auto_pause: boolean
   pause_fullscreen: boolean
+  pause_battery: boolean
+  fps_limit: number
+  queues: Record<string, RotationQueue>
   version: string
 }

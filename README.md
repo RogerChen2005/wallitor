@@ -1,23 +1,40 @@
-# Wallitor
+# <img src="wallitor-gui/src/assets/logo.svg" width="40" alt=""> Wallitor
 
 Wallitor plays local videos and self-contained HTML wallpapers behind the desktop icons on Windows. Search by title, file name, type or description, then choose a wallpaper from a cover card. Wallitor can pause playback when a fullscreen or maximized window covers the wallpaper. Closing the main window hides it to the system tray.
 
 [Releases](https://github.com/RogerChen2005/wallitor/releases) · [Native core and Rust migration assessment](docs/core-rust-assessment.md)
 
-## Upgrading to 1.0.1
+## Upgrading to 1.1.0
 
-Quit Wallitor from the system tray before updating. Replace **both** `wallitor-gui.exe` and `wallitor-core.dll` with the matching x64 build. The new DLL accepts a window handle and cannot be mixed with 1.0.0. Keep the existing `resource` folder and `settings.json` beside the executable in a writable location.
+Quit Wallitor from the system tray before updating. Replace **both** `wallitor-gui.exe` and `wallitor-core.dll` with the matching x64 build. Version 1.1.0 requires the new display placement and coverage functions. Keep the existing `resource` folder and `settings.json` beside the executable in a writable location.
 
 - A failed switch leaves the previous wallpaper playing. Video playback depends on the codecs available in WebView2.
 - Use **停止播放** to stop the current wallpaper. Deleting a library entry removes its imported copy and cover, leaving the original source file intact.
 
-## Automatic pause
+## Displays and rotation
+
+Use the display selector above the library cards to choose where the next wallpaper will play. Selecting a display leaves the current layout alone until you apply a wallpaper or start a queue.
+
+| Target | Playback |
+| --- | --- |
+| 屏幕 1, 屏幕 2, … | Apply or stop a wallpaper on one display. Other displays keep their own players. |
+| 多屏同图 | Fit the same wallpaper to each display separately. Only the primary video player can produce sound. Playback clocks run independently. |
+| 跨屏铺满 | Stretch one desktop surface across the bounding rectangle of all displays. Gaps between offset displays hide parts of the image. |
+
+Switching between a spanned wallpaper and individual screens replaces the previous layout. Wallitor checks for changes to the display layout every ten seconds and when the main window regains focus. Use **刷新显示器** to check immediately. Queues use Windows device names, which can change when you move a monitor to another port.
+
+Open **轮换队列** or use the menu on a card to add wallpapers. Each display and each group mode has its own ordered list. Add at least two items, set a 1–1440 minute interval, and choose **开始轮换**. **下一张** skips ahead. **暂停轮换** keeps the current image. Enabled queues start again when Wallitor launches. A manual wallpaper choice or stop disables queues that control the same output. A missing or broken item is skipped. If all replacements fail, the player retains the current wallpaper.
+
+## Performance
 
 In **设置 → 性能**, enable **全屏时自动暂停** for fullscreen video and borderless games. **最大化时自动暂停** covers ordinary maximized windows. For example, keep only the first option enabled to play the wallpaper while working in a maximized editor.
 
 Both options are enabled on a fresh install. Upgrading copies the previous automatic pause preference to both options. Changes apply to the current wallpaper immediately. Playback resumes once all enabled reasons clear. Turning both options off stops window polling.
 
-Wallitor checks the display containing the player about once a second. A maximized application on a different display does not trigger a pause. A window spanning several monitors can count as fullscreen if its client area covers the player's display. Independent wallpapers per monitor are not yet supported.
+Wallitor checks each player's display about once a second. A maximized application on a different display does not trigger a pause. A spanned wallpaper pauses when every display meets an enabled condition.
+
+- **电池供电时暂停** is off by default. When enabled, battery power pauses playback and defers scheduled changes. Reconnecting power resumes playback once the other pause conditions clear. Unknown power status does not trigger a pause.
+- **帧率上限** defaults to unrestricted. Choose 15, 24, 30 or 60 FPS to limit HTML animation frame callbacks and video presentation. Video stays at normal speed and still decodes in WebView2. Drawing video into a canvas can add overhead. HTML timers and CSS animations run at their own rates.
 
 ## HTML wallpapers
 
@@ -50,6 +67,8 @@ Copy-Item ..\wallitor-core\x64\Release\wallitor-core.dll src-tauri\target\releas
 ```
 
 Run `wallitor-gui\src-tauri\target\release\wallitor-gui.exe`. For development, create `src-tauri\target\debug` under `wallitor-gui`, copy the DLL there and run `pnpm tauri dev`.
+
+The title bar and favicon use [the SVG logo](wallitor-gui/src/assets/logo.svg). After editing the SVG, run `pnpm icons` from `wallitor-gui` to regenerate the native icon files, including the Windows executable and tray icons.
 
 ## Checks
 

@@ -1,15 +1,19 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
-import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { emitTo } from '@tauri-apps/api/event'
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
-import { AUTO_PAUSE, PLAYER, wallpaperId, type PausePolicy } from '@/ts/playback'
+import { wallpaperId, type PausePolicy, type Display, type PowerStatus } from '@/ts/playback'
 import type { Resource, ResourceDir, wpConfig, Cell, Settings } from '@/ts/types'
-import { switchWallpaper } from './player'
+import { createDesktop, isGroup } from './displays'
+import { createRotation } from './rotation'
 
 function pausePolicy(settings: Settings): PausePolicy {
-  return { maximized: settings.auto_pause, fullscreen: settings.pause_fullscreen }
+  return {
+    maximized: settings.auto_pause,
+    fullscreen: settings.pause_fullscreen,
+    battery: settings.pause_battery,
+    fps: settings.fps_limit
+  }
 }
 
 function releaseCovers(items: Cell[]) {
@@ -45,7 +49,6 @@ async function loadCell([path, files]: [string, Resource]): Promise<Cell> {
 
 export const useWallpaperStore = defineStore('wallpaper', () => {
   const wpList = ref<Cell[]>([])
-  const currentPath = ref('')
   const loading = ref(false)
   const applying = ref(false)
   const loadError = ref('')
@@ -54,8 +57,76 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     auto_pause: true,
     pause_fullscreen: true,
     auto_start: false,
-    version: '1.0.1'
+    pause_battery: false,
+    fps_limit: 0,
+    queues: {},
+    version: '1.1.0'
   })
+
+  const desktop = createDesktop(
+    () => pausePolicy(settings.value),
+    () => !!(settings.value.queues.all || settings.value.queues.span)
+  )
+  const power = ref<PowerStatus>({ onBattery: null, percent: null })
+  let libraryReady = false
+  let settingsReady = false
+  let busy = false
+  let refreshing = false
+
+  async function refreshPower() {
+    power.value = await invoke<PowerStatus>('power_status')
+  }
+
+  async function persist(next: Settings) {
+    if (!(await invoke<boolean>('set_settings', { settings: next }))) {
+      throw new Error('无法写入设置文件')
+    }
+    settings.value = next
+  }
+
+  const rotation = createRotation({
+    settings,
+    library: wpList,
+    target: desktop.targetId,
+    connected: (id) =>
+      isGroup(id)
+        ? desktop.displays.value.length > 0
+        : desktop.displays.value.some((display) => display.id === id),
+    ready: () => libraryReady && settingsReady,
+    busy: () => busy || applying.value || loading.value,
+    pathFor: desktop.pathFor,
+    apply: desktop.apply,
+    persist: (queues) => persist({ ...settings.value, queues }),
+    onBattery: async () => {
+      await refreshPower()
+      return power.value.onBattery === true
+    }
+  })
+
+  function checkIdle() {
+    if (applying.value || busy || rotation.queueBusy.value)
+      throw new Error('正在处理壁纸，请稍后再试')
+  }
+
+  async function refreshDisplays() {
+    if (refreshing) return
+    refreshing = true
+    try {
+      const displays = await invoke<Display[]>('list_displays')
+      if (busy || applying.value || rotation.queueBusy.value) return
+      busy = true
+      try {
+        await desktop.update(displays)
+        rotation.sync()
+      } finally {
+        busy = false
+      }
+    } catch (error) {
+      desktop.displayError.value = error instanceof Error ? error.message : String(error)
+    } finally {
+      refreshing = false
+    }
+  }
 
   let generation = 0
   async function loadWallpapers() {
@@ -75,6 +146,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       }
       releaseCovers(wpList.value)
       wpList.value = items
+      libraryReady = true
+      rotation.sync()
       if (items.length < entries.length)
         loadError.value = `有 ${entries.length - items.length} 个壁纸配置无法读取`
     } catch (error) {
@@ -84,19 +157,18 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     }
   }
 
-  let busy = false
-  function checkIdle() {
-    if (applying.value || busy) throw new Error('正在处理壁纸，请稍后再试')
-  }
-
   async function deleteWallpaper(cell: Cell) {
     checkIdle()
-    if (currentPath.value === cell.path) throw new Error('请先停止播放或切换到其他壁纸')
+    if (desktop.isPlaying(cell)) throw new Error('请先停止播放或切换到其他壁纸')
     const id = wallpaperId(cell.path)
     busy = true
     try {
       if (!(await invoke<boolean>('del_folder', { id }))) throw new Error('删除失败')
-      await loadWallpapers()
+      try {
+        await rotation.forget(id)
+      } finally {
+        await loadWallpapers()
+      }
     } finally {
       busy = false
     }
@@ -104,11 +176,11 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
 
   async function stopWallpaper() {
     checkIdle()
+    const id = desktop.targetId.value
     busy = true
     try {
-      const player = await WebviewWindow.getByLabel(PLAYER)
-      await player?.destroy()
-      currentPath.value = ''
+      await rotation.stopConflicts(id)
+      await desktop.stop(id)
     } finally {
       busy = false
     }
@@ -116,12 +188,11 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
 
   async function applyWallpaper(cell: Cell) {
     checkIdle()
+    const id = desktop.targetId.value
     applying.value = true
     try {
-      await switchWallpaper(cell, pausePolicy(settings.value), () => {
-        currentPath.value = ''
-      })
-      currentPath.value = cell.path
+      await desktop.apply(id, cell)
+      await rotation.stopConflicts(id)
     } finally {
       applying.value = false
     }
@@ -129,38 +200,59 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
 
   async function loadSettings() {
     settings.value = JSON.parse(await invoke<string>('get_settings'))
+    settingsReady = true
+    rotation.sync()
     settings.value.auto_start = await isEnabled()
   }
 
   async function saveSettings(next: Settings) {
+    checkIdle()
     const previous = settings.value
     const changeStartup = next.auto_start !== previous.auto_start
-    const changePause =
-      currentPath.value &&
-      (next.auto_pause !== previous.auto_pause ||
-        next.pause_fullscreen !== previous.pause_fullscreen)
-    if (applying.value) throw new Error('请等壁纸切换完成后再保存')
-    if (changeStartup) await (next.auto_start ? enable() : disable())
+    const policy = pausePolicy(next)
+    const oldPolicy = pausePolicy(previous)
+    const changed = JSON.stringify(policy) !== JSON.stringify(oldPolicy)
+    busy = true
     try {
-      if (changePause) await emitTo(PLAYER, AUTO_PAUSE, pausePolicy(next))
-      if (!(await invoke<boolean>('set_settings', { settings: next }))) {
-        throw new Error('无法写入设置文件')
+      if (changeStartup) await (next.auto_start ? enable() : disable())
+      try {
+        if (changed) await desktop.setPolicy(policy)
+        await persist({ ...next, queues: previous.queues })
+      } catch (error) {
+        if (changed) await desktop.setPolicy(oldPolicy).catch(() => {})
+        if (changeStartup) await (previous.auto_start ? enable() : disable())
+        throw error
       }
-      settings.value = { ...next }
-    } catch (error) {
-      if (changeStartup) await (previous.auto_start ? enable() : disable())
-      if (changePause) await emitTo(PLAYER, AUTO_PAUSE, pausePolicy(previous))
-      throw error
+    } finally {
+      busy = false
     }
   }
 
   return {
     wpList,
-    currentPath,
     loading,
     applying,
     loadError,
     settings,
+    power,
+    refreshPower,
+    targets: desktop.targets,
+    targetId: desktop.targetId,
+    targetLabel: desktop.targetLabel,
+    selectTarget: desktop.selectTarget,
+    displayError: desktop.displayError,
+    refreshDisplays,
+    isPlaying: desktop.isPlaying,
+    playingOn: desktop.playingOn,
+    currentPath: desktop.currentPath,
+    canStop: desktop.canStop,
+    queue: rotation.queue,
+    queueItems: rotation.queueItems,
+    queueBusy: rotation.queueBusy,
+    queueNextAt: rotation.queueNextAt,
+    queueError: rotation.queueError,
+    saveQueue: rotation.saveQueue,
+    advanceQueue: rotation.advanceQueue,
     loadWallpapers,
     deleteWallpaper,
     applyWallpaper,

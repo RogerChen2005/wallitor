@@ -3,46 +3,67 @@ import { emitTo, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   AUTO_PAUSE,
-  PLAYER,
+  REPOSITION,
   SWITCH,
   type PausePolicy,
   type PlaybackRequest,
   type PlaybackResult,
+  type PowerStatus,
   type WindowCoverage
 } from '@/ts/playback'
 import { WallpaperPlayer } from './player'
 
+const current = getCurrentWindow()
+const target = current.label
 const player = new WallpaperPlayer(
   (id) => invoke<ArrayBuffer>('get_media', { id }),
-  () => invoke<WindowCoverage>('wallpaper_coverage')
+  () => invoke<WindowCoverage>('wallpaper_coverage'),
+  () => invoke<PowerStatus>('power_status')
 )
 
-async function apply(request: PlaybackRequest, initial = false) {
+async function attach(displayId: string) {
+  if (!(await invoke<boolean>('set_wallpaper', { displayId }))) {
+    throw new Error('无法将播放器挂载到桌面')
+  }
+}
+
+async function respond(reply: string, task: () => Promise<void>) {
   const result: PlaybackResult = {}
   try {
-    if (initial) {
-      if (!(await invoke<boolean>('set_wallpaper'))) throw new Error('无法将播放器挂载到桌面')
-      await getCurrentWindow().show()
-    }
-    await player.switchTo(request)
+    await task()
   } catch (error) {
     result.error = error instanceof Error ? error.message : String(error)
   }
-  await emitTo('main', request.reply, result)
+  await emitTo('main', reply, result)
 }
 
 async function start() {
   const params = new URLSearchParams(window.location.search)
   const first: PlaybackRequest = JSON.parse(params.get('request')!)
-  await listen<PlaybackRequest>(SWITCH, ({ payload }) => apply(payload), { target: PLAYER })
-  await listen<PausePolicy>(AUTO_PAUSE, ({ payload }) => player.setAutoPause(payload), {
-    target: PLAYER
-  })
+  await listen<PlaybackRequest>(
+    SWITCH,
+    ({ payload }) => respond(payload.reply, () => player.switchTo(payload)),
+    { target }
+  )
+  await listen<PausePolicy>(AUTO_PAUSE, ({ payload }) => player.setAutoPause(payload), { target })
+  await listen<Pick<PlaybackRequest, 'displayId' | 'reply'>>(
+    REPOSITION,
+    ({ payload }) =>
+      respond(payload.reply, async () => {
+        await attach(payload.displayId)
+        player.refreshCoverage()
+      }),
+    { target }
+  )
   window.addEventListener('pagehide', () => player.dispose(), { once: true })
-  await apply(first, true)
+  await respond(first.reply, async () => {
+    await attach(first.displayId)
+    await current.show()
+    await player.switchTo(first)
+  })
 }
 
 void start().catch(async (error) => {
   console.error('播放器初始化失败', error)
-  await getCurrentWindow().destroy()
+  await current.destroy()
 })

@@ -3,7 +3,9 @@
     <button class="card-body" :title="cell.config.name" @click="emit('open')">
       <WallpaperCover :cell="cell" />
       <span class="badges">
-        <span v-if="current" class="now-playing"><i></i>正在播放</span>
+        <span v-if="playingOn" class="now-playing" :title="`正在播放 · ${playingOn}`">
+          <i></i><span>{{ playingOn }}</span>
+        </span>
         <span v-if="cell.config.info.media_type === 'html'" class="html-badge">HTML</span>
       </span>
       <span class="item-card-title">{{ cell.config.name }}</span>
@@ -27,7 +29,7 @@
 import WallpaperCover from './WallpaperCover.vue'
 import type { Cell } from '@/ts/types'
 
-defineProps<{ cell: Cell; current: boolean }>()
+defineProps<{ cell: Cell; current: boolean; playingOn: string }>()
 const emit = defineEmits<{ open: []; menu: [x: number, y: number] }>()
 
 function menu(event: MouseEvent) {
@@ -129,9 +131,16 @@ function menu(event: MouseEvent) {
 }
 
 .now-playing {
+  min-width: 0;
   padding: 4px 10px;
   gap: 6px;
   font-size: 12px;
+}
+
+.now-playing span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
 }
 
 .html-badge {
@@ -144,6 +153,7 @@ function menu(event: MouseEvent) {
 }
 
 .now-playing i {
+  flex: none;
   background: #72f5b4;
   width: 7px;
   height: 7px;

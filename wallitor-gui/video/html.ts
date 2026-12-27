@@ -2,20 +2,20 @@ import runtime from './frame.js?raw'
 
 // srcdoc inherits the player's policy. The embedded page gets additional
 // restrictions before any user markup and never shares the player's origin.
-const prelude = `<!doctype html>
+const prelude = (fps: number) => `<!doctype html>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'">
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden}</style>
-<script>${runtime}</script>`
+<script data-fps="${fps}">${runtime}</script>`
 
-export function htmlSurface(data: ArrayBuffer) {
+export function htmlSurface(data: ArrayBuffer, fps = 0) {
   const source = new TextDecoder('utf-8', { fatal: true }).decode(data)
   const frame = document.createElement('iframe')
   frame.sandbox.add('allow-scripts')
   frame.referrerPolicy = 'no-referrer'
   frame.tabIndex = -1
   frame.style.opacity = '0'
-  frame.srcdoc = prelude + source.replace(/^\s*<!doctype html\s*>/i, '')
+  frame.srcdoc = prelude(Number(fps)) + source.replace(/^\s*<!doctype html\s*>/i, '')
   const controller = new AbortController()
 
   return {
@@ -38,6 +38,11 @@ export function htmlSurface(data: ArrayBuffer) {
     },
     show() {
       frame.style.opacity = '1'
+    },
+    setFps(next: number) {
+      if (fps === next) return
+      fps = next
+      frame.contentWindow?.postMessage({ type: 'wallitor:fps', fps }, '*')
     },
     pause() {
       this.paused = true
