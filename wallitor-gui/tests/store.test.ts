@@ -100,6 +100,7 @@ describe('player acknowledgements', () => {
       new URL(url, 'https://localhost').searchParams.get('request')!
     )
     expect(api.listen.mock.calls[0][0]).toBe(request.reply)
+    expect(request.autoPause).toEqual({ maximized: true, fullscreen: true })
     expect(store.currentPath).toBe('')
     api.listen.mock.calls[0][1]({ payload: {} })
     await pending
@@ -123,15 +124,50 @@ describe('player acknowledgements', () => {
     expect(store.applying).toBe(false)
   })
 
-  it('restores the pause setting on a write failure', async () => {
+  it('sends a fullscreen change to the current player and keeps it on the next switch', async () => {
+    const store = useWallpaperStore()
+    store.currentPath = 'active'
+    api.invoke.mockResolvedValue(true)
+    await store.saveSettings({ ...store.settings, pause_fullscreen: false })
+    const policy = { maximized: true, fullscreen: false }
+    expect(api.emitTo).toHaveBeenCalledWith(PLAYER, AUTO_PAUSE, policy)
+    api.getByLabel.mockResolvedValue({ destroy: api.destroy })
+    const pending = store.applyWallpaper(cell)
+    await vi.waitFor(() =>
+      expect(api.emitTo).toHaveBeenCalledWith(
+        PLAYER,
+        SWITCH,
+        expect.objectContaining({ autoPause: policy })
+      )
+    )
+    api.listen.mock.calls[0][1]({ payload: {} })
+    await pending
+  })
+
+  it('stores both rules without contacting an inactive player', async () => {
+    const store = useWallpaperStore()
+    api.invoke.mockResolvedValue(true)
+    const settings = { ...store.settings, pause_fullscreen: false, auto_pause: false }
+    await store.saveSettings(settings)
+    expect(api.invoke).toHaveBeenCalledWith('set_settings', { settings })
+    expect(api.emitTo).not.toHaveBeenCalled()
+  })
+
+  it('restores both pause rules on a write failure', async () => {
     const store = useWallpaperStore()
     store.currentPath = 'active'
     api.invoke.mockResolvedValue(false)
     await expect(store.saveSettings({ ...store.settings, auto_pause: false })).rejects.toThrow(
       '设置'
     )
-    expect(api.emitTo).toHaveBeenNthCalledWith(1, PLAYER, AUTO_PAUSE, false)
-    expect(api.emitTo).toHaveBeenNthCalledWith(2, PLAYER, AUTO_PAUSE, true)
+    expect(api.emitTo).toHaveBeenNthCalledWith(1, PLAYER, AUTO_PAUSE, {
+      maximized: false,
+      fullscreen: true
+    })
+    expect(api.emitTo).toHaveBeenNthCalledWith(2, PLAYER, AUTO_PAUSE, {
+      maximized: true,
+      fullscreen: true
+    })
     expect(store.settings.auto_pause).toBe(true)
   })
 })

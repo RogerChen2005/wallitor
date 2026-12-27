@@ -1,6 +1,6 @@
 import { AutoPause } from './autoPause'
 import { htmlSurface } from './html'
-import type { PlaybackRequest } from '@/ts/playback'
+import type { PausePolicy, PlaybackRequest, WindowCoverage } from '@/ts/playback'
 
 const formats: Record<string, string> = {
   mp4: 'video/mp4',
@@ -54,11 +54,11 @@ export class WallpaperPlayer {
 
   constructor(
     private readonly readMedia: (id: string) => Promise<ArrayBuffer>,
-    private readonly anyMaximized: () => Promise<boolean>
+    private readonly getCoverage: () => Promise<WindowCoverage>
   ) {}
 
-  setAutoPause(enabled: boolean) {
-    this.autoPause?.setEnabled(enabled)
+  setAutoPause(policy: PausePolicy) {
+    this.autoPause?.setPolicy(policy)
   }
 
   async switchTo(request: PlaybackRequest) {
@@ -89,12 +89,13 @@ export class WallpaperPlayer {
 
     this.dispose()
     this.current = next
-    this.autoPause = new AutoPause(next, this.anyMaximized)
+    this.autoPause = new AutoPause(next, this.getCoverage)
     this.setAutoPause(request.autoPause)
   }
 
   dispose() {
     this.autoPause?.dispose()
+    this.autoPause = undefined
     this.current?.dispose()
     this.current = undefined
   }

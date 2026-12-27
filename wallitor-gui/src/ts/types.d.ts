@@ -50,5 +50,6 @@ export interface Settings {
   title_bar: 'win' | 'mac'
   auto_start: boolean
   auto_pause: boolean
+  pause_fullscreen: boolean
   version: string
 }

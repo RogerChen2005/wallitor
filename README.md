@@ -1,6 +1,6 @@
 # Wallitor
 
-Wallitor plays local videos and self-contained HTML wallpapers behind the desktop icons on Windows. Search by title, file name, type or description, then choose a wallpaper from a cover card. The app can pause playback when a window is maximized. Closing the main window hides it to the system tray.
+Wallitor plays local videos and self-contained HTML wallpapers behind the desktop icons on Windows. Search by title, file name, type or description, then choose a wallpaper from a cover card. Wallitor can pause playback when a fullscreen or maximized window covers the wallpaper. Closing the main window hides it to the system tray.
 
 [Releases](https://github.com/RogerChen2005/wallitor/releases) · [Native core and Rust migration assessment](docs/core-rust-assessment.md)
 
@@ -10,7 +10,14 @@ Quit Wallitor from the system tray before updating. Replace **both** `wallitor-g
 
 - A failed switch leaves the previous wallpaper playing. Video playback depends on the codecs available in WebView2.
 - Use **停止播放** to stop the current wallpaper. Deleting a library entry removes its imported copy and cover, leaving the original source file intact.
-- Turning off automatic pause resumes a wallpaper that Wallitor paused.
+
+## Automatic pause
+
+In **设置 → 性能**, enable **全屏时自动暂停** for fullscreen video and borderless games. **最大化时自动暂停** covers ordinary maximized windows. For example, keep only the first option enabled to play the wallpaper while working in a maximized editor.
+
+Both options are enabled on a fresh install. Upgrading copies the previous automatic pause preference to both options. Changes apply to the current wallpaper immediately. Playback resumes once all enabled reasons clear. Turning both options off stops window polling.
+
+Wallitor checks the display containing the player about once a second. A maximized application on a different display does not trigger a pause. A window spanning several monitors can count as fullscreen if its client area covers the player's display. Independent wallpapers per monitor are not yet supported.
 
 ## HTML wallpapers
 

@@ -4,9 +4,13 @@ import { invoke } from '@tauri-apps/api/core'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { emitTo } from '@tauri-apps/api/event'
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
-import { AUTO_PAUSE, PLAYER, wallpaperId } from '@/ts/playback'
+import { AUTO_PAUSE, PLAYER, wallpaperId, type PausePolicy } from '@/ts/playback'
 import type { Resource, ResourceDir, wpConfig, Cell, Settings } from '@/ts/types'
 import { switchWallpaper } from './player'
+
+function pausePolicy(settings: Settings): PausePolicy {
+  return { maximized: settings.auto_pause, fullscreen: settings.pause_fullscreen }
+}
 
 function releaseCovers(items: Cell[]) {
   for (const { img } of items) if (img) URL.revokeObjectURL(img)
@@ -48,6 +52,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   const settings = ref<Settings>({
     title_bar: 'win',
     auto_pause: true,
+    pause_fullscreen: true,
     auto_start: false,
     version: '1.0.1'
   })
@@ -113,7 +118,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     checkIdle()
     applying.value = true
     try {
-      await switchWallpaper(cell, settings.value.auto_pause, () => {
+      await switchWallpaper(cell, pausePolicy(settings.value), () => {
         currentPath.value = ''
       })
       currentPath.value = cell.path
@@ -130,18 +135,21 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   async function saveSettings(next: Settings) {
     const previous = settings.value
     const changeStartup = next.auto_start !== previous.auto_start
-    const changePause = next.auto_pause !== previous.auto_pause && currentPath.value
+    const changePause =
+      currentPath.value &&
+      (next.auto_pause !== previous.auto_pause ||
+        next.pause_fullscreen !== previous.pause_fullscreen)
     if (applying.value) throw new Error('请等壁纸切换完成后再保存')
     if (changeStartup) await (next.auto_start ? enable() : disable())
     try {
-      if (changePause) await emitTo(PLAYER, AUTO_PAUSE, next.auto_pause)
+      if (changePause) await emitTo(PLAYER, AUTO_PAUSE, pausePolicy(next))
       if (!(await invoke<boolean>('set_settings', { settings: next }))) {
         throw new Error('无法写入设置文件')
       }
       settings.value = { ...next }
     } catch (error) {
       if (changeStartup) await (previous.auto_start ? enable() : disable())
-      if (changePause) await emitTo(PLAYER, AUTO_PAUSE, previous.auto_pause)
+      if (changePause) await emitTo(PLAYER, AUTO_PAUSE, pausePolicy(previous))
       throw error
     }
   }

@@ -30,6 +30,7 @@ pub struct Settings {
     title_bar: String,
     auto_start: bool,
     auto_pause: bool,
+    pause_fullscreen: bool,
     version: String,
 }
 
@@ -39,6 +40,7 @@ impl Default for Settings {
             title_bar: String::from("win"),
             auto_start: false,
             auto_pause: true,
+            pause_fullscreen: true,
             version: String::from(VERSION),
         }
     }
@@ -49,7 +51,14 @@ const SETTING_PATH: &str = "settings.json";
 fn load_settings(path: &Path) -> Result<Settings, String> {
     match fs::read(path) {
         Ok(data) => {
-            let mut settings: Settings = serde_json::from_slice(&data)
+            let mut fields: serde_json::Map<String, serde_json::Value> =
+                serde_json::from_slice(&data)
+                    .map_err(|e| format!("设置文件格式有误，已保留原文件：{e}"))?;
+            // Respect an existing opt-out when splitting the two pause rules.
+            if let Some(legacy) = fields.get("auto_pause").cloned() {
+                fields.entry("pause_fullscreen").or_insert(legacy);
+            }
+            let mut settings: Settings = serde_json::from_value(fields.into())
                 .map_err(|e| format!("设置文件格式有误，已保留原文件：{e}"))?;
             settings.version = VERSION.into();
             Ok(settings)
@@ -77,6 +86,24 @@ pub async fn set_settings(settings: Settings) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fullscreen_inherits_legacy_pause_until_saved_independently() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert!(load_settings(&path).unwrap().pause_fullscreen);
+
+        fs::write(&path, r#"{"auto_pause":false}"#).unwrap();
+        let mut settings = load_settings(&path).unwrap();
+        assert!(!settings.auto_pause && !settings.pause_fullscreen);
+        settings.pause_fullscreen = true;
+        save_json(&path, &settings).unwrap();
+        let settings = load_settings(&path).unwrap();
+        assert!(!settings.auto_pause && settings.pause_fullscreen);
+        fs::write(&path, r#"{"auto_pause":true,"pause_fullscreen":false}"#).unwrap();
+        let settings = load_settings(&path).unwrap();
+        assert!(settings.auto_pause && !settings.pause_fullscreen);
+    }
 
     #[test]
     fn settings_migrate_missing_fields_and_preserve_invalid_file() {

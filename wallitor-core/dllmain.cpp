@@ -6,6 +6,6 @@ extern "C" __declspec(dllexport) BOOL set_wallpaper_hwnd(HWND player) {
     return set_as_wallpaper(player);
 }
 
-extern "C" __declspec(dllexport) BOOL any_maximized() {
-    return detectWindowMaximized();
+extern "C" __declspec(dllexport) DWORD wallpaper_coverage(HWND player) {
+    return detectWallpaperCoverage(player);
 }

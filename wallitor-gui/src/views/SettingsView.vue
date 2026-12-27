@@ -52,10 +52,25 @@ async function save(change: Partial<Settings>) {
             @change="save({ auto_start: Boolean($event) })"
           />
         </section>
+      </div>
+      <h2>性能</h2>
+      <div class="group">
+        <section>
+          <div>
+            <h3>全屏时自动暂停</h3>
+            <p>游戏或视频占满壁纸所在屏幕时，暂停壁纸以节省资源</p>
+          </div>
+          <ElSwitch
+            aria-label="全屏时自动暂停"
+            :model-value="store.settings.pause_fullscreen"
+            :disabled="saving"
+            @change="save({ pause_fullscreen: Boolean($event) })"
+          />
+        </section>
         <section>
           <div>
             <h3>最大化时自动暂停</h3>
-            <p>窗口最大化时暂停视频和网页动画，返回桌面后恢复播放</p>
+            <p>当同一屏幕的普通窗口最大化时暂停壁纸</p>
           </div>
           <ElSwitch
             aria-label="最大化时自动暂停"
@@ -94,6 +109,14 @@ async function save(change: Partial<Settings>) {
   overflow-y: auto;
 }
 
+.settings .el-switch {
+  --el-switch-off-color: #8995a6;
+}
+
+html.dark .settings .el-switch {
+  --el-switch-off-color: #526073;
+}
+
 .container {
   max-width: 760px;
   margin: auto;
@@ -112,7 +135,7 @@ header {
 
 h2 {
   font-size: 14px;
-  margin: 22px 0 10px;
+  margin: 17px 0 10px;
   color: var(--muted);
 }
 
@@ -124,7 +147,7 @@ h2 {
 }
 
 section {
-  padding: 15px 20px;
+  padding: 12px 20px;
   justify-content: space-between;
 }
 
@@ -149,7 +172,7 @@ p {
 }
 
 .version {
-  margin: 24px 0;
+  margin: 13px 0;
   text-align: center;
 }
 </style>

@@ -13,5 +13,5 @@ commands.allow = [
 
 [[permission]]
 identifier = "play-wallpapers"
-description = "Read media by library ID, attach the player and detect maximized windows."
-commands.allow = ["get_media", "set_wallpaper", "any_zoomed"]
+description = "Read library media, attach the player and detect windows covering its screen."
+commands.allow = ["get_media", "set_wallpaper", "wallpaper_coverage"]

@@ -3,13 +3,20 @@ export const SWITCH = 'wallitor:switch'
 export const AUTO_PAUSE = 'wallitor:auto-pause'
 export const TIMEOUT = 30_000
 
+export interface PausePolicy {
+  maximized: boolean
+  fullscreen: boolean
+}
+
+export type WindowCoverage = PausePolicy
+
 export interface PlaybackRequest {
   reply: string
   id: string
   filename: string
   kind: 'video' | 'html'
   mute: boolean
-  autoPause: boolean
+  autoPause: PausePolicy
   deadline: number
 }
 

@@ -5,14 +5,16 @@ import {
   AUTO_PAUSE,
   PLAYER,
   SWITCH,
+  type PausePolicy,
   type PlaybackRequest,
-  type PlaybackResult
+  type PlaybackResult,
+  type WindowCoverage
 } from '@/ts/playback'
 import { WallpaperPlayer } from './player'
 
 const player = new WallpaperPlayer(
   (id) => invoke<ArrayBuffer>('get_media', { id }),
-  () => invoke<boolean>('any_zoomed')
+  () => invoke<WindowCoverage>('wallpaper_coverage')
 )
 
 async function apply(request: PlaybackRequest, initial = false) {
@@ -33,7 +35,7 @@ async function start() {
   const params = new URLSearchParams(window.location.search)
   const first: PlaybackRequest = JSON.parse(params.get('request')!)
   await listen<PlaybackRequest>(SWITCH, ({ payload }) => apply(payload), { target: PLAYER })
-  await listen<boolean>(AUTO_PAUSE, ({ payload }) => player.setAutoPause(payload), {
+  await listen<PausePolicy>(AUTO_PAUSE, ({ payload }) => player.setAutoPause(payload), {
     target: PLAYER
   })
   window.addEventListener('pagehide', () => player.dispose(), { once: true })

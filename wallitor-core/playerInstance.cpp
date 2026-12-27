@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "playerInstance.h"
+#include "coverage.h"
+#include <dwmapi.h>
 
 namespace {
     constexpr UINT createWorkerMessage = 0x052C;
@@ -42,12 +44,69 @@ namespace {
         return search.worker;
     }
 
-    BOOL CALLBACK checkMaximized(HWND window, LPARAM context) {
-        if (IsWindowVisible(window) && !IsIconic(window) && IsZoomed(window)) {
-            *reinterpret_cast<BOOL*>(context) = TRUE;
-            return FALSE;
+    struct CoverageSearch {
+        HMONITOR monitor;
+        coverage::Display display;
+        HWND shell;
+        DWORD ownProcess;
+        DWORD result;
+    };
+
+    coverage::Rect bounds(RECT r) {
+        return { r.left, r.top, r.right, r.bottom };
+    }
+
+    bool desktopSurface(HWND window) {
+        if (window == GetDesktopWindow()) return true;
+        WCHAR name[64]{};
+        if (!GetClassNameW(window, name, ARRAYSIZE(name))) return true;
+        // Only skip shell surfaces. Explorer file windows are regular apps.
+        return lstrcmpiW(name, L"Progman") == 0 || lstrcmpiW(name, L"WorkerW") == 0 ||
+               lstrcmpiW(name, L"Shell_TrayWnd") == 0 ||
+               lstrcmpiW(name, L"Shell_SecondaryTrayWnd") == 0;
+    }
+
+    coverage::Rect clientBounds(HWND window) {
+        RECT client{};
+        if (!GetClientRect(window, &client)) return {};
+        // A zero offset is valid when the client starts at the desktop origin.
+        SetLastError(ERROR_SUCCESS);
+        if (!MapWindowPoints(window, nullptr, reinterpret_cast<POINT*>(&client), 2)
+            && GetLastError() != ERROR_SUCCESS) {
+            return {};
         }
-        return TRUE;
+        return bounds(client);
+    }
+
+    BOOL CALLBACK checkCoverage(HWND window, LPARAM context) {
+        auto& search = *reinterpret_cast<CoverageSearch*>(context);
+        if (window == search.shell || !IsWindowVisible(window) || IsIconic(window) ||
+            ownerProcess(window) == search.ownProcess) return TRUE;
+
+        const bool maximizedHere = IsZoomed(window) &&
+            MonitorFromWindow(window, MONITOR_DEFAULTTONULL) == search.monitor;
+        RECT outer{};
+        const bool canCover = GetWindowRect(window, &outer) &&
+                              coverage::covers(bounds(outer), search.display.monitor);
+        const bool needMaximized = maximizedHere && !(search.result & coverage::Maximized);
+        const bool needFullscreen = canCover && !(search.result & coverage::Fullscreen);
+        if ((!needMaximized && !needFullscreen) || desktopSurface(window)) return TRUE;
+
+        // Only query DWM for candidates, including windows on other virtual desktops.
+        DWORD cloaked = 0;
+        if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked)))
+            && cloaked) return TRUE;
+
+        // GetWindowRect can include invisible resize borders. The actual client
+        // area must cover the screen before treating the window as fullscreen.
+        coverage::Window candidate{ {}, maximizedHere, false };
+        if (canCover) {
+            candidate.client = clientBounds(window);
+            const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
+            candidate.framed = (style & WS_CAPTION) == WS_CAPTION || (style & WS_THICKFRAME) != 0;
+        }
+        search.result |= coverage::classify(search.display, candidate);
+        return search.result != (coverage::Maximized | coverage::Fullscreen);
     }
 }
 
@@ -87,8 +146,17 @@ BOOL set_as_wallpaper(HWND player) {
     return TRUE;
 }
 
-BOOL detectWindowMaximized() {
-    BOOL found = FALSE;
-    EnumWindows(checkMaximized, reinterpret_cast<LPARAM>(&found));
-    return found;
+DWORD detectWallpaperCoverage(HWND player) {
+    const DWORD process = GetCurrentProcessId();
+    if (!IsWindow(player) || ownerProcess(player) != process) return coverage::Uncovered;
+
+    HMONITOR monitor = MonitorFromWindow(player, MONITOR_DEFAULTTONULL);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!monitor || !GetMonitorInfoW(monitor, &info)) return coverage::Uncovered;
+
+    CoverageSearch search{ monitor, { bounds(info.rcMonitor), bounds(info.rcWork) },
+                           GetShellWindow(), process, coverage::Uncovered };
+    EnumWindows(checkCoverage, reinterpret_cast<LPARAM>(&search));
+    return search.result;
 }

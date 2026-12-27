@@ -5,6 +5,7 @@ import {
   SWITCH,
   TIMEOUT,
   wallpaperId,
+  type PausePolicy,
   type PlaybackRequest,
   type PlaybackResult
 } from '@/ts/playback'
@@ -12,7 +13,7 @@ import type { Cell } from '@/ts/types'
 
 // Reuse the attached WebView. A new window receives its first request via its URL
 // so no command can arrive before its event handlers have been installed.
-export async function switchWallpaper(cell: Cell, autoPause: boolean, onClosed: () => void) {
+export async function switchWallpaper(cell: Cell, autoPause: PausePolicy, onClosed: () => void) {
   const existing = await WebviewWindow.getByLabel(PLAYER)
   const request: PlaybackRequest = {
     reply: `wallitor:result:${crypto.randomUUID()}`,
