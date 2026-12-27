@@ -24,7 +24,7 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximized))
 <template>
   <header class="titlebar" :class="{ mac: isMac }" data-tauri-drag-region>
     <div class="brand" data-tauri-drag-region>
-      <img src="@/assets/vw.png" alt="" draggable="false" />
+      <img src="@/assets/logo.svg" alt="" draggable="false" />
       Wallitor
     </div>
     <button
