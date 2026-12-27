@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>极光湖</title>
+  <style>
+    html, body { margin: 0; overflow: hidden; background: #06132a }
+    canvas { display: block; width: 100vw; height: 100vh }
+  </style>
+</head>
+<body>
+<canvas aria-label="山间湖泊映着极光与小屋的灯火"></canvas>
+<script>
+'use strict'
+const view = document.querySelector('canvas').getContext('2d', { alpha: false })
+const { sin, cos, PI, max, min, round, abs } = Math
+let width, height, horizon, unit, sky, land, lights, lake, rays, scene
+let seed
+function random() {
+  seed = Math.imul(1664525, seed) + 1013904223 | 0
+  return (seed >>> 0) / 4294967296
+}
+function surface(w, h) {
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  return canvas.getContext('2d')
+}
+function gradient(ctx, start, end, colors) {
+  const fill = ctx.createLinearGradient(0, start, 0, end)
+  colors.forEach((color, i) => fill.addColorStop(i / (colors.length - 1), color))
+  return fill
+}
+function glow(ctx, x, y, r, color) {
+  const fill = ctx.createRadialGradient(x, y, 0, x, y, r)
+  fill.addColorStop(0, color)
+  fill.addColorStop(1, 'transparent')
+  ctx.fillStyle = fill
+  ctx.fillRect(x-r, y-r, 2*r, 2*r)
+}
+function polygon(ctx, color, points) {
+  ctx.fillStyle = color
+  ctx.beginPath()
+  for (let i = 0; i < points.length; i += 2) ctx.lineTo(points[i], points[i+1])
+  ctx.fill()
+}
+
+function paintSky() {
+  sky.fillStyle = gradient(sky, 0, horizon, ['#030921','#0c214a','#144567','#54789c','#f6b58e'])
+  sky.fillRect(0, 0, width, horizon)
+  glow(sky, width*.23, height*.23, unit*.55, '#0da99e40')
+  glow(sky, width*.91, height*.32, unit*.52, '#795fd33b')
+  for (let i = 0; i < width*height/520; i++) {
+    const x = random()*width, y = random()*horizon*.85
+    const r = (.18 + random()**7*.97)*unit/1000
+    sky.globalAlpha = (.22 + random()*.75)*(1-y/horizon)
+    if (r > unit*.00093) glow(sky, x, y, r*5, '#95c7ff99')
+    sky.fillStyle = '#dbeaff'
+    sky.beginPath()
+    sky.arc(x, y, max(.36, r), 0, PI*2)
+    sky.fill()
+  }
+  sky.globalAlpha = 1
+  const x = width*.68, y = height*.345, r = unit*.025
+  glow(sky, x, y, r*6, '#f9eddb38')
+  glow(sky, x, y, r*2, '#fffddd3b')
+  sky.fillStyle = '#fff7db'
+  sky.beginPath()
+  sky.arc(x, y, r, -.34, PI*1.36)
+  sky.bezierCurveTo(x-r*.69,y+r*.22,x+r*.49,y+r*.73,x+r*.943,y-r*.333)
+  sky.fill()
+}
+
+// A small texture per curtain, stretched into fine translucent rays.
+function rayTexture(colors) {
+  const ray = surface(1, 256)
+  ray.fillStyle = gradient(ray, 0, 256, colors)
+  ray.fillRect(0, 0, 1, 256)
+  return ray.canvas
+}
+function aurora(time) {
+  const w = lights.canvas.width, h = lights.canvas.height
+  lights.clearRect(0, 0, w, h)
+  lights.setTransform(1, 0, -.16, 1, h*.16, 0)
+  for (let band = 0; band < rays.length; band++) {
+    const t = time*(.14 + .018*band)
+    for (let i = -Math.ceil(h*.16); i < w; i++) {
+      const x = i/w
+      const u = x + .07*cos(x*9 + t) + .05*sin(5*x - t*.65)
+      const wave = sin(u*8.5 - t*.55 + 1.4*band)
+      const y = .40 - .24*x + .145*wave + .038*cos(u*18+t) + .12*band
+      const length = .43 + .11*sin(x*12 + t) + .08*cos(x*7 - t)
+      const strands = .77 + .13*cos(u*148+t) + .06*sin(x*573-t) + .04*sin(i*13)
+      const strength = .62 + .38*cos(8*u + band*2 - t)
+      lights.globalAlpha = strands*strength*(band === 1 ? .97 : .64)
+      lights.drawImage(rays[band], i, (y-length)*h, 1, length*h)
+    }
+  }
+  lights.resetTransform()
+}
+
+function pine(ctx, x, base, size, color) {
+  ctx.fillStyle = color
+  ctx.fillRect(x-size*.012, base-size*.93, size*.024, size*.94)
+  for (let n = 0; n < 8; n++) {
+    const y = base-size*(1-n*.1), r = size*(.045+n*.014)
+    polygon(ctx, color, [x,y, x-r,y+size*.22, x,y+size*.18, x+r,y+size*.23])
+  }
+}
+
+function ridge(profile, roughness, top, bottom, trees = 0) {
+  // Subdivide the silhouette with progressively finer crags.
+  let values = profile
+  let amplitude = roughness
+  while (values.length < width*.6) {
+    const next = [values[0]]
+    for (let i = 1; i < values.length; i++) {
+      next.push((values[i-1]+values[i])*.5 + amplitude*(random()-.5), values[i])
+    }
+    amplitude *= .61
+    values = next
+  }
+  const dx = width/(values.length-1)
+  const points = [0,horizon]
+  values.forEach((y,i) => points.push(i*dx, y*height))
+  points.push(width,horizon)
+  land.save()
+  polygon(land, gradient(land, min(...profile)*height, horizon, [top, bottom]), points)
+  land.clip()
+  if (!trees) {
+    const stride = max(1,round(values.length/350))
+    for (let i = stride; i < values.length; i+=stride) {
+      const x = i*dx, y = values[i]*height
+      const slope = values[i] - values[max(0,i-stride*4)]
+      const d = (horizon-y)*(.09+random()*.5)
+      const light = slope*(x-width*.64) > 0
+      const r = d*(.15+random()*.55)*(light ? 1 : -1)
+      polygon(land, light ? '#daeffb26' : '#0b24541c',
+        [x-dx*stride,values[i-stride]*height, x,y, x+r*.7,y+d*.52, x+r,y+d])
+    }
+  }
+  land.restore()
+  if (trees) {
+    for (let i = 1; i < values.length; i++) {
+      pine(land, i*dx, values[i]*height+2, unit*trees*(.26+random()**2), top)
+    }
+  }
+}
+
+function paintLand() {
+  ridge([.47,.49,.51,.45,.54,.51,.56,.49,.48,.56,.53,.42,.49,.44,.39], .048, '#aab9cf','#767d9d')
+  ridge([.44,.39,.47,.43,.51,.56,.53,.6,.59,.56,.47,.53,.42,.44,.35], .034, '#728db4','#506384')
+  ridge([.49,.42,.51,.54,.55,.575,.632,.61,.58,.56,.51,.55,.49], .025, '#36557e','#3a5476')
+  ridge([.48,.52,.56,.6,.635,.65,.633,.63,.6,.54,.50], .012, '#223e5e','#314969',.008)
+  ridge([.53,.59,.62,.633,.66,.678,.653,.65,.64,.6,.55], .009, '#102a48','#233656',.016)
+  ridge([.575,.615,.65,.671,.69,.694,.672,.661,.659,.639,.59], .004, '#081832','#101e36',.026)
+
+  const s = unit*.042, x = width*.732, y = horizon-s*.24
+  land.fillStyle = '#0b162b'
+  land.fillRect(x-s*.55,y-s*.4,s*1.1,s*.65)
+  polygon(land,'#07152a',[x-s*.72,y-s*.34, x-s*.29,y-s*.74, x+s*.29,y-s*.74,
+    x+s*.71,y-s*.34])
+  polygon(land,'#493035',[x-s*.5,y, x-s*.5,y-s*.35, x-s*.25,y-s*.61,
+    x,y-s*.35, x,y])
+  for (const k of [-.35,-.18,.17,.36]) {
+    glow(land,x+k*s,y-s*.2,s*.34,'#ff9e3277')
+    land.fillStyle = '#ffdf83'
+    land.fillRect(x+k*s-s*.046, y-s*.29, s*.092, s*.16)
+  }
+  glow(land,x,y,s*1.5,'#ff853427')
+  for (let i=0; i<55; i++) {
+    const a = random()**1.4
+    const pos = i%2 ? a : 1-a*.45
+    if (pos>.18 && pos<.87) continue
+    const size = unit*(.034+random()*.13)*(1-a)
+    pine(land, width*pos,horizon, size, '#06152b')
+  }
+}
+
+function paintWater() {
+  const depth = height-horizon
+  lake.fillStyle = gradient(lake, 0, depth, ['#46638d55','#19376165','#091a3b89','#031027be'])
+  lake.fillRect(0,0,width,depth)
+  for (let i = 0; i < width*2; i++) {
+    const y = random()**2
+    lake.fillStyle = i%4 ? '#0b1a3729' : '#86aad331'
+    lake.fillRect(random()*width, y*depth, unit*(.005+y*.04)*random(), .45+y*.85)
+  }
+  for (let i=0; i<130; i++) {
+    const y = random()**2
+    lake.globalAlpha = (1-y)*random()*.72
+    lake.fillStyle = '#ffb75d'
+    lake.fillRect(width*.732+unit*(random()-.56)*(.026+y*.044), y*depth*.33, unit*random()*.009, 1)
+  }
+  lake.globalAlpha = 1
+}
+
+function resize() {
+  // Cap both backing-store size and the animated texture on high-DPI displays.
+  const ratio = min(devicePixelRatio || 1, Math.sqrt(2400000 / max(1,innerWidth*innerHeight)))
+  width = view.canvas.width = max(1, round(innerWidth*ratio))
+  height = view.canvas.height = max(2, round(innerHeight*ratio))
+  unit = min(width,height*1.35)
+  horizon = round(height*.68)
+  sky = surface(width,horizon)
+  scene = surface(width,horizon)
+  land = surface(width,horizon)
+  lake = surface(width,height-horizon)
+  const scale = min(1,800/width,600/horizon)
+  lights = surface(max(1,round(width*scale)),max(1,round(horizon*scale)))
+  lights.globalCompositeOperation = 'lighter'
+  rays = [
+    rayTexture(['#502dc300','#574bde11','#6561f044','#51b4ff68','#47e2ff8c','#33d6d700']),
+    rayTexture(['#339ddd00','#33b9fc18','#50dfc437','#33ef9675','#63ffabbf','#34ad9c00']),
+    rayTexture(['#32938a00','#179a8d09','#089c7826','#28c9af50','#48ffc353','#3bebb600'])
+  ]
+  seed = 375819
+  paintSky()
+  paintLand()
+  paintWater()
+}
+
+let previous = 0, clock = 0
+function animate(now) {
+  requestAnimationFrame(animate)
+  if (now-previous < 1000/24-1 || document.hidden) return
+  clock += min(80,now-previous)/1000
+  previous = now
+  aurora(clock)
+  scene.drawImage(sky.canvas,0,0)
+  scene.globalCompositeOperation = 'lighter'
+  scene.drawImage(lights.canvas,0,0,width,horizon)
+  scene.globalCompositeOperation = 'source-over'
+  scene.drawImage(land.canvas,0,0)
+  view.drawImage(scene.canvas,0,0)
+  const depth = height-horizon
+  const step = max(1,round(depth/215))
+  for (let i=0; i<depth; i+=step) {
+    const d = i/depth
+    const wave = sin(i*.53-clock*1.8)+.55*sin(i*1.62+clock*.92)
+    const row = horizon-1-max(0,round((d + wave*(.002+.014*d))*horizon*.88))
+    const shift = round((wave+sin(i*.15-clock))*unit*(.0008+.005*d))
+    const pad = abs(shift)+1
+    view.drawImage(scene.canvas,0,row,width,1,shift-pad,horizon+i,width+2*pad,step)
+  }
+  view.drawImage(lake.canvas,0,horizon)
+}
+window.addEventListener('resize',resize)
+// Wait for the embedded viewport to have a size before building cached layers.
+requestAnimationFrame(resize)
+requestAnimationFrame(animate)
+</script>
+</body>
+</html>

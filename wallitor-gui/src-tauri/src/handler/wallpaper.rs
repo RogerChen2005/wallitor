@@ -11,6 +11,8 @@ pub struct AddInfo {
     name: String,
     preview: String,
     media: String,
+    #[serde(default)]
+    sample: bool,
     description: String,
 }
 
@@ -136,7 +138,31 @@ pub async fn get_media(id: String) -> Result<Response, String> {
     read_media(&resource_dir()?, &id).map(Response::new)
 }
 
+// Keep the portable executable self-contained. Only these built-in names
+// can resolve to embedded bytes, never to arbitrary paths supplied by the UI.
+fn sample_files(filename: &str) -> io::Result<(&'static [u8], &'static [u8])> {
+    macro_rules! sample {
+        ($name:literal) => {
+            Ok((
+                include_bytes!(concat!("../../../../examples/", $name, ".html")),
+                include_bytes!(concat!("../../../src/assets/examples/", $name, ".jpg")),
+            ))
+        };
+    }
+    match filename {
+        "gargantua.html" => sample!("gargantua"),
+        "fishing-village.html" => sample!("fishing-village"),
+        "spring-creek.html" => sample!("spring-creek"),
+        "aurora.html" => sample!("aurora"),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "未知的示例壁纸",
+        )),
+    }
+}
+
 fn import(root: &Path, info: AddInfo) -> io::Result<()> {
+    let sample = info.sample.then(|| sample_files(&info.media)).transpose()?;
     let media = Path::new(&info.media);
     let kind = media_type(media)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "壁纸格式不受支持"))?;
@@ -151,10 +177,14 @@ fn import(root: &Path, info: AddInfo) -> io::Result<()> {
     let folder = staging.path();
     if !info.preview.is_empty() {
         stage_preview(Path::new(&info.preview), folder)?;
+    } else if let Some((_, cover)) = sample {
+        fs::write(folder.join("preview.jpg"), cover)?;
     }
     fs::create_dir(folder.join("res"))?;
     let destination = folder.join("res").join(filename);
-    if kind == "html" {
+    if let Some((page, _)) = sample {
+        fs::write(destination, page)?;
+    } else if kind == "html" {
         fs::write(destination, read_html(media)?)?;
     } else {
         fs::copy(media, destination)?;
@@ -283,9 +313,29 @@ mod tests {
         AddInfo {
             name: "新壁纸".into(),
             preview: String::new(),
+            sample: false,
             media: media.to_str().unwrap().into(),
             description: String::new(),
         }
+    }
+
+    #[test]
+    fn samples_import_as_independent_local_copies() {
+        for slug in ["gargantua", "fishing-village", "spring-creek", "aurora"] {
+            let root = tempfile::tempdir().unwrap();
+            let name = format!("{slug}.html");
+            let mut info = add_info(Path::new(&name));
+            info.sample = true;
+            import(root.path(), info).unwrap();
+            let entry = fs::read_dir(root.path()).unwrap().next().unwrap().unwrap();
+            let id = entry.file_name();
+            let id = id.to_str().unwrap();
+            let (page, cover) = sample_files(&name).unwrap();
+            assert_eq!(read_media(root.path(), id).unwrap(), page);
+            assert_eq!(fs::read(entry.path().join("preview.jpg")).unwrap(), cover);
+            delete(root.path(), id).unwrap();
+        }
+        assert!(sample_files("unknown.html").is_err());
     }
 
     #[test]
@@ -429,6 +479,7 @@ mod tests {
             AddInfo {
                 name: "missing".into(),
                 preview: String::new(),
+                sample: false,
                 media: root.path().join("missing.mp4").to_str().unwrap().into(),
                 description: String::new(),
             },

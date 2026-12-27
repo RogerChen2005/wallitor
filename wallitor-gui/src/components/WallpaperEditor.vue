@@ -6,6 +6,38 @@ import { ElButton, ElDialog, ElInput, ElMessage, ElSwitch } from 'element-plus'
 import { useWallpaperStore } from '@/store'
 import type { AddInfo, Cell, EditInfo } from '@/ts/types'
 import SvgIcon from './SvgIcon.vue'
+import blackHole from '@/assets/examples/gargantua.jpg'
+import village from '@/assets/examples/fishing-village.jpg'
+import creek from '@/assets/examples/spring-creek.jpg'
+import aurora from '@/assets/examples/aurora.jpg'
+
+const examples = [
+  {
+    file: 'gargantua.html',
+    title: '卡冈图雅',
+    cover: blackHole,
+    description: '黑洞的引力弯曲了星光，金色吸积盘在视界边缘流动。'
+  },
+  {
+    file: 'fishing-village.html',
+    title: '海风渔村',
+    cover: village,
+    description: '海湾的红瓦小镇，灯塔下的渔船随波轻摇。'
+  },
+  {
+    file: 'spring-creek.html',
+    title: '春溪垂钓',
+    cover: creek,
+    description: '樱花瓣随溪水漂流，钓鱼人静静等着鱼上钩。'
+  },
+  {
+    file: 'aurora.html',
+    title: '极光湖畔',
+    cover: aurora,
+    description: '雪山与小屋倒映在湖面，夜空中极光缓缓舒展。'
+  }
+]
+const sample = ref<(typeof examples)[number]>()
 
 const props = defineProps<{ cell?: Cell }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -26,7 +58,7 @@ const title = computed(() => {
 })
 const preview = ref('')
 const previewUrl = ref('')
-const cover = computed(() => previewUrl.value || props.cell?.img)
+const cover = computed(() => previewUrl.value || sample.value?.cover || props.cell?.img)
 const submitting = ref(false)
 const choosing = ref(false)
 const busy = computed(() => choosing.value || submitting.value)
@@ -45,6 +77,14 @@ onUnmounted(() => {
   disposed = true
   clearPreview()
 })
+
+function chooseSample(item?: (typeof examples)[number]) {
+  clearPreview()
+  sample.value = item
+  name.value = item?.title ?? ''
+  media.value = item?.file ?? ''
+  description.value = item?.description ?? ''
+}
 
 async function choose(kind: 'video' | 'html' | 'cover') {
   if (busy.value) return
@@ -66,6 +106,7 @@ async function choose(kind: 'video' | 'html' | 'cover') {
       throw new Error('文件格式不受支持。')
     }
     if (kind !== 'cover') {
+      if (sample.value) chooseSample()
       const useFileName =
         !name.value.trim() || name.value === filename.value.replace(/\.[^.]+$/, '')
       media.value = path
@@ -104,7 +145,7 @@ async function save() {
       const saved = await invoke<boolean>('edit_wallpaper', { info })
       if (!saved) throw new Error('保存失败，请检查封面文件和壁纸目录后重试。')
     } else {
-      const info: AddInfo = { ...fields, media: media.value }
+      const info: AddInfo = { ...fields, media: media.value, sample: !!sample.value }
       const result = await invoke<string>('new_wallpaper', { info })
       if (result !== 'Success') throw new Error(`未能添加壁纸，${result}`)
     }
@@ -134,13 +175,29 @@ async function save() {
       <div v-if="!cell" class="media">
         <ElButton :disabled="busy" @click="choose('video')">选择视频</ElButton>
         <ElButton :disabled="busy" @click="choose('html')">选择 HTML</ElButton>
-        <span :title="media">{{ filename || 'MP4、WebM、MKV、FLV、TS、HTML、HTM' }}</span>
+        <span :title="media">{{ filename || '从本地导入视频或单文件网页' }}</span>
+        <ElButton v-if="media" text :disabled="busy" @click="chooseSample()">重选</ElButton>
       </div>
-      <p v-if="isHtml && !cell" class="html-tip" role="note">
-        仅导入来源可信的单文件 HTML。支持内嵌 CSS、JavaScript 和
-        Canvas，所有资源须嵌入文件，不支持外链。
+      <section v-if="!cell && !media">
+        <h3>内置示例</h3>
+        <div class="samples">
+          <button
+            v-for="item in examples"
+            :key="item.file"
+            type="button"
+            :disabled="busy"
+            @click="chooseSample(item)"
+          >
+            <img :src="item.cover" alt="" />
+            <span>{{ item.title }}</span>
+          </button>
+        </div>
+      </section>
+      <p v-if="isHtml && !cell && !sample" class="html-tip" role="note">
+        仅导入可信的 UTF-8 单文件 HTML（不超过 20 MiB）。支持内嵌 CSS、JavaScript 和
+        Canvas，请将资源嵌入文件。
       </p>
-      <div class="fields">
+      <div v-if="cell || media" class="fields">
         <div>
           <div class="label">封面<span>可选</span></div>
           <button type="button" class="cover" :disabled="busy" @click="choose('cover')">
@@ -179,6 +236,7 @@ async function save() {
     <template #footer>
       <ElButton :disabled="busy" @click="visible = false">取消</ElButton>
       <ElButton
+        v-if="cell || media"
         type="primary"
         native-type="submit"
         form="wallpaper-form"
@@ -192,6 +250,48 @@ async function save() {
 </template>
 
 <style scoped>
+h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+
+.samples {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.samples button {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  aspect-ratio: 2;
+  box-shadow: var(--shadow);
+  background: #17335a;
+}
+
+.samples button:hover {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.samples img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.samples span {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 24px 12px 9px;
+  color: white;
+  background: linear-gradient(transparent, rgb(7 16 37 / 84%));
+  font-size: 15px;
+  text-align: left;
+  font-weight: 600;
+}
+
 .media,
 .mute {
   display: flex;

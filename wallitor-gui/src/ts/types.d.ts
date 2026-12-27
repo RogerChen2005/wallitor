@@ -34,6 +34,7 @@ export interface AddInfo {
   name: string
   preview: string
   media: string
+  sample?: boolean
   description: string
 }
 
