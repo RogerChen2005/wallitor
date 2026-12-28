@@ -80,12 +80,10 @@ button {
 }
 
 /* Use two wide previews first so the remaining rows fill three columns. */
-@media (min-width: 561px) {
-  button:first-child:nth-last-child(3n + 2),
-  button:first-child:nth-last-child(3n + 2) + button {
-    grid-column: span 3;
-    aspect-ratio: 2.1;
-  }
+button:first-child:nth-last-child(3n + 2),
+button:first-child:nth-last-child(3n + 2) + button {
+  grid-column: span 3;
+  aspect-ratio: 2.1;
 }
 
 img {
@@ -114,19 +112,5 @@ span {
   font-size: 14px;
   text-align: left;
   font-weight: 600;
-}
-
-@media (max-width: 560px) {
-  .samples {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 9px;
-  }
-  button {
-    grid-column: auto;
-  }
-  span {
-    font-size: 13px;
-    padding: 22px 8px 7px;
-  }
 }
 </style>

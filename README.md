@@ -27,6 +27,8 @@ Wallitor 是 Windows 动态壁纸工具，支持本地视频和单文件 HTML。
 
 ### 新版壁纸库操作（源码预览）
 
+主窗口的最小尺寸为 800 × 600 逻辑像素，可继续放大或最大化。此限制只作用于主窗口。
+
 - 首次打开时可直接点选内置示例。导入后，点卡片右下角的播放键即可切换壁纸并保持窗口打开。点击封面进入详情，可以更换目标屏幕、设置本次静音和选择应用后是否最小化。
 - 按 **Ctrl+F** 搜索，按 **Esc** 清空搜索词。从设置页返回时会恢复搜索、排序和滚动位置。刷新按钮同时更新壁纸库和显示器列表。
 - 点播放状态查看按 Windows 布局排列的屏幕、各自的壁纸和暂停原因。点屏幕可切换操作目标。全屏或最大化导致暂停时，状态栏会显示触发窗口的标题和程序名，面板里可查看各屏幕的详情。电池供电也会单独标出。
@@ -50,6 +52,8 @@ Before upgrading, choose **Quit** in the system tray and back up `resource` and 
 - If settings cannot be read, saving preferences and starting queues are disabled. Use **Reload settings** after repairing the file. For a corrupt file, **Back up and reset** saves the original bytes as `settings-*.json.bak` beside the executable before restoring default settings and empty queues. Your wallpaper library stays intact.
 
 ## Library shortcuts (source preview)
+
+The main window starts at its minimum size of 800 × 600 logical pixels. Resize it larger or maximize it as needed. Wallpaper windows follow the selected displays.
 
 Choose a built-in sample directly from an empty library. After importing a wallpaper, use the play button on its card to apply it without minimizing Wallitor. Click the cover to choose a display, override mute for this session or change whether the window minimizes after applying.
 
