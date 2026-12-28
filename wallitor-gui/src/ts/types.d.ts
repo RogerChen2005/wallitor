@@ -3,7 +3,7 @@ export interface wpConfig {
   info: Info
   option: Option
 }
-type WallpaperType = 'Video'
+type WallpaperType = 'video' | 'Video' | 'html'
 export interface Info {
   media_type: WallpaperType
   description: string
@@ -30,14 +30,15 @@ export interface ResourceDir {
   }
 }
 
-interface AddInfo {
+export interface AddInfo {
   name: string
   preview: string
   media: string
+  sample?: boolean
   description: string
 }
 
-interface EditInfo {
+export interface EditInfo {
   path: string
   name: string
   preview: string
@@ -45,9 +46,19 @@ interface EditInfo {
   mute: boolean
 }
 
+export interface RotationQueue {
+  ids: string[]
+  interval: number
+  enabled: boolean
+}
+
 export interface Settings {
   title_bar: 'win' | 'mac'
   auto_start: boolean
   auto_pause: boolean
+  pause_fullscreen: boolean
+  pause_battery: boolean
+  fps_limit: number
+  queues: Record<string, RotationQueue>
   version: string
 }

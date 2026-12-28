@@ -1,0 +1,93 @@
+import type { PausePolicy, PowerStatus, WindowCoverage } from '@/ts/playback'
+
+type Triggers = Omit<PausePolicy, 'fps'>
+
+// One timer checks this display and the power supply. Keep ownership of the
+// pause until the last enabled reason clears, even if another query failed.
+export class AutoPause {
+  private timer?: ReturnType<typeof setTimeout>
+  private policy?: Triggers
+  private checking = false
+  private retrying = false
+  private pausedByUs = false
+
+  constructor(
+    private readonly surface: Pick<HTMLVideoElement, 'paused' | 'play' | 'pause'>,
+    private readonly getCoverage: () => Promise<WindowCoverage>,
+    private readonly getPower: () => Promise<PowerStatus>
+  ) {}
+
+  setPolicy({ maximized, fullscreen, battery }: PausePolicy) {
+    if (
+      this.policy?.maximized === maximized &&
+      this.policy.fullscreen === fullscreen &&
+      this.policy.battery === battery
+    )
+      return
+
+    if (!maximized && !fullscreen && !battery) {
+      clearTimeout(this.timer)
+      this.policy = undefined
+      this.resume()
+      return
+    }
+
+    this.policy = { maximized, fullscreen, battery }
+    this.refresh()
+  }
+
+  refresh() {
+    if (!this.policy) return
+    clearTimeout(this.timer)
+    // Invalidate the previous display's sample even when its policy was identical.
+    this.policy = { ...this.policy }
+    if (!this.checking) void this.check(this.policy)
+  }
+
+  private async check(policy: Triggers) {
+    this.checking = true
+    const [windows, power] = await Promise.allSettled([
+      policy.maximized || policy.fullscreen ? this.getCoverage() : null,
+      policy.battery ? this.getPower() : null
+    ])
+    this.checking = false
+
+    // Coalesce changes during slow IPC. Do not wake up again while waiting.
+    if (this.policy !== policy) {
+      if (this.policy) void this.check(this.policy)
+      return
+    }
+
+    const failure = [windows, power].find((result) => result.status === 'rejected')
+    if (failure && !this.retrying) console.error('无法检查暂停条件，将稍后重试', failure.reason)
+    this.retrying = !!failure
+    const coverage = windows.status === 'fulfilled' ? windows.value : null
+    const onBattery = power.status === 'fulfilled' && power.value?.onBattery === true
+    const covered =
+      (policy.maximized && coverage?.maximized) ||
+      (policy.fullscreen && coverage?.fullscreen) ||
+      (policy.maximized && policy.fullscreen && coverage?.mixed)
+
+    if (!covered && !onBattery) {
+      this.resume()
+    } else if (!this.surface.paused) {
+      this.surface.pause()
+      this.pausedByUs = true
+    }
+    this.timer = setTimeout(() => this.check(policy), this.retrying ? 5000 : 1000)
+  }
+
+  private resume() {
+    if (!this.pausedByUs) return
+    this.pausedByUs = false
+    if (this.surface.paused) {
+      void this.surface.play().catch((error) => console.error('无法恢复播放', error))
+    }
+  }
+
+  dispose() {
+    clearTimeout(this.timer)
+    this.policy = undefined
+    this.pausedByUs = false
+  }
+}

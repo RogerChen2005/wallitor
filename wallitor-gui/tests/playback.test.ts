@@ -1,0 +1,404 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AutoPause } from '../video/autoPause'
+import { WallpaperPlayer } from '../video/player'
+import { TIMEOUT, type PlaybackRequest, type PowerStatus, type WindowCoverage } from '@/ts/playback'
+
+const none = { maximized: false, fullscreen: false, battery: false, fps: 0 }
+const maximized = { ...none, maximized: true }
+const fullscreen = { ...none, fullscreen: true }
+const both = { ...none, maximized: true, fullscreen: true }
+const battery = { ...none, battery: true }
+const pluggedIn = { onBattery: false, percent: 80 }
+const unplugged = { onBattery: true, percent: 79 }
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+function mockVideo() {
+  return {
+    paused: true,
+    videoWidth: 1920,
+    videoHeight: 1080,
+    muted: false,
+    src: '',
+    play: vi.fn(async function (this: { paused: boolean }) {
+      this.paused = false
+    }),
+    pause: vi.fn(function (this: { paused: boolean }) {
+      this.paused = true
+    }),
+    remove: vi.fn(),
+    removeAttribute: vi.fn(),
+    load: vi.fn()
+  }
+}
+
+beforeEach(() => vi.useFakeTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('automatic pause', () => {
+  function setup() {
+    const video = mockVideo()
+    video.paused = false
+    const check = vi.fn<() => Promise<WindowCoverage>>().mockResolvedValue(none)
+    const power = vi.fn<() => Promise<PowerStatus>>().mockResolvedValue(pluggedIn)
+    const pause = new AutoPause(video, check, power)
+    return { video, check, power, pause }
+  }
+
+  it('pauses on mixed display coverage only when both window conditions are enabled', async () => {
+    const { video, check, pause } = setup()
+    check.mockResolvedValue({ maximized: false, fullscreen: false, mixed: true })
+    pause.setPolicy(maximized)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(video.paused).toBe(false)
+    pause.setPolicy(both)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(video.paused).toBe(true)
+    pause.setPolicy(fullscreen)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(video.paused).toBe(false)
+    pause.dispose()
+  })
+
+  it('samples only enabled reasons and ignores unknown battery state', async () => {
+    const { video, check, power, pause } = setup()
+    power.mockResolvedValueOnce({ onBattery: null, percent: null }).mockResolvedValueOnce(unplugged)
+    pause.setPolicy(battery)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(video.paused).toBe(false)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(video.paused).toBe(true)
+    expect(check).not.toHaveBeenCalled()
+    pause.setPolicy(fullscreen)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(video.play).toHaveBeenCalledOnce()
+    expect(power).toHaveBeenCalledTimes(2)
+    pause.dispose()
+  })
+
+  it('keeps one pause across power and display transitions without polling on FPS changes', async () => {
+    const { video, check, power, pause } = setup()
+    check
+      .mockResolvedValueOnce(maximized)
+      .mockResolvedValueOnce(none)
+      .mockResolvedValueOnce(fullscreen)
+    power.mockResolvedValueOnce(unplugged).mockResolvedValueOnce(unplugged)
+    pause.setPolicy({ ...both, battery: true })
+    await vi.advanceTimersByTimeAsync(0)
+    pause.setPolicy({ ...both, battery: true, fps: 24 })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(check).toHaveBeenCalledTimes(3)
+    expect(power).toHaveBeenCalledTimes(3)
+    expect(video.pause).toHaveBeenCalledOnce()
+    expect(video.play).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(video.play).toHaveBeenCalledOnce()
+    pause.dispose()
+  })
+
+  it('still enforces the other reason after one status query fails', async () => {
+    const { video, check, power, pause } = setup()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    check.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(fullscreen)
+    power.mockResolvedValueOnce(unplugged).mockRejectedValueOnce(new Error('unavailable'))
+    pause.setPolicy({ ...both, battery: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(video.paused).toBe(true)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(video.play).not.toHaveBeenCalled()
+    pause.dispose()
+  })
+
+  it('invalidates stale results when the player moves to another display', async () => {
+    const { video, check, pause } = setup()
+    const slow = deferred<WindowCoverage>()
+    check.mockReturnValueOnce(slow.promise)
+    pause.setPolicy(both)
+    pause.refresh()
+    slow.resolve(both)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(check).toHaveBeenCalledTimes(2)
+    expect(video.pause).not.toHaveBeenCalled()
+    pause.dispose()
+  })
+
+  it.each([
+    ['fullscreen', fullscreen, maximized],
+    ['maximized', maximized, fullscreen]
+  ] as const)('honors a %s-only policy and resumes on exit', async (_, enabled, ignored) => {
+    const { video, check, pause } = setup()
+    check.mockResolvedValueOnce(ignored).mockResolvedValueOnce(enabled)
+    pause.setPolicy(enabled)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(check).toHaveBeenCalledOnce()
+    expect(video.pause).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(video.paused).toBe(true)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(video.play).toHaveBeenCalledOnce()
+    expect(video.paused).toBe(false)
+    pause.dispose()
+  })
+
+  it('keeps one pause across maximized, simultaneous and fullscreen coverage', async () => {
+    const { video, check, pause } = setup()
+    check
+      .mockResolvedValueOnce(maximized)
+      .mockResolvedValueOnce(both)
+      .mockResolvedValueOnce(fullscreen)
+    pause.setPolicy(both)
+    pause.setPolicy({ ...both })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(check).toHaveBeenCalledTimes(3)
+    expect(video.pause).toHaveBeenCalledOnce()
+    expect(video.play).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(video.play).toHaveBeenCalledOnce()
+    pause.dispose()
+  })
+
+  it('checks changed policies immediately without resuming between active reasons', async () => {
+    const { video, check, pause } = setup()
+    check.mockResolvedValueOnce(both).mockResolvedValueOnce(both).mockResolvedValueOnce(fullscreen)
+    pause.setPolicy(both)
+    await vi.advanceTimersByTimeAsync(0)
+    pause.setPolicy(fullscreen)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(video.pause).toHaveBeenCalledOnce()
+    expect(video.play).not.toHaveBeenCalled()
+    pause.setPolicy(maximized)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(check).toHaveBeenCalledTimes(3)
+    expect(video.play).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(1)
+    pause.dispose()
+  })
+
+  it('does not poll with both settings off and releases only its own pause', async () => {
+    const { video, check, pause } = setup()
+    pause.setPolicy(none)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(check).not.toHaveBeenCalled()
+    check.mockResolvedValue(both)
+    video.paused = true
+    pause.setPolicy(both)
+    await vi.advanceTimersByTimeAsync(0)
+    pause.setPolicy(none)
+    expect(video.play).not.toHaveBeenCalled()
+    video.paused = false
+    pause.setPolicy(fullscreen)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(video.paused).toBe(true)
+    pause.setPolicy(none)
+    pause.setPolicy(none)
+    expect(video.play).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('coalesces policy changes during slow checks and discards the old result', async () => {
+    const { video, check, pause } = setup()
+    const slow = deferred<WindowCoverage>()
+    check.mockReturnValueOnce(slow.promise)
+    pause.setPolicy(maximized)
+    pause.setPolicy(fullscreen)
+    pause.setPolicy(none)
+    pause.setPolicy(maximized)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(check).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+    slow.resolve(maximized)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(video.pause).not.toHaveBeenCalled()
+    expect(check).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(1)
+    pause.dispose()
+  })
+
+  it('never resumes a disposed wallpaper when a pending check finishes', async () => {
+    const { video, check, pause } = setup()
+    const slow = deferred<WindowCoverage>()
+    check.mockResolvedValueOnce(fullscreen).mockReturnValueOnce(slow.promise)
+    pause.setPolicy(both)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(video.paused).toBe(true)
+    pause.dispose()
+    slow.resolve(none)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(check).toHaveBeenCalledTimes(2)
+    expect(video.play).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('releases an automatic pause immediately and ignores a late result after disabling', async () => {
+    const { video, check, pause } = setup()
+    const slow = deferred<WindowCoverage>()
+    check.mockResolvedValueOnce(maximized).mockReturnValueOnce(slow.promise)
+    pause.setPolicy(both)
+    await vi.advanceTimersByTimeAsync(1000)
+    pause.setPolicy(none)
+    expect(video.play).toHaveBeenCalledOnce()
+    slow.resolve(fullscreen)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(video.paused).toBe(false)
+    expect(check).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('resumes on detection errors, retries quietly and restores the normal interval after success', async () => {
+    const { video, check, pause } = setup()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const failure = new Error('coverage unavailable')
+    check
+      .mockResolvedValueOnce(maximized)
+      .mockRejectedValueOnce(failure)
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce(fullscreen)
+      .mockRejectedValueOnce(failure)
+
+    pause.setPolicy(both)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(video.play).toHaveBeenCalledOnce()
+    expect(video.paused).toBe(false)
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(check).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(check).toHaveBeenCalledTimes(3)
+    expect(log).toHaveBeenCalledOnce()
+    expect(video.play).toHaveBeenCalledOnce()
+
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(video.paused).toBe(true)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(check).toHaveBeenCalledTimes(5)
+    expect(log).toHaveBeenCalledTimes(2)
+    expect(video.paused).toBe(false)
+    pause.dispose()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('wallpaper replacement', () => {
+  function setup() {
+    const first = mockVideo()
+    const second = mockVideo()
+    const append = vi.fn()
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    vi.stubGlobal('document', {
+      createElement: vi.fn().mockReturnValueOnce(first).mockReturnValue(second),
+      body: { append }
+    })
+    const request: PlaybackRequest = {
+      id: '1700000000',
+      displayId: 'screen-1',
+      kind: 'video',
+      filename: 'video.webm',
+      mute: false,
+      autoPause: both,
+      reply: 'test',
+      deadline: Date.now() + TIMEOUT
+    }
+    const read = vi.fn(async () => new ArrayBuffer(10))
+    const check = vi.fn<() => Promise<WindowCoverage>>().mockResolvedValue(none)
+    const player = new WallpaperPlayer(read, check, async () => pluggedIn)
+    return { first, second, player, read, check, append, revoke, request }
+  }
+
+  it('uses the same coverage policy to pause and resume an HTML frame', async () => {
+    const { player, request, read, check } = setup()
+    const host = new EventTarget()
+    const source = { postMessage: vi.fn() }
+    const frame = { contentWindow: source, sandbox: { add: vi.fn() }, style: {}, remove: vi.fn() }
+    vi.stubGlobal('window', host)
+    vi.stubGlobal('document', {
+      createElement: () => frame,
+      body: {
+        append() {
+          expect(check).not.toHaveBeenCalled()
+          host.dispatchEvent(
+            Object.assign(new Event('message'), { source, origin: 'null', data: 'wallitor:ready' })
+          )
+        }
+      }
+    })
+    read.mockResolvedValueOnce(new TextEncoder().encode('<p>春溪</p>').buffer)
+    check.mockResolvedValue(fullscreen)
+    await player.switchTo({ ...request, kind: 'html', filename: 'scene.html' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(source.postMessage).toHaveBeenCalledWith('wallitor:pause', '*')
+    player.setAutoPause(maximized)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(source.postMessage.mock.calls).toEqual([
+      ['wallitor:pause', '*'],
+      ['wallitor:resume', '*']
+    ])
+    player.dispose()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('keeps A until B starts, then releases A and its timer', async () => {
+    const { first, second, player, request, append, revoke } = setup()
+    await player.switchTo(request)
+    const playing = deferred<void>()
+    second.play.mockReturnValueOnce(playing.promise)
+    const change = player.switchTo(request)
+    await vi.advanceTimersByTimeAsync(5)
+    expect(first.remove).not.toHaveBeenCalled()
+    expect(second.muted).toBe(true)
+    playing.resolve()
+    await change
+    expect(append).toHaveBeenLastCalledWith(second)
+    expect(second.muted).toBe(false)
+    expect(revoke).toHaveBeenCalledWith(first.src)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(vi.getTimerCount()).toBe(1)
+    player.dispose()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('retains A across missing and corrupt files, then accepts a valid replacement', async () => {
+    const { first, second, player, request, read, revoke } = setup()
+    await player.switchTo(request)
+    read.mockRejectedValueOnce(new Error('missing'))
+    await expect(player.switchTo(request)).rejects.toThrow('missing')
+    second.play.mockRejectedValueOnce(new Error('decode failed'))
+    await expect(player.switchTo(request)).rejects.toThrow('视频无法播放')
+    expect(revoke).toHaveBeenCalledWith(second.src)
+    expect(first.remove).not.toHaveBeenCalled()
+    await player.switchTo(request)
+    expect(first.remove).toHaveBeenCalledOnce()
+    player.dispose()
+  })
+
+  it('rejects audio-only media even if play resolves', async () => {
+    const { first, second, player, request } = setup()
+    await player.switchTo(request)
+    second.videoWidth = second.videoHeight = 0
+    await expect(player.switchTo(request)).rejects.toThrow('视频画面')
+    expect(first.remove).not.toHaveBeenCalled()
+    player.dispose()
+  })
+
+  it('cleans up stalled video without removing the active element', async () => {
+    const { first, second, player, request, revoke } = setup()
+    await player.switchTo(request)
+    second.play.mockReturnValueOnce(new Promise(() => {}))
+    const rejected = expect(player.switchTo(request)).rejects.toThrow('超时')
+    await vi.advanceTimersByTimeAsync(TIMEOUT)
+    await rejected
+    expect(revoke).toHaveBeenCalledWith(second.src)
+    expect(first.remove).not.toHaveBeenCalled()
+    player.dispose()
+  })
+})

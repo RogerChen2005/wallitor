@@ -1,0 +1,114 @@
+import { emitTo, listen } from '@tauri-apps/api/event'
+import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
+import {
+  PLAYER,
+  REPOSITION,
+  SWITCH,
+  TIMEOUT,
+  wallpaperId,
+  type PausePolicy,
+  type PlaybackRequest,
+  type PlaybackResult
+} from '@/ts/playback'
+import type { Cell } from '@/ts/types'
+
+// Device names contain backslashes, which are invalid in Tauri window labels.
+// Encode the device name rather than using its position in a changing list.
+export function playerLabel(displayId: string) {
+  const key =
+    displayId === 'span'
+      ? 'span'
+      : 'm' +
+        Array.from(new TextEncoder().encode(displayId), (byte) =>
+          byte.toString(16).padStart(2, '0')
+        ).join('')
+  return PLAYER + '-' + key
+}
+
+async function acknowledge(
+  send: (reply: string, fail: (message: string) => void) => Promise<void>,
+  timeout = TIMEOUT
+) {
+  const reply = 'wallitor:result:' + crypto.randomUUID()
+  let complete!: (result: PlaybackResult) => void
+  const response = new Promise<PlaybackResult>((resolve) => {
+    complete = resolve
+  })
+  const unlisten = await listen<PlaybackResult>(reply, ({ payload }) => complete(payload), {
+    target: 'main'
+  })
+  const fail = (error: string) => complete({ error })
+  const timer = setTimeout(() => fail('播放器响应超时，请重试'), timeout + 1000)
+  try {
+    await send(reply, fail)
+    const { error } = await response
+    if (error) throw new Error(error)
+  } finally {
+    clearTimeout(timer)
+    unlisten()
+  }
+}
+
+export async function reposition(displayId: string) {
+  await acknowledge(
+    (reply) => emitTo(playerLabel(displayId), REPOSITION, { displayId, reply }),
+    4000
+  )
+}
+
+export async function closePlayer(displayId: string) {
+  const window = await WebviewWindow.getByLabel(playerLabel(displayId))
+  await window?.destroy()
+}
+
+// Send the first request via the URL so it cannot arrive before the listener.
+export async function switchWallpaper(
+  displayId: string,
+  cell: Cell,
+  autoPause: PausePolicy,
+  onClosed: () => void
+) {
+  const label = playerLabel(displayId)
+  const existing = await WebviewWindow.getByLabel(label)
+  let created: WebviewWindow | undefined
+  try {
+    await acknowledge(async (reply, fail) => {
+      const request: PlaybackRequest = {
+        reply,
+        displayId,
+        id: wallpaperId(cell.path),
+        filename: cell.config.info.entry_point,
+        kind: cell.config.info.media_type === 'html' ? 'html' : 'video',
+        mute: cell.config.option.mute,
+        autoPause,
+        deadline: Date.now() + TIMEOUT
+      }
+      if (existing) return emitTo(label, SWITCH, request)
+
+      const query = new URLSearchParams({ request: JSON.stringify(request) })
+      created = new WebviewWindow(label, {
+        title: label,
+        url: `/video/index.html?${query}`,
+        // The native host maps physical monitor coordinates into WorkerW.
+        fullscreen: false,
+        resizable: false,
+        visible: false,
+        focus: false,
+        skipTaskbar: true,
+        shadow: false,
+        decorations: false,
+        transparent: true
+      })
+      await created.once('tauri://error', ({ payload }) =>
+        fail(`无法创建播放器，${String(payload)}`)
+      )
+      await created.once('tauri://destroyed', () => {
+        onClosed()
+        fail('播放器已关闭')
+      })
+    })
+  } catch (error) {
+    if (created) await created.destroy().catch(() => {})
+    throw error
+  }
+}

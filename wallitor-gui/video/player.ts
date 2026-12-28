@@ -1,0 +1,123 @@
+import { AutoPause } from './autoPause'
+import { htmlSurface } from './html'
+import { VideoFrames } from './videoFrames'
+import type { PausePolicy, PlaybackRequest, PowerStatus, WindowCoverage } from '@/ts/playback'
+
+const formats: Record<string, string> = {
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mkv: 'video/x-matroska',
+  ts: 'video/mp2t',
+  flv: 'video/x-flv'
+}
+
+interface Surface extends Pick<HTMLVideoElement, 'paused' | 'play' | 'pause'> {
+  prepare(): Promise<void>
+  show(): void
+  setFps(fps: number): void
+  dispose(): void
+}
+
+function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
+  const extension = request.filename.split('.').pop()!.toLowerCase()
+  const video = document.createElement('video')
+  const frames = new VideoFrames(video)
+  video.loop = true
+  video.muted = true
+  video.src = URL.createObjectURL(new Blob([data], { type: formats[extension] }))
+  return {
+    get paused() {
+      return video.paused
+    },
+    async play() {
+      await video.play()
+      frames.start()
+    },
+    pause() {
+      frames.stop()
+      video.pause()
+    },
+    setFps: (fps) => frames.setFps(fps),
+    async prepare() {
+      await video.play().catch(() => {
+        throw new Error('视频无法播放，请检查文件或编码格式')
+      })
+      if (!video.videoWidth || !video.videoHeight) throw new Error('文件中没有可播放的视频画面')
+    },
+    show() {
+      video.muted = request.mute
+      document.body.append(video)
+    },
+    dispose() {
+      frames.dispose()
+      video.pause()
+      URL.revokeObjectURL(video.src)
+      video.removeAttribute('src')
+      video.load()
+      video.remove()
+    }
+  }
+}
+
+export class WallpaperPlayer {
+  private current?: Surface
+  private autoPause?: AutoPause
+
+  constructor(
+    private readonly readMedia: (id: string) => Promise<ArrayBuffer>,
+    private readonly getCoverage: () => Promise<WindowCoverage>,
+    private readonly getPower: () => Promise<PowerStatus>
+  ) {}
+
+  setAutoPause(policy: PausePolicy) {
+    this.current?.setFps(policy.fps)
+    this.autoPause?.setPolicy(policy)
+  }
+
+  refreshCoverage() {
+    this.autoPause?.refresh()
+  }
+
+  async switchTo(request: PlaybackRequest) {
+    const { id, deadline } = request
+    const timeout = new Error('加载壁纸超时，请重试')
+    const data = await this.readMedia(id)
+    if (Date.now() >= deadline) throw timeout
+    if (!data.byteLength) throw new Error('壁纸文件为空')
+    const next =
+      request.kind === 'html'
+        ? htmlSurface(data, request.autoPause.fps)
+        : videoSurface(data, request)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      // Keep the current wallpaper and its pause policy alive until the
+      // candidate has started playback or acknowledged its first frame.
+      await Promise.race([
+        next.prepare(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(timeout), Math.max(0, deadline - Date.now()))
+        })
+      ])
+      if (Date.now() >= deadline) throw timeout
+      next.show()
+      next.setFps(request.autoPause.fps)
+    } catch (error) {
+      next.dispose()
+      throw error
+    } finally {
+      clearTimeout(timer)
+    }
+
+    this.dispose()
+    this.current = next
+    this.autoPause = new AutoPause(next, this.getCoverage, this.getPower)
+    this.autoPause.setPolicy(request.autoPause)
+  }
+
+  dispose() {
+    this.autoPause?.dispose()
+    this.autoPause = undefined
+    this.current?.dispose()
+    this.current = undefined
+  }
+}

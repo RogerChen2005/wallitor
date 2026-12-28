@@ -1,0 +1,303 @@
+import { beforeEach, describe, it, expect, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { useWallpaperStore } from '@/store'
+import {
+  AUTO_PAUSE,
+  REPOSITION,
+  SWITCH,
+  type PlaybackRequest,
+  type PlaybackResult
+} from '@/ts/playback'
+import type { Cell } from '@/ts/types'
+import { playerLabel } from '@/store/player'
+
+const api = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  emitTo: vi.fn(),
+  listen: vi.fn(),
+  unlisten: vi.fn(),
+  getByLabel: vi.fn(),
+  destroy: vi.fn(),
+  create: vi.fn()
+}))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: api.invoke }))
+vi.mock('@tauri-apps/api/event', () => ({ listen: api.listen, emitTo: api.emitTo }))
+vi.mock('@tauri-apps/api/webviewWindow', () => ({
+  WebviewWindow: class {
+    static getByLabel = api.getByLabel
+    constructor(label: string, options: { url: string }) {
+      api.create(label, options)
+    }
+    once = vi.fn()
+    destroy = api.destroy
+  }
+}))
+vi.mock('@tauri-apps/plugin-autostart', () => ({ isEnabled: async () => false }))
+
+const cell: Cell = {
+  path: 'C:\\Wallitor\\resource\\1700000000',
+  img: '',
+  config: {
+    name: 'A',
+    info: { created: 1, description: '', media_type: 'video', entry_point: 'A.mp4' },
+    option: { mute: true }
+  }
+}
+
+const monitors = [
+  { id: 'A', x: 0, y: 0, width: 1920, height: 1080, primary: true },
+  { id: 'B', x: -2560, y: -240, width: 2560, height: 1440, primary: false }
+]
+const label = playerLabel('A')
+const other = { ...cell, path: cell.path + '9' }
+const defaults = { maximized: true, fullscreen: true, battery: false, fps: 0 }
+
+async function start(cellToPlay = cell) {
+  const store = useWallpaperStore()
+  const pending = store.applyWallpaper(cellToPlay)
+  await vi.waitFor(() => expect(api.create).toHaveBeenCalled())
+  api.listen.mock.calls[0][1]({ payload: {} })
+  await pending
+  api.listen.mockClear()
+  api.create.mockClear()
+}
+
+beforeEach(async () => {
+  setActivePinia(createPinia())
+  vi.resetAllMocks()
+  api.destroy.mockResolvedValue(undefined)
+  api.listen.mockResolvedValue(api.unlisten)
+  api.invoke.mockResolvedValueOnce(monitors)
+  await useWallpaperStore().refreshDisplays()
+  api.invoke.mockClear()
+})
+
+describe('wallpaper library', () => {
+  it('passes a directory ID for deletion, not the Windows path, and refreshes', async () => {
+    const store = useWallpaperStore()
+    api.invoke.mockResolvedValueOnce(true).mockResolvedValueOnce('{"files":{}}')
+    await store.deleteWallpaper(cell)
+    expect(api.invoke).toHaveBeenCalledWith('del_folder', { id: '1700000000' })
+    expect(api.invoke).toHaveBeenLastCalledWith('read_resource_dir')
+  })
+
+  it('keeps valid entries when another configuration is corrupt', async () => {
+    const store = useWallpaperStore()
+    api.invoke
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          files: {
+            [cell.path]: { 'config.json': 'good' },
+            broken: { 'config.json': 'bad' }
+          }
+        })
+      )
+      .mockResolvedValueOnce(new TextEncoder().encode(JSON.stringify(cell.config)))
+      .mockResolvedValueOnce(new TextEncoder().encode('{'))
+    await store.loadWallpapers()
+    expect(store.wpList).toEqual([cell])
+    expect(store.loadError).toContain('1')
+  })
+
+  it('blocks deletion until playback stops', async () => {
+    const store = useWallpaperStore()
+    await start()
+    api.getByLabel.mockResolvedValue({ destroy: api.destroy })
+    await expect(store.deleteWallpaper(cell)).rejects.toThrow('停止')
+    expect(api.invoke).not.toHaveBeenCalled()
+    await store.stopWallpaper()
+    expect(api.destroy).toHaveBeenCalled()
+    expect(store.currentPath).toBe('')
+  })
+})
+
+describe('player acknowledgements', () => {
+  it('only selects a wallpaper after confirmation and rejects concurrent applies', async () => {
+    const store = useWallpaperStore()
+    const pending = store.applyWallpaper(cell)
+    await expect(store.applyWallpaper(cell)).rejects.toThrow('稍后')
+    await vi.waitFor(() => expect(api.create).toHaveBeenCalled())
+    const { url } = api.create.mock.calls[0][1]
+    const request: PlaybackRequest = JSON.parse(
+      new URL(url, 'https://localhost').searchParams.get('request')!
+    )
+    expect(api.listen.mock.calls[0][0]).toBe(request.reply)
+    expect(request.autoPause).toEqual(defaults)
+    expect(request.displayId).toBe('A')
+    expect(api.create.mock.calls[0][0]).toBe(label)
+    expect(api.create.mock.calls[0][1].fullscreen).toBe(false)
+    expect(store.currentPath).toBe('')
+    api.listen.mock.calls[0][1]({ payload: {} })
+    await pending
+    expect(store.currentPath).toBe(cell.path)
+    expect(api.unlisten).toHaveBeenCalledOnce()
+  })
+
+  it.each([true, false])('handles a failed request with existing player = %s', async (existing) => {
+    const store = useWallpaperStore()
+    if (existing) await start()
+    const previous = existing ? cell.path : ''
+    api.getByLabel.mockResolvedValue(existing ? { destroy: api.destroy } : null)
+    const pending = store.applyWallpaper(cell)
+    await vi.waitFor(() => expect(existing ? api.emitTo : api.create).toHaveBeenCalled())
+    if (existing) expect(api.emitTo).toHaveBeenCalledWith(label, SWITCH, expect.any(Object))
+    const payload: PlaybackResult = { error: 'failed' }
+    api.listen.mock.calls[0][1]({ payload })
+    await expect(pending).rejects.toThrow('failed')
+    expect(api.destroy).toHaveBeenCalledTimes(existing ? 0 : 1)
+    expect(store.currentPath).toBe(previous)
+    expect(store.applying).toBe(false)
+  })
+
+  it('sends a fullscreen change to the current player and keeps it on the next switch', async () => {
+    const store = useWallpaperStore()
+    await start()
+    api.invoke.mockResolvedValue(true)
+    await store.saveSettings({ ...store.settings, pause_fullscreen: false })
+    const policy = { ...defaults, fullscreen: false }
+    expect(api.emitTo).toHaveBeenCalledWith(label, AUTO_PAUSE, policy)
+    api.getByLabel.mockResolvedValue({ destroy: api.destroy })
+    const pending = store.applyWallpaper(cell)
+    await vi.waitFor(() =>
+      expect(api.emitTo).toHaveBeenCalledWith(
+        label,
+        SWITCH,
+        expect.objectContaining({ autoPause: policy })
+      )
+    )
+    api.listen.mock.calls[0][1]({ payload: {} })
+    await pending
+  })
+
+  it('stores both rules without contacting an inactive player', async () => {
+    const store = useWallpaperStore()
+    api.invoke.mockResolvedValue(true)
+    const settings = { ...store.settings, pause_fullscreen: false, auto_pause: false }
+    await store.saveSettings(settings)
+    expect(api.invoke).toHaveBeenCalledWith('set_settings', { settings })
+    expect(api.emitTo).not.toHaveBeenCalled()
+  })
+
+  it('restores both pause rules on a write failure', async () => {
+    const store = useWallpaperStore()
+    await start()
+    api.invoke.mockResolvedValue(false)
+    await expect(store.saveSettings({ ...store.settings, auto_pause: false })).rejects.toThrow(
+      '设置'
+    )
+    expect(api.emitTo).toHaveBeenNthCalledWith(1, label, AUTO_PAUSE, {
+      ...defaults,
+      maximized: false,
+      fullscreen: true
+    })
+    expect(api.emitTo).toHaveBeenNthCalledWith(2, label, AUTO_PAUSE, {
+      ...defaults,
+      maximized: true,
+      fullscreen: true
+    })
+    expect(store.settings.auto_pause).toBe(true)
+  })
+})
+
+describe('multi-display playback', () => {
+  function simulatePlayers() {
+    const opened = new Set<string>()
+    const replies = new Map<string, (event: { payload: PlaybackResult }) => void>()
+    const requests: PlaybackRequest[] = []
+    const fail = new Set<string>()
+    api.listen.mockImplementation(async (event, callback) => {
+      replies.set(event, callback)
+      return () => replies.delete(event)
+    })
+    function accept(request: PlaybackRequest) {
+      requests.push(request)
+      const invalid = fail.has(request.displayId)
+      replies.get(request.reply)!({ payload: invalid ? { error: 'unavailable' } : {} })
+    }
+    api.create.mockImplementation((label, { url }) => {
+      opened.add(label)
+      accept(JSON.parse(new URL(url, 'https://localhost').searchParams.get('request')!))
+    })
+    api.getByLabel.mockImplementation(async (label) =>
+      opened.has(label)
+        ? {
+            destroy: async () => {
+              opened.delete(label)
+            }
+          }
+        : null
+    )
+    api.destroy.mockImplementation(async () => {})
+    api.emitTo.mockImplementation(async (label, event, data) => {
+      if (event === SWITCH) {
+        expect(playerLabel(data.displayId)).toBe(label)
+        accept(data)
+      }
+      if (event === REPOSITION) replies.get(data.reply)!({ payload: {} })
+    })
+    return { opened, requests, fail, store: useWallpaperStore() }
+  }
+
+  it('switches independently, updates both policies and protects the other screen from deletion', async () => {
+    const { store, opened, requests } = simulatePlayers()
+    await store.applyWallpaper(cell)
+    store.selectTarget('B')
+    expect(store.currentPath).toBe('')
+    await store.applyWallpaper(other)
+    expect(requests.map((r) => r.displayId)).toEqual(['A', 'B'])
+    expect(opened.size).toBe(2)
+    expect(store.playingOn(cell)).toBe('屏幕 1')
+    await expect(store.deleteWallpaper(cell)).rejects.toThrow('停止')
+    api.invoke.mockResolvedValue(true)
+    await store.saveSettings({ ...store.settings, pause_battery: true, fps_limit: 24 })
+    for (const id of ['A', 'B']) {
+      expect(api.emitTo).toHaveBeenCalledWith(playerLabel(id), AUTO_PAUSE, {
+        ...defaults,
+        battery: true,
+        fps: 24
+      })
+    }
+    await store.stopWallpaper()
+    expect(opened).toEqual(new Set([label]))
+    store.selectTarget('A')
+    expect(store.currentPath).toBe(cell.path)
+  })
+
+  it('mutes secondary copies, recovers after a partial group failure and retires players on span', async () => {
+    const { store, opened, requests, fail } = simulatePlayers()
+    store.selectTarget('all')
+    await store.applyWallpaper({ ...cell, config: { ...cell.config, option: { mute: false } } })
+    expect(requests.map((request) => request.mute)).toEqual([false, true])
+    fail.add('B')
+    await expect(store.applyWallpaper(other)).rejects.toThrow('unavailable')
+    expect(store.currentPath).toBe(cell.path)
+    expect(requests.at(-1)?.id).toBe('1700000000')
+    fail.clear()
+    store.selectTarget('span')
+    await store.applyWallpaper(other)
+    expect(opened).toEqual(new Set([playerLabel('span')]))
+    store.selectTarget('A')
+    await store.applyWallpaper(cell)
+    expect(opened).toEqual(new Set([label]))
+  })
+
+  it('repositions connected players, drops disconnected screens and restores mirrored outputs', async () => {
+    const { store, opened } = simulatePlayers()
+    store.selectTarget('all')
+    await store.applyWallpaper(cell)
+    store.selectTarget('B')
+    api.invoke.mockResolvedValueOnce([monitors[0]])
+    await store.refreshDisplays()
+    expect(store.targetId).toBe('A')
+    expect(opened).toEqual(new Set([label]))
+    expect(api.emitTo).toHaveBeenCalledWith(
+      label,
+      REPOSITION,
+      expect.objectContaining({ displayId: 'A' })
+    )
+    api.invoke.mockResolvedValueOnce(monitors)
+    await store.refreshDisplays()
+    expect(opened.size).toBe(2)
+    expect(store.displayError).toBe('')
+  })
+})

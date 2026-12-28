@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>卡冈图雅 · 潮汐之光</title>
+<style>
+  html,body,canvas{width:100%;height:100%;margin:0;overflow:hidden;background:#010207;display:block}
+</style>
+</head>
+<body>
+<canvas aria-label="金色吸积盘的光线在黑洞周围弯曲，远方星云缓慢漂移"></canvas>
+<script>
+(() => {
+  'use strict'
+  let canvas = document.querySelector('canvas')
+  const vertex = `#version 300 es
+    void main() {
+      vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+      gl_Position = vec4(2.*p - 1.,0.,1.);
+    }`
+  const scene = `#version 300 es
+    precision highp float;
+    uniform vec2 size;
+    uniform float time;
+    uniform sampler2D noiseMap;
+    out vec4 pixel;
+    const float TAU=6.283185307;
+    float N(vec2 p) { return texture(noiseMap, (p+.5)/256.).r; }
+    float sq(float n) { return n*n; }
+
+    // Sample a tilted equatorial sheet. The sweep around each orbit is periodic,
+    // while the angular velocity falls off with the 3/2 power of the radius.
+    vec3 gas(float r, float a, float x, float image) {
+      if (r < 1.17 || r > 14.) return vec3(0.);
+      float l = log(r);
+      float orbit = a / TAU - time * .034 * pow(1.6/r,1.5);
+      vec2 uv=vec2(cos(orbit*TAU)*2.14, l*21.+sin(orbit*TAU)*.8);
+      float roll = N(uv*.5 + vec2(.7*sin(orbit*TAU),time*.08))-.5;
+      float wave = N(uv*vec2(2.,1.) + vec2(roll*2.,time*.09))-.5;
+      float eddies=N(uv*vec2(6.,3.2)+vec2(wave*1.9,time*.13))-.5;
+      uv.y += roll*.91 + wave*.63 + .165*eddies;
+      uv.x += wave*.22+eddies*.18;
+      float clumps = N(uv*vec2(2.,.62))*.48 + N(uv*vec2(4.,1.6))*.32
+                   + N(uv*vec2(8.,3.1))*.20;
+      float wisps = N(uv*vec2(2.,3.7))*.4 + N(uv*vec2(8.,8.2))*.28
+                  + N(uv*vec2(16.,16.))*.21 + N(uv*vec2(32.,34.))*.11;
+      float grain = N(uv*vec2(64.,15.))-.5;
+      float density = exp2((clumps-.49)*4.8+(wisps-.48)*6.4+grain*.62+eddies*.56);
+      float beams = pow(1.08-.48*x/(1.1+.64*abs(x)+.07*r),3.);
+      float edge = smoothstep(1.17,1.44,r+roll*.085) * (1.-smoothstep(7.,14.,r));
+      float energy = edge * beams * pow(1.71/r,3.46);
+      float temp = clamp(.25 + .48*exp(-.31*(r-1.3)) + .07*beams + .11*wave,0.,1.);
+      vec3 colour = mix(vec3(1.,.074,.006),vec3(1.,.664,.262),temp*temp);
+      return colour * energy * (density + .145) * image;
+    }
+
+    // Invert b² = r² sin²(theta) + rs r(1-cos(theta))².
+    // A second, radially compressed image represents the far side below the shadow.
+    float orbitRadius(float b,float c) {
+      float k = .344 * sq(1.-c);
+      return 2.*b*b / max(.00001, k+sqrt(k*k+4.*b*b*(1.-c*c)));
+    }
+
+    vec3 stars(vec2 p, float count, float flux) {
+      vec2 v=p*count;
+      vec2 cell=floor(v);
+      vec3 h=textureLod(noiseMap,(cell+.5)/256.,0.).rgb;
+      vec2 delta=fract(v)-.15-.7*h.xy;
+      float rare=pow(h.z,32.);
+      float s=exp(-dot(delta,delta)/(0.001+.004*rare));
+      return mix(vec3(.44,.65,1.), vec3(1.,.74,.45),h.x) * s * rare * flux;
+    }
+
+    vec3 sky(vec2 p,float b) {
+      vec2 w=p*(1.-.79/(b*b+.04))+vec2(.003,.001)*time;
+      vec2 v=vec2(w.x+.52*w.y,w.y-.52*w.x);
+      float haze=N(v*1.42)+.52*N(v*3.1)+.29*N(v*7.4)+.16*N(v*17.)+.07*N(v*39.);
+      float dust=sq(max(0.,haze-.57))*(.18+exp(-.75*sq(v.y-.83)));
+      vec3 space=vec3(.00086,.0014,.0031)+mix(vec3(.007,.019,.046),vec3(.044,.024,.024),N(v*.8))*dust;
+      float visible=smoothstep(1.,1.06,b);
+      return visible*(space+stars(w,14.,3.4)+stars(w,39.,1.14)+stars(w,82.,.43));
+    }
+
+    void main() {
+      float scale=min(size.y*.211,size.x*.187);
+      vec2 p=(gl_FragCoord.xy-size*vec2(.53,.472))/scale;
+      p=mat2(.989,-.148,.148,.989)*p;
+      float b=max(length(p),.0001);
+      vec2 d=p/b;
+      float c=-d.y*inversesqrt(d.y*d.y+.024);
+      float angle=atan(c,d.x*sqrt(1.-c*c));
+      vec3 colour=b>1.?sky(p,b):vec3(0.);
+
+      float r=orbitRadius(b,c);
+      colour+=gas(r,angle,p.x,1.);
+      if(b>1. && b<1.91) {
+        float second=orbitRadius(1.+(b-1.)*3.85,-c);
+        colour+=gas(second,angle+3.14159,p.x,.54+smoothstep(.05,.85,-d.y)*.34);
+      }
+      // Scattered light grazing the critical curve, and its narrow photon ring.
+      float arc=1.-.5*d.x;
+      float rim=b-1.;
+      float glow=.022*exp(-abs(rim)*9.) + .084*exp(-abs(rim)*23.);
+      float ring=exp(-abs(rim)*242.)*.98 + exp(-abs(rim-.018)*180.)*.19;
+      colour+=vec3(1.,.59,.265)*arc*arc*(glow+ring);
+      float mist=.027*exp(-abs(p.y)*2.2)*smoothstep(.7,2.,abs(p.x));
+      colour+=vec3(1.,.285,.067)*mist*pow(arc,2.);
+
+      // Store a compressed radiance buffer so bright filaments survive downsampling.
+      pixel=vec4(sqrt(colour/(colour+vec3(2.9))),1.);
+    }`
+  const finish = `#version 300 es
+    precision highp float;
+    uniform vec2 size;
+    uniform sampler2D light;
+    out vec4 pixel;
+    vec3 blur(vec2 uv,float lod) {
+      vec2 delta=exp2(lod)*.43/size;
+      return (textureLod(light,uv+delta,lod).rgb+textureLod(light,uv-delta,lod).rgb+
+              textureLod(light,uv+vec2(delta.x,-delta.y),lod).rgb+
+              textureLod(light,uv-vec2(delta.x,-delta.y),lod).rgb)*.25;
+    }
+    void main() {
+      vec2 uv=gl_FragCoord.xy/size;
+      vec3 c=textureLod(light,uv,0.).rgb;
+      vec3 glow=blur(uv,3.4)*.27+blur(uv,5.15)*.30+blur(uv,6.95)*.35;
+      c*=c;
+      float radius=length((uv-vec2(.53,.472))*size)/min(size.y*.211,size.x*.187);
+      c=2.9*c/(1.012-c)+glow*glow*vec3(1.75,1.32,.95)*smoothstep(.51,1.5,radius);
+      vec2 v=uv-.5;
+      c*=1.08-.9*dot(v,v);
+      c=vec3(1.)-exp(-c);
+      float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+      pixel=vec4(pow(c,vec3(.49))+(grain-.5)*.016,1.);
+    }`
+
+  let seed = 274921
+  function random() {
+    seed = (Math.imul(1664525,seed)+1013904223) >>> 0
+    return seed / 4294967296
+  }
+
+  function webgl(gl) {
+    function program(fragment) {
+      const handle = gl.createProgram()
+      for (const [type, source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]) {
+        const part=gl.createShader(type)
+        gl.shaderSource(part,source)
+        gl.compileShader(part)
+        if (!gl.getShaderParameter(part,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(part))
+        gl.attachShader(handle,part)
+        gl.deleteShader(part)
+      }
+      gl.linkProgram(handle)
+      if (!gl.getProgramParameter(handle,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(handle))
+      return handle
+    }
+    const disk=program(scene), bloom=program(finish)
+    const noise=gl.createTexture(), surface=gl.createTexture(), target=gl.createFramebuffer()
+    gl.bindTexture(gl.TEXTURE_2D,noise)
+    const bytes=Uint8Array.from({length:256*256*4},()=>random()*256)
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,bytes)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.bindTexture(gl.TEXTURE_2D,surface)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+    const clock=gl.getUniformLocation(disk,'time')
+    function resize(w,h) {
+      gl.viewport(0,0,w,h)
+      for(const pass of [disk,bloom]){
+        gl.useProgram(pass)
+        gl.uniform2f(gl.getUniformLocation(pass,'size'),w,h)
+      }
+      gl.bindTexture(gl.TEXTURE_2D,surface)
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null)
+      gl.bindFramebuffer(gl.FRAMEBUFFER,target)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,surface,0)
+      if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw Error('No render target')
+    }
+    return {
+      resize,
+      draw(t) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER,target)
+        gl.useProgram(disk)
+        gl.bindTexture(gl.TEXTURE_2D,noise)
+        gl.uniform1f(clock,t)
+        gl.drawArrays(gl.TRIANGLES,0,3)
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null)
+        gl.useProgram(bloom)
+        gl.bindTexture(gl.TEXTURE_2D,surface)
+        gl.generateMipmap(gl.TEXTURE_2D)
+        gl.drawArrays(gl.TRIANGLES,0,3)
+      }
+    }
+  }
+
+  // Software mode caches the lens and its scattered light. Each frame only
+  // reprojects small orbiting gas knots, instead of tracing every pixel again.
+  function canvasDisk(ctx) {
+    const base = document.createElement('canvas')
+    const bg = base.getContext('2d')
+    const noise = Float32Array.from({length:65536}, random)
+    const knots = Array.from({length:1400},() => ({
+      r:1.32 + Math.pow(random(),1.55)*4.7,
+      a:random()*Math.PI*2, trail:.006+random()*.069, strength:random()
+    }))
+    let scale, cx, cy, w, h
+    function n(x,y) {
+      const ix=Math.floor(x), iy=Math.floor(y)
+      const p=ix&255, q=(ix+1)&255, a=(iy&255)<<8, b=((iy+1)&255)<<8
+      const u=x-ix, v=y-iy
+      return (noise[a+p]*(1-u)+noise[a+q]*u)*(1-v)+(noise[b+p]*(1-u)+noise[b+q]*u)*v
+    }
+    function ring(b,c) {
+      const k=.344*(1-c)*(1-c)
+      return 2*b*b/(k+Math.sqrt(k*k+4*b*b*(1-c*c)))
+    }
+    function light(r,u,x) {
+      if (r<1.17 || r>11) return 0
+      const v=Math.log(r)*23
+      const l=v+.79*n(u*2,v)+.49*n(u*4,v*2)
+      const corrugation=.46*n(u*3,l*2)+.33*n(u*8,l*6)+.21*n(u*16,l*15)
+      const gas=Math.exp(4.9*(corrugation-.5)+1.93*(n(u*2,l*.5)-.5))
+      return gas*Math.min(1,(11-r)/4)*Math.min(1,(r-1.17)*4)*Math.pow(1.1-.51*x/(1.1+.64*Math.abs(x)+.07*r),3)*Math.pow(1.71/r,3.42)
+    }
+    function resize(width,height) {
+      w=base.width=width
+      h=base.height=height
+      scale=Math.min(h*.211,w*.187)
+      cx=w*.53
+      cy=h*.528
+      const pixels=bg.createImageData(w,h)
+      const bytes=pixels.data
+      let i=0
+      for(let row=0;row<h;row++) {
+        const py=(cy-row)/scale
+        for(let col=0;col<w;col++) {
+          const px=(col-cx)/scale
+          const x=px*.989+py*.148, y=py*.989-px*.148
+          const b=Math.sqrt(x*x+y*y)+.00001
+          const c=-y/Math.sqrt(y*y+.024*b*b)
+          const u=x/b*Math.sqrt(1-c*c)
+          const rim=Math.abs(b-1)
+          const hot=(.85*Math.exp(-rim*174)+.07*Math.exp(-rim*13))*(1-.48*x/b)
+          const first=light(ring(b,c),u*3.1,x)
+          const behind=b>1 && b<1.88 ? light(ring(1+3.85*(b-1),-c),-u*3.1,x)*.63 : 0
+          const flux=first+behind+hot
+          const dust=b<1 ? 0 : (n(px,py)+n(px*4,py*4)*.6+n(px*25,py*25)*.19)
+          const glint=random()>.998 && b>1 ? 245*random() : 0
+          const dither=(random()-.5)*6
+          bytes[i++]=255*Math.sqrt(1-Math.exp(-flux))+dust*8+glint+dither
+          bytes[i++]=255*Math.sqrt(1-Math.exp(-flux*.465))+dust*10+glint+dither
+          bytes[i++]=255*Math.sqrt(1-Math.exp(-flux*.146))+dust*20+glint+dither
+          bytes[i++]=255
+        }
+      }
+      bg.putImageData(pixels,0,0)
+      bg.save()
+      bg.globalCompositeOperation='screen'
+      bg.filter='blur('+Math.max(4,scale*.11)+'px)'
+      bg.globalAlpha=.25
+      bg.drawImage(base,0,0)
+      bg.restore()
+    }
+    function draw(time) {
+      ctx.drawImage(base,0,0)
+      ctx.save()
+      ctx.translate(cx,cy)
+      ctx.rotate(-.148)
+      ctx.scale(scale,-scale)
+      ctx.lineCap='round'
+      ctx.globalCompositeOperation='lighter'
+      ctx.strokeStyle='#ffb552'
+      for(const {a,r,trail,strength} of knots) {
+        const phase=a-time*.214*Math.pow(1.6/r,1.5)
+        ctx.globalAlpha=(.02+.19*strength)*Math.min(1,2/r)
+        ctx.lineWidth=(.45+strength*1.04)/scale
+        ctx.beginPath()
+        for(let j=0;j<4;j++) {
+          const t=phase+j*trail/3
+          const x=Math.cos(t), z=Math.sin(t)*.9882, y=-z*.155
+          const d=Math.sqrt(x*x+y*y)
+          const b=Math.sqrt(r*r*d*d+.344*r*(1-z)*(1-z))
+          ctx.lineTo(b*x/d,b*y/d)
+        }
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+    return {resize,draw,software:true}
+  }
+
+  let effect
+  function fallback() {
+    const fresh = canvas.cloneNode(false)
+    canvas.replaceWith(fresh)
+    canvas=fresh
+    effect=canvasDisk(canvas.getContext('2d'))
+    fit()
+  }
+  function fit() {
+    const budget=effect.software?921600:1433600
+    const ratio=Math.min(devicePixelRatio||1,Math.sqrt(budget/Math.max(1,innerWidth*innerHeight)))
+    canvas.width=Math.max(1,Math.round(innerWidth*ratio))
+    canvas.height=Math.max(1,Math.round(innerHeight*ratio))
+    effect.resize(canvas.width,canvas.height)
+  }
+  try {
+    const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,powerPreference:'low-power'})
+    if (gl) {
+      effect=webgl(gl)
+      fit()
+      canvas.addEventListener('webglcontextlost',fallback,{once:true})
+    } else {
+      fallback()
+    }
+  } catch (error) {
+    console.warn(error.message)
+    fallback()
+  }
+  let last=-100, seconds=0, paused=false, frame
+  let dirty=false
+  window.addEventListener('resize',()=>{dirty=true})
+  window.addEventListener('wallitor:pause',()=>{
+    paused=true
+    cancelAnimationFrame(frame)
+  })
+  window.addEventListener('wallitor:resume',()=>{
+    if(!paused) return
+    paused=false
+    last=performance.now()
+    frame=requestAnimationFrame(animate)
+  })
+  function animate(now) {
+    if(paused) return
+    if(dirty) {
+      fit()
+      dirty=false
+      last=now-50
+    }
+    if (now-last>=1000/(effect.software?18:24)-1) {
+      seconds+=Math.min((now-last)*.001,.08)
+      last=now
+      effect.draw(seconds)
+    }
+    frame=requestAnimationFrame(animate)
+  }
+  frame=requestAnimationFrame(animate)
+})()
+</script>
+</body>
+</html>

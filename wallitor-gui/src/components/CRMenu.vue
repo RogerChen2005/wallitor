@@ -1,85 +1,48 @@
 <template>
-    <div class="cui-rmenu-mask" @click.self="handleClose" @contextmenu.prevent="handleClose" v-if="visible">
-        <div ref="bg" class="cui-rmenu-bg">
-            <div class="cui-rmenu-content">
-                <slot name="content"></slot>
-            </div>
-        </div>
-    </div>
+  <dialog ref="panel" @click.self="close" @contextmenu.prevent="close" @close="emit('close')">
+    <div class="choices"><slot /></div>
+  </dialog>
 </template>
 
-<script lang="ts" setup>
-import { defineProps, ref, defineEmits, defineExpose } from 'vue';
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
 
-defineProps({
-    visible: {
-        type: Boolean,
-        default: false
-    }
+const props = defineProps<{ x: number; y: number }>()
+const emit = defineEmits<{ close: [] }>()
+const panel = ref<HTMLDialogElement>()
+
+onMounted(() => {
+  const menu = panel.value!
+  menu.showModal()
+  menu.style.left = `${Math.min(props.x, innerWidth - menu.offsetWidth - 8)}px`
+  menu.style.top = `${Math.min(props.y, innerHeight - menu.offsetHeight - 8)}px`
 })
-const emit = defineEmits(["update:visible"])
-defineExpose({ handleOpen });
-const bg = ref<HTMLDivElement | null>(null);
-function handleClose() {
-    if (bg.value) bg.value.style.animation = "cui-rmenu-disappear .15s ease-in";
-    setTimeout(() => emit("update:visible", false), 150);
-}
-function handleOpen(x: number, y: number) {
-    setTimeout(() => {
-        if (bg.value) {
-            bg.value.style.top = `${y}px`;
-            bg.value.style.left = `${x}px`;
-        }
-    }, 0)
+
+function close() {
+  panel.value?.close()
 }
 </script>
 
-<style>
-@keyframes cui-rmenu-appear {
-    0% {
-        opacity: 0%;
-        transform: translate(-25%, -25%) scale(0.5);
-    }
-
-    100% {
-        opacity: 100%;
-        transform: scale(1);
-    }
+<style scoped>
+dialog {
+  margin: 0;
+  padding: 0;
+  color: var(--text-color);
+  background: var(--panel);
+  border: 1px solid var(--bd-color);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(16px);
 }
 
-@keyframes cui-rmenu-disappear {
-    0% {
-        opacity: 100%;
-        transform: scale(1);
-    }
-
-    100% {
-        opacity: 0%;
-        transform: translate(-25%, -25%) scale(0.5);
-    }
+dialog::backdrop {
+  background: none;
 }
 
-.cui-rmenu-mask {
-    z-index: 2007;
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-}
-
-.cui-rmenu-bg {
-    position: absolute;
-    width: auto;
-    height: auto;
-    max-width: 80%;
-    border: solid var(--bd-color) 1px;
-    background-color: var(--bg-color-solid);
-    border-radius: 8px;
-    animation: cui-rmenu-appear .25s cubic-bezier(0, 0, 0.36, 1.29);
-}
-
-.cui-rmenu-content {
-    height: 100%;
+.choices {
+  display: grid;
+  gap: 2px;
+  padding: 5px;
+  min-width: 120px;
 }
 </style>

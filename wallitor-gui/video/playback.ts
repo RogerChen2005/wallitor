@@ -1,115 +1,69 @@
 import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
+import { emitTo, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-interface Params {
-  url?: string
-  mute?: string
-  auto_pause?: string
+import {
+  AUTO_PAUSE,
+  REPOSITION,
+  SWITCH,
+  type PausePolicy,
+  type PlaybackRequest,
+  type PlaybackResult,
+  type PowerStatus,
+  type WindowCoverage
+} from '@/ts/playback'
+import { WallpaperPlayer } from './player'
+
+const current = getCurrentWindow()
+const target = current.label
+const player = new WallpaperPlayer(
+  (id) => invoke<ArrayBuffer>('get_media', { id }),
+  () => invoke<WindowCoverage>('wallpaper_coverage'),
+  () => invoke<PowerStatus>('power_status')
+)
+
+async function attach(displayId: string) {
+  if (!(await invoke<boolean>('set_wallpaper', { displayId }))) {
+    throw new Error('无法将播放器挂载到桌面')
+  }
 }
-function getSearchParamsAsObject() {
+
+async function respond(reply: string, task: () => Promise<void>) {
+  const result: PlaybackResult = {}
+  try {
+    await task()
+  } catch (error) {
+    result.error = error instanceof Error ? error.message : String(error)
+  }
+  await emitTo('main', reply, result)
+}
+
+async function start() {
   const params = new URLSearchParams(window.location.search)
-  const paramsObject = {}
-  params.forEach((value, key) => {
-    paramsObject[key] = value
-  })
-  return paramsObject
-}
-
-listen('video_pause', () => {
-  const player = document.getElementById('player') as HTMLVideoElement
-  if (player) player.pause()
-})
-
-class player {
-  playing: boolean
-  params: Params
-  interval: number
-  constructor(params: Params) {
-    this.params = params
-    this.playing = false
-    this.interval = 0
-  }
-  init_player(videoUrl: string) {
-    const player = document.getElementById('player') as HTMLVideoElement
-    if (player) {
-      player.src = videoUrl
-      player.play()
-      this.playing = true
-      if (this.params.mute) {
-        player.muted = JSON.parse(this.params.mute)
-      }
-      player.loop = true
-      setTimeout(() => {
-        player.style.opacity = '1'
-      }, 0)
-    }
-    if (this.params.auto_pause && this.params.auto_pause === 'true') {
-      this.detect_zoom()
-    }
-  }
-  detect_zoom() {
-    this.clear_detection()
-    this.interval = window.setInterval(() => {
-      invoke('any_zoomed').then((res) => {
-        if (res as boolean) {
-          if (this.playing) {
-            const player = document.getElementById('player') as HTMLVideoElement
-            if (player) {
-              player.pause()
-              this.playing = false
-            }
-          }
-        } else {
-          if (!this.playing) {
-            const player = document.getElementById('player') as HTMLVideoElement
-            if (player) {
-              player.play()
-              this.playing = true
-            }
-          }
-        }
-      })
-    }, 1000)
-  }
-  clear_detection() {
-    if (this.interval) {
-      clearInterval(this.interval)
-      this.interval = 0
-    }
-  }
-}
-
-let player_instance: player | null = null
-
-window.onload = () => {
-  invoke('set_wallpaper', {
-    title: 'wallitor_video_playback'
-  }).then((res) => {
-    if (!res) {
-      console.error('Unable to set wallpaper.')
-      const win = getCurrentWindow()
-      win.destroy()
-      return
-    }
-    const params: Params = getSearchParamsAsObject()
-    if (params.url) {
-      invoke('get_file', {
-        path: params.url
-      }).then((res) => {
-        const binary_data_arr = new Uint8Array(res as number[])
-        const blob = new Blob([binary_data_arr], { type: 'video/mp4' })
-        const videoUrl = URL.createObjectURL(blob)
-        player_instance = new player(params)
-        player_instance.init_player(videoUrl)
-      })
-    }
+  const first: PlaybackRequest = JSON.parse(params.get('request')!)
+  await listen<PlaybackRequest>(
+    SWITCH,
+    ({ payload }) => respond(payload.reply, () => player.switchTo(payload)),
+    { target }
+  )
+  await listen<PausePolicy>(AUTO_PAUSE, ({ payload }) => player.setAutoPause(payload), { target })
+  await listen<Pick<PlaybackRequest, 'displayId' | 'reply'>>(
+    REPOSITION,
+    ({ payload }) =>
+      respond(payload.reply, async () => {
+        await attach(payload.displayId)
+        player.refreshCoverage()
+      }),
+    { target }
+  )
+  window.addEventListener('pagehide', () => player.dispose(), { once: true })
+  await respond(first.reply, async () => {
+    await attach(first.displayId)
+    await current.show()
+    await player.switchTo(first)
   })
 }
 
-listen('stop_auto_pause', () => {
-  if (player_instance) player_instance.clear_detection()
-})
-
-listen('start_auto_pause', () => {
-  if (player_instance) player_instance.detect_zoom()
+void start().catch(async (error) => {
+  console.error('播放器初始化失败', error)
+  await current.destroy()
 })

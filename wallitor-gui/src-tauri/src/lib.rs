@@ -1,43 +1,41 @@
 mod handler;
 mod reader;
 mod setup;
-extern crate lazy_static;
-use tauri::Manager;
-use tauri_plugin_autostart::MacosLauncher;
 
-static VERSION: &str = "1.0.0";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        handler::apply::list_displays,
+        handler::apply::power_status,
+        handler::file::get_file,
+        handler::wallpaper::get_media,
+        handler::file::read_resource_dir,
+        handler::file::del_folder,
+        handler::wallpaper::new_wallpaper,
+        handler::apply::set_wallpaper,
+        handler::wallpaper::edit_wallpaper,
+        handler::apply::wallpaper_coverage,
+        handler::file::get_settings,
+        handler::file::set_settings,
+    ];
     tauri::Builder::default()
-        .setup(setup::init)
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            let window = app.get_webview_window("main").expect("no main window");
-            if let Ok(true) = window.is_minimized() {
-                let _ = window.unminimize();
-            }
-            if let Ok(false) = window.is_visible() {
-                let _ = window.show();
-            }
-            let _ = window.set_focus();
+            setup::show_main(app)
         }))
-        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_autostart::init(
-            MacosLauncher::LaunchAgent,
-            None,
-        ))
-        .invoke_handler(tauri::generate_handler![
-            handler::file::get_file,
-            handler::file::read_resource_dir,
-            handler::file::del_folder,
-            handler::wallpaper::new_wallpaper,
-            handler::apply::set_wallpaper,
-            handler::wallpaper::edit_wallpaper,
-            handler::apply::any_zoomed,
-            handler::file::get_settings,
-            handler::file::set_settings,
-        ])
+        .plugin(tauri_plugin_autostart::Builder::new().build())
+        .setup(setup::init)
+        .invoke_handler(move |invoke| {
+            let label = invoke.message.webview_ref().label();
+            // Tauri capability globs constrain the prefix, but their trailing
+            // wildcard cannot restrict every character in the player suffix.
+            if label != "main" && handler::apply::player_suffix(label).is_none() {
+                invoke.resolver.reject("无效的播放器窗口");
+                return true;
+            }
+            commands(invoke)
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

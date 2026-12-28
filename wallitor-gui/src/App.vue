@@ -1,27 +1,37 @@
 <script setup lang="ts">
-import { onBeforeMount } from 'vue';
-import TitleBar from './components/TitleBar.vue';
+import { onBeforeMount, onUnmounted } from 'vue'
 import { RouterView } from 'vue-router'
-import { useStore } from 'vuex';
+import { ElMessage } from 'element-plus'
+import TitleBar from '@/components/TitleBar.vue'
+import { useWallpaperStore } from '@/store'
 
-const isDarkTheme = window.matchMedia("(prefers-color-scheme: dark)");
-const html_node = document.getElementsByTagName("html")[0]
-if (isDarkTheme.matches) html_node.classList.add("dark")
-isDarkTheme.addEventListener('change', (event) => {
-  if (event.matches) {
-    html_node.classList.add("dark")
-  } else {
-    html_node.classList.remove("dark")
+const theme = window.matchMedia('(prefers-color-scheme: dark)')
+const store = useWallpaperStore()
+let refreshTimer: number | undefined
+function updateTheme() {
+  document.documentElement.classList.toggle('dark', theme.matches)
+}
+
+onBeforeMount(async () => {
+  updateTheme()
+  theme.addEventListener('change', updateTheme)
+  void store.refreshDisplays()
+  window.addEventListener('focus', store.refreshDisplays)
+  refreshTimer = window.setInterval(store.refreshDisplays, 10000)
+  try {
+    await store.loadSettings()
+  } catch (error) {
+    ElMessage.error(`读取设置失败，${error instanceof Error ? error.message : String(error)}`)
   }
-});
-
-onBeforeMount(() => {
-  useStore().dispatch("get_settings");
 })
-
+onUnmounted(() => {
+  theme.removeEventListener('change', updateTheme)
+  window.removeEventListener('focus', store.refreshDisplays)
+  clearInterval(refreshTimer)
+})
 </script>
 
 <template>
-  <title-bar></title-bar>
-  <router-view></router-view>
+  <TitleBar />
+  <RouterView />
 </template>
