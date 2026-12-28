@@ -154,6 +154,7 @@ fn sample_files(filename: &str) -> io::Result<(&'static [u8], &'static [u8])> {
         "fishing-village.html" => sample!("fishing-village"),
         "spring-creek.html" => sample!("spring-creek"),
         "aurora.html" => sample!("aurora"),
+        "autumn-canal.html" => sample!("autumn-canal"),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "wallitor:unknownSample",
@@ -321,7 +322,13 @@ mod tests {
 
     #[test]
     fn samples_import_as_independent_local_copies() {
-        for slug in ["gargantua", "fishing-village", "spring-creek", "aurora"] {
+        for slug in [
+            "gargantua",
+            "fishing-village",
+            "spring-creek",
+            "aurora",
+            "autumn-canal",
+        ] {
             let root = tempfile::tempdir().unwrap();
             let name = format!("{slug}.html");
             let mut info = add_info(Path::new(&name));

@@ -71,6 +71,8 @@ Open **Add wallpaper**, pick a sample, then choose **Add to library**. Each samp
 | ![A glowing black hole](wallitor-gui/src/assets/examples/gargantua.jpg) | ![Fishing boats by a lighthouse](wallitor-gui/src/assets/examples/fishing-village.jpg) |
 | [春溪垂钓 · A pixel art stream](examples/spring-creek.html) | [极光湖畔 · Northern lights](examples/aurora.html) |
 | ![Fishing under cherry blossoms](wallitor-gui/src/assets/examples/spring-creek.jpg) | ![An aurora above a mountain lake](wallitor-gui/src/assets/examples/aurora.jpg) |
+| [暮秋灯舟 · A dusk canal town](examples/autumn-canal.html) | |
+| ![A lantern boat on an autumn canal](wallitor-gui/src/assets/examples/autumn-canal.jpg) | |
 
 To import your own page, select **Choose HTML**. Only use trusted files. A wallpaper runs JavaScript inside a sandboxed frame and can still consume CPU and memory.
 
