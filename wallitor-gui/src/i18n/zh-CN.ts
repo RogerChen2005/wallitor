@@ -126,6 +126,8 @@ export default {
   streamHint: '樱花瓣随溪水漂流，钓鱼人静静等着鱼上钩。',
   aurora: '极光湖畔',
   auroraHint: '雪山与小屋倒映在湖面，夜空中极光缓缓舒展。',
+  canal: '暮秋灯舟',
+  canalHint: '红枫与石拱桥映在微澜运河上，乌篷船挑灯轻摇。',
   editHtml: '编辑 HTML 壁纸',
   addHtml: '添加 HTML 壁纸',
   editVideo: '编辑视频壁纸',

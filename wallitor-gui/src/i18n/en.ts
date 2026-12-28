@@ -129,6 +129,8 @@ export default {
   streamHint: 'Cherry petals drift downstream as an angler waits for a bite.',
   aurora: 'Aurora lake',
   auroraHint: 'Northern lights unfold above a lake reflecting snowy peaks and a cabin.',
+  canal: 'Autumn canal',
+  canalHint: 'Red maples and a stone arch reflect on a dusk canal as a lantern boat rocks.',
   editHtml: 'Edit HTML wallpaper',
   addHtml: 'Add HTML wallpaper',
   editVideo: 'Edit video wallpaper',

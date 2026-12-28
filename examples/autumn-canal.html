@@ -1,0 +1,1673 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>暮秋灯舟</title>
+  <style>
+    html, body { margin: 0; overflow: hidden; background: #121730 }
+    canvas { display: block; width: 100vw; height: 100vh }
+  </style>
+</head>
+<body>
+<canvas aria-label="暮色中的江南秋水古镇，红枫、石拱桥、灯火与乌篷船倒映在微澜的运河上"></canvas>
+<script>
+(() => {
+  'use strict'
+  const canvas = document.querySelector('canvas')
+  const view = canvas.getContext('2d', { alpha: false })
+  const { sin, cos, abs, sqrt, min, max, floor, round, PI } = Math
+  const TAU = PI * 2
+
+  let seed = 104729
+  function rand(n = 1) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) | 0
+    return n * (seed >>> 0) / 4294967296
+  }
+  const range = (a, b) => a + rand(b - a)
+  const pick = a => a[floor(rand(a.length))]
+  const clamp = (x, a = 0, b = 1) => max(a, min(b, x))
+
+  function surface(w, h) {
+    const c = document.createElement('canvas')
+    c.width = max(1, round(w))
+    c.height = max(1, round(h))
+    return c.getContext('2d')
+  }
+
+  function gradY(ctx, y0, y1, stops) {
+    const g = ctx.createLinearGradient(0, y0, 0, y1)
+    for (let i = 0; i < stops.length; i++) g.addColorStop(i / (stops.length - 1), stops[i])
+    return g
+  }
+
+  function glow(ctx, x, y, r, inner, mid = null) {
+    if (r <= 0.5) return
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r)
+    g.addColorStop(0, inner)
+    if (mid) g.addColorStop(0.42, mid)
+    g.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(x - r, y - r, r * 2, r * 2)
+  }
+
+  function poly(ctx, fill, pts) {
+    ctx.fillStyle = fill
+    ctx.beginPath()
+    ctx.moveTo(pts[0], pts[1])
+    for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1])
+    ctx.closePath()
+    ctx.fill()
+  }
+
+  function strokeLine(ctx, color, width, x0, y0, x1, y1) {
+    ctx.strokeStyle = color
+    ctx.lineWidth = max(0.5, width)
+    ctx.beginPath()
+    ctx.moveTo(x0, y0)
+    ctx.lineTo(x1, y1)
+    ctx.stroke()
+  }
+
+  function dot(ctx, color, x, y, rx, ry = rx, rot = 0) {
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.ellipse(x, y, max(0.2, rx), max(0.2, ry), rot, 0, TAU)
+    ctx.fill()
+  }
+
+  function mixHex(hex, target, k) {
+    const a = parseInt(hex.slice(1), 16)
+    const b = parseInt(target.slice(1), 16)
+    const r = round(((a >> 16) & 255) * (1 - k) + ((b >> 16) & 255) * k)
+    const g = round(((a >> 8) & 255) * (1 - k) + ((b >> 8) & 255) * k)
+    const bl = round((a & 255) * (1 - k) + (b & 255) * k)
+    return `rgb(${r},${g},${bl})`
+  }
+
+  // Layout & scene cache
+  let W = 1, H = 1, U = 1, HY = 1, S = 1
+  let sunX = 0, sunY = 0, moonX = 0, moonY = 0
+  let skyLayer, worldLayer, sceneLayer, waterOverlay
+  let cloudBands = []
+  let boatLayer, boatW = 1, boatH = 1, boatAnchorX = 0, boatAnchorY = 0
+  let branchRight, branchLeft
+  let lanterns = [], skyLanterns = [], leaves = [], waterLeaves = [], fireflies = [], reeds = []
+  let smokeOrigin = null, bannerInfo = null
+
+  // Rich, twilight-balanced autumn maple palettes (no harsh neon yellow!)
+  const MAPLE_CRIMSON = ['#230b19', '#4c1222', '#7e1c2a', '#b62e2c', '#df5731', '#f39448']
+  const MAPLE_RUST    = ['#280e1a', '#591a23', '#8f2c27', '#c4492b', '#e67837', '#f7b258']
+  const MAPLE_DEEP    = ['#1a0917', '#3c0f20', '#691828', '#99292b', '#c94c31', '#e88246']
+
+  // Silky backlit twilight cloud ribbon rendered to its own soft layer
+  function paintSoftCloud(ctx, x, y, w, h, warm = 1, alpha = 1) {
+    const pad = max(24, round(h * 0.8))
+    const cw = round(w + pad * 2)
+    const ch = round(h * 2 + pad * 2)
+    const c = surface(cw, ch)
+    const cx = cw * 0.5, cy = ch * 0.58
+
+    // Build stratified billowing silhouette
+    const lobes = []
+    for (let i = 0; i < 36; i++) {
+      const t = (i / 35) * 2 - 1
+      const env = max(0.06, (1 - t * t) ** 1.15)
+      const lx = cx + t * w * 0.45 + range(-w * 0.03, w * 0.03)
+      const ly = cy - h * env * range(0.04, 0.52)
+      const rx = w * range(0.08, 0.16) * (0.45 + 0.55 * env)
+      const ry = h * range(0.18, 0.42) * (0.38 + 0.62 * env)
+      lobes.push([lx, ly, rx, ry])
+    }
+    // Thin horizontal trailing wisps
+    for (let i = 0; i < 14; i++) {
+      const t = range(-0.88, 0.88)
+      lobes.push([cx + t * w * 0.46, cy + h * range(-0.08, 0.14), w * range(0.08, 0.18), h * range(0.05, 0.11)])
+    }
+
+    // Fill unified cloud body using a smooth vertical sunset gradient (no stepped rings!)
+    const baseGrad = gradY(c, cy - h * 0.85, cy + h * 0.22, [
+      mixHex('#292145', '#4c3257', warm * 0.35),
+      mixHex('#57345b', '#8d485d', warm * 0.65),
+      mixHex('#a6525c', '#df7b58', warm),
+      mixHex('#e59060', '#ffc77d', warm)
+    ])
+    c.fillStyle = baseGrad
+    for (const [lx, ly, rx, ry] of lobes) {
+      c.beginPath()
+      c.ellipse(lx, ly, max(1, rx), max(1, ry), 0, 0, TAU)
+      c.fill()
+    }
+
+    // Crisp luminous golden under-rim clipped strictly inside the cloud silhouette
+    c.globalCompositeOperation = 'source-atop'
+    const underGlow = gradY(c, cy - h * 0.18, cy + h * 0.26, [
+      'rgba(255, 198, 128, 0)',
+      `rgba(255, 194, 122, ${0.42 * warm})`,
+      `rgba(255, 232, 174, ${0.72 * warm})`
+    ])
+    c.fillStyle = underGlow
+    c.fillRect(0, cy - h * 0.2, cw, h * 0.6)
+
+    // Cool indigo top shadow to blend upper edge naturally into the dusk sky
+    const topShade = gradY(c, cy - h * 0.95, cy - h * 0.15, [
+      'rgba(24, 22, 52, 0.56)',
+      'rgba(48, 34, 68, 0.18)',
+      'rgba(48, 34, 68, 0)'
+    ])
+    c.fillStyle = topShade
+    c.fillRect(0, 0, cw, cy)
+
+    ctx.save()
+    ctx.globalAlpha = alpha
+    ctx.drawImage(c.canvas, x - cx, y - cy)
+    ctx.restore()
+  }
+
+  function paintSky() {
+    const ctx = skyLayer
+    ctx.fillStyle = gradY(ctx, 0, HY + 2, [
+      '#0b1028',
+      '#16193b',
+      '#2c244b',
+      '#583258',
+      '#9c4a58',
+      '#da7856',
+      '#ffb974'
+    ])
+    ctx.fillRect(0, 0, W, HY + 2)
+
+    // Luminous sunset afterglow rising through the central mountain pass
+    glow(ctx, sunX, sunY, U * 0.66, 'rgba(255, 198, 126, 0.48)', 'rgba(232, 114, 78, 0.20)')
+    glow(ctx, sunX, sunY - U * 0.015, U * 0.30, 'rgba(255, 238, 190, 0.58)', 'rgba(255, 168, 102, 0.24)')
+    glow(ctx, W * 0.18, HY * 0.22, U * 0.42, 'rgba(54, 76, 146, 0.16)')
+
+    // Subtle twilight stars concentrated in the upper indigo dome
+    const starCount = floor((W * HY) / 3800)
+    for (let i = 0; i < starCount; i++) {
+      const sx = rand(W)
+      const sy = rand(HY * 0.58)
+      const fade = clamp(1 - sy / (HY * 0.60))
+      const r = (0.34 + rand() ** 6 * 1.45) * S
+      ctx.globalAlpha = (0.20 + rand(0.70)) * fade * fade
+      if (r > 0.95 * S) glow(ctx, sx, sy, r * 4.8, 'rgba(255, 236, 206, 0.46)')
+      dot(ctx, rand() < 0.32 ? '#ffe9c8' : '#dae8ff', sx, sy, r)
+    }
+    ctx.globalAlpha = 1
+
+    // Unobstructed twilight crescent moon in upper-left sky
+    const mr = U * 0.0235
+    glow(ctx, moonX, moonY, mr * 5.8, 'rgba(255, 234, 198, 0.22)', 'rgba(170, 172, 224, 0.07)')
+    glow(ctx, moonX, moonY, mr * 2.1, 'rgba(255, 248, 226, 0.38)')
+    ctx.save()
+    ctx.fillStyle = '#fff5dc'
+    ctx.beginPath()
+    ctx.arc(moonX, moonY, mr, 0.32, TAU - 0.88)
+    ctx.bezierCurveTo(
+      moonX + mr * 0.06, moonY - mr * 0.60,
+      moonX - mr * 0.20, moonY + mr * 0.46,
+      moonX + cos(0.32) * mr, moonY + sin(0.32) * mr
+    )
+    ctx.fill()
+    ctx.restore()
+
+    // Layered backlit twilight clouds
+    paintSoftCloud(ctx, W * 0.27, HY * 0.43, U * 0.42, U * 0.068, 0.78, 0.78)
+    paintSoftCloud(ctx, W * 0.76, HY * 0.38, U * 0.46, U * 0.075, 0.84, 0.82)
+    paintSoftCloud(ctx, sunX - U * 0.16, HY * 0.57, U * 0.36, U * 0.052, 0.98, 0.84)
+    paintSoftCloud(ctx, sunX + U * 0.15, HY * 0.54, U * 0.34, U * 0.048, 0.96, 0.82)
+    paintSoftCloud(ctx, W * 0.49, HY * 0.29, U * 0.28, U * 0.036, 0.55, 0.52)
+
+    // Delicate high-altitude rose-gold cirrus streaks
+    for (let i = 0; i < 8; i++) {
+      const cx = rand(W), cy = HY * range(0.42, 0.70)
+      const cw = U * range(0.14, 0.30), ch = U * range(0.006, 0.014)
+      ctx.globalAlpha = range(0.16, 0.36)
+      dot(ctx, gradY(ctx, cy - ch, cy + ch, ['#8f4d66', '#ffba78']), cx, cy, cw * 0.5, ch * 0.5)
+    }
+    ctx.globalAlpha = 1
+  }
+
+  function buildDriftingClouds() {
+    cloudBands = []
+    for (let i = 0; i < 3; i++) {
+      const cw = round(U * range(0.36, 0.50))
+      const ch = round(U * range(0.11, 0.14))
+      const c = surface(cw, ch)
+      paintSoftCloud(c, cw * 0.5, ch * 0.62, cw * 0.52, ch * 0.30, 0.88, 0.44)
+      cloudBands.push({
+        canvas: c.canvas,
+        x: rand(W),
+        y: HY * range(0.24, 0.54),
+        speed: U * range(0.0018, 0.0038)
+      })
+    }
+  }
+
+  // Layered misty autumn mountain ridges with aspect-normalized silhouette & warm sun-facing facets
+  function ridge(ctx, profile, roughness, topColor, bottomColor, rimColor, shadeColor, trees = 0) {
+    const aspect = W / max(1, H)
+    // Keep mountains majestic on 16:9/21:9 without turning razor-steep on portrait
+    const roughScale = clamp(aspect / 1.4, 0.55, 1.15)
+    let vals = profile.slice()
+    let amp = roughness * roughScale
+    const targetLen = clamp(round(W * 0.38), 160, 520)
+    while (vals.length < targetLen) {
+      const next = [vals[0]]
+      for (let i = 1; i < vals.length; i++) {
+        next.push((vals[i - 1] + vals[i]) * 0.5 + amp * (rand() - 0.5), vals[i])
+      }
+      amp *= 0.58
+      vals = next
+    }
+    const dx = W / (vals.length - 1)
+    const pts = [0, HY + 2]
+    for (let i = 0; i < vals.length; i++) pts.push(i * dx, vals[i] * HY)
+    pts.push(W, HY + 2)
+
+    ctx.save()
+    poly(ctx, gradY(ctx, min(...profile) * HY, HY, [topColor, bottomColor]), pts)
+    ctx.clip()
+
+    // Soft painterly mountain slope facets catching sunset light
+    const stride = max(1, round(vals.length / 220))
+    for (let i = stride; i < vals.length; i += stride) {
+      const x = i * dx, y = vals[i] * HY
+      const slope = vals[i] - vals[max(0, i - stride * 4)]
+      const d = (HY - y) * (0.14 + rand(0.54))
+      const lit = slope * (x - sunX) < 0
+      const r = d * (0.22 + rand(0.45)) * (lit ? -1 : 1)
+      poly(ctx, lit ? rimColor : shadeColor, [
+        x - dx * stride, vals[i - stride] * HY,
+        x, y,
+        x + r * 0.65, y + d * 0.52,
+        x + r, y + d
+      ])
+    }
+    ctx.restore()
+
+    // Subtle sunlit ridge crest glow where mountain meets the sunset pass
+    ctx.save()
+    ctx.strokeStyle = rimColor
+    ctx.lineWidth = max(0.8, S * 1.15)
+    ctx.beginPath()
+    for (let i = 0; i < vals.length; i++) {
+      const x = i * dx, y = vals[i] * HY
+      if (i === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.stroke()
+    ctx.restore()
+
+    if (trees > 0) {
+      for (let i = 2; i < vals.length - 2; i += 2) {
+        const x = i * dx, y = vals[i] * HY + 1
+        if (x > W * 0.42 && x < W * 0.66 && y > HY * 0.80) continue
+        const h = U * trees * (0.45 + rand() * 0.85)
+        if (rand() < 0.36) {
+          dot(ctx, pick(['#471b2d', '#632230', '#7e2f30']), x, y - h * 0.30, h * 0.44, h * 0.32)
+        } else {
+          poly(ctx, topColor, [x, y - h, x - h * 0.24, y + 2, x + h * 0.24, y + 2])
+        }
+      }
+    }
+    return vals
+  }
+
+  function sampleRidgeY(vals, x) {
+    const t = clamp(x / W, 0, 1) * (vals.length - 1)
+    const i = floor(t)
+    const f = t - i
+    const y0 = vals[i]
+    const y1 = vals[min(vals.length - 1, i + 1)]
+    return (y0 + (y1 - y0) * f) * HY
+  }
+
+  // Distant 5-tier hilltop pagoda seated solidly on a ridge crest
+  function drawPagoda(ctx, cx, crestY, scale) {
+    const dark = '#241a33'
+    const rim = '#b9706a'
+    // Small dark rock foundation anchoring the pagoda into the mountain peak
+    poly(ctx, '#2b203a', [
+      cx - scale * 0.68, crestY + scale * 0.42,
+      cx - scale * 0.44, crestY - scale * 0.05,
+      cx + scale * 0.44, crestY - scale * 0.05,
+      cx + scale * 0.72, crestY + scale * 0.42
+    ])
+    let y = crestY
+    const tiers = 5
+    for (let i = 0; i < tiers; i++) {
+      const k = 1 - i * 0.13
+      const bw = scale * 0.70 * k
+      const bh = scale * 0.43 * (1 - i * 0.075)
+      const ew = bw * 1.54
+      ctx.fillStyle = dark
+      ctx.fillRect(cx - bw * 0.5, y - bh, bw, bh + 1)
+      if (i >= 1 && i <= 3) {
+        glow(ctx, cx, y - bh * 0.48, bw * 0.48, 'rgba(255, 198, 92, 0.45)')
+        ctx.fillStyle = '#ffdf86'
+        ctx.fillRect(cx - bw * 0.10, y - bh * 0.62, max(1.2, bw * 0.20), max(1.6, bh * 0.36))
+      }
+      const ey = y - bh
+      ctx.fillStyle = dark
+      ctx.beginPath()
+      ctx.moveTo(cx - ew * 0.54, ey - bh * 0.08)
+      ctx.quadraticCurveTo(cx - ew * 0.29, ey + bh * 0.18, cx - bw * 0.44, ey - bh * 0.28)
+      ctx.lineTo(cx + bw * 0.44, ey - bh * 0.28)
+      ctx.quadraticCurveTo(cx + ew * 0.29, ey + bh * 0.18, cx + ew * 0.54, ey - bh * 0.08)
+      ctx.quadraticCurveTo(cx + ew * 0.30, ey + bh * 0.32, cx + bw * 0.54, ey + bh * 0.10)
+      ctx.lineTo(cx - bw * 0.54, ey + bh * 0.10)
+      ctx.quadraticCurveTo(cx - ew * 0.30, ey + bh * 0.32, cx - ew * 0.54, ey - bh * 0.08)
+      ctx.closePath()
+      ctx.fill()
+      // Sun-facing left eave rim light
+      ctx.strokeStyle = rim
+      ctx.lineWidth = max(0.6, scale * 0.032)
+      ctx.beginPath()
+      ctx.moveTo(cx - ew * 0.52, ey - bh * 0.08)
+      ctx.quadraticCurveTo(cx - ew * 0.28, ey + bh * 0.14, cx - bw * 0.44, ey - bh * 0.26)
+      ctx.stroke()
+      y -= bh * 0.94
+    }
+    poly(ctx, dark, [cx - scale * 0.17, y + 1, cx, y - scale * 0.34, cx + scale * 0.17, y + 1])
+    strokeLine(ctx, dark, scale * 0.055, cx, y - scale * 0.3, cx, y - scale * 0.85)
+    dot(ctx, '#ebb082', cx, y - scale * 0.62, scale * 0.05)
+  }
+
+  // Distinct 5-lobed autumn maple leaf shape
+  function drawMapleLeafShape(ctx, x, y, r, angle, color, scaleY = 1) {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(angle)
+    ctx.scale(1, scaleY)
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.moveTo(0, r * 0.55)
+    ctx.lineTo(-r * 0.18, r * 0.22)
+    ctx.lineTo(-r * 0.78, r * 0.34)
+    ctx.lineTo(-r * 0.45, -r * 0.02)
+    ctx.lineTo(-r * 0.92, -r * 0.32)
+    ctx.lineTo(-r * 0.30, -r * 0.28)
+    ctx.lineTo(0, -r)
+    ctx.lineTo(r * 0.30, -r * 0.28)
+    ctx.lineTo(r * 0.92, -r * 0.32)
+    ctx.lineTo(r * 0.45, -r * 0.02)
+    ctx.lineTo(r * 0.78, r * 0.34)
+    ctx.lineTo(r * 0.18, r * 0.22)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+  }
+
+  // Tiered, feathery painterly maple foliage pad (wide & horizontal like real Japanese/Jiangnan red maples)
+  function maplePad(ctx, x, y, rx, ry, palette, sunDir = 1, alpha = 1) {
+    ctx.save()
+    ctx.globalAlpha = alpha
+    // Deep shadow underside
+    dot(ctx, palette[0], x - sunDir * rx * 0.06, y + ry * 0.22, rx * 0.90, ry * 0.76)
+    const count = max(14, round((rx + ry) * 0.55))
+    for (let pass = 0; pass < 4; pass++) {
+      const n = round(count * (pass === 3 ? 0.48 : 0.85))
+      for (let i = 0; i < n; i++) {
+        const a = rand(TAU)
+        const d = sqrt(rand())
+        const dx = cos(a) * d
+        const dy = sin(a) * d
+        const sunBias = dx * sunDir * 0.58 - dy * 0.78
+        const idx = clamp(floor(pass * 1.18 + 0.65 + sunBias * 1.45 + range(-0.4, 0.4)), 0, palette.length - 1)
+        const lx = x + dx * rx * (0.94 - pass * 0.06) + sunDir * pass * rx * 0.035
+        const ly = y + dy * ry * (0.86 - pass * 0.08) - pass * ry * 0.07
+        const lr = rx * range(0.11, 0.24) * (1 - pass * 0.14)
+        dot(ctx, palette[idx], lx, ly, lr, lr * range(0.42, 0.72), range(-0.45, 0.45))
+      }
+    }
+    // Delicate outer maple-leaf edge texture
+    for (let i = 0; i < round(rx * 0.45); i++) {
+      const a = rand(TAU)
+      const d = range(0.76, 1.14)
+      const lx = x + cos(a) * rx * d
+      const ly = y + sin(a) * ry * d
+      const lit = (cos(a) * sunDir - sin(a)) > 0.35
+      const c = lit ? palette[palette.length - 1] : palette[pick([2, 3, 4])]
+      if (i % 3 === 0) drawMapleLeafShape(ctx, lx, ly, rx * range(0.055, 0.105), rand(TAU), c)
+      else dot(ctx, c, lx, ly, rx * range(0.04, 0.085), rx * range(0.025, 0.055), rand(TAU))
+    }
+    ctx.restore()
+  }
+
+  // Graceful spreading autumn maple tree with horizontal foliage tiers
+  function mapleTree(ctx, x, baseY, h, palette, lean = 1, sunDir = 1) {
+    const tw = h * 0.058
+    const tx = x + h * 0.14 * lean
+    const ty = baseY - h * 0.42
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+
+    // Trunk
+    ctx.strokeStyle = '#1e1222'
+    ctx.lineWidth = tw * 1.35
+    ctx.beginPath()
+    ctx.moveTo(x, baseY + 2)
+    ctx.quadraticCurveTo(x - h * 0.05 * lean, baseY - h * 0.20, tx, ty)
+    ctx.stroke()
+    // Subtle warm sunset bark rim
+    ctx.strokeStyle = '#6c383d'
+    ctx.lineWidth = max(0.7, tw * 0.28)
+    ctx.beginPath()
+    ctx.moveTo(x + sunDir * tw * 0.38, baseY)
+    ctx.quadraticCurveTo(x - h * 0.05 * lean + sunDir * tw * 0.34, baseY - h * 0.20, tx + sunDir * tw * 0.26, ty)
+    ctx.stroke()
+
+    const tiers = [
+      [tx - h * 0.42, baseY - h * 0.56, h * 0.32, h * 0.14],
+      [tx + h * 0.40, baseY - h * 0.52, h * 0.30, h * 0.135],
+      [tx - h * 0.22, baseY - h * 0.74, h * 0.30, h * 0.14],
+      [tx + h * 0.24, baseY - h * 0.70, h * 0.29, h * 0.135],
+      [tx + h * 0.04 * lean, baseY - h * 0.86, h * 0.34, h * 0.155]
+    ]
+    for (const [ex, ey] of tiers) {
+      ctx.strokeStyle = '#231426'
+      ctx.lineWidth = max(1, tw * 0.56)
+      ctx.beginPath()
+      ctx.moveTo(tx, ty)
+      ctx.quadraticCurveTo((tx + ex) * 0.5, ey + h * 0.10, ex, ey)
+      ctx.stroke()
+    }
+    // Back shadow core, then layered horizontal maple pads
+    maplePad(ctx, tx, baseY - h * 0.68, h * 0.36, h * 0.19, palette, sunDir, 0.92)
+    for (const [ex, ey, rx, ry] of tiers) {
+      maplePad(ctx, ex, ey - ry * 0.18, rx, ry, palette, sunDir)
+    }
+  }
+
+  function darkCypress(ctx, x, baseY, h, color = '#1b162b') {
+    const w = h * 0.155
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.moveTo(x, baseY - h)
+    ctx.quadraticCurveTo(x - w * 1.15, baseY - h * 0.34, x - w * 0.52, baseY + 2)
+    ctx.lineTo(x + w * 0.52, baseY + 2)
+    ctx.quadraticCurveTo(x + w * 1.15, baseY - h * 0.34, x, baseY - h)
+    ctx.fill()
+  }
+
+  function addLantern(x, y, size, ropeLen = size * 0.7, phase = rand(TAU), warm = 1) {
+    lanterns.push({ x, y, size, ropeLen, phase, warm })
+  }
+
+  // Traditional Jiangnan waterfront house with twilight ambient shading, eaves drop shadows & warm glowing lattice windows
+  function drawTownHouse(ctx, x, baseY, w, h, opts = {}) {
+    const {
+      wall = '#b7a0a3',
+      wallShade = '#6c5a6d',
+      roof = '#1f1b30',
+      roofRim = '#9b5c60',
+      floors = 2,
+      balcony = false,
+      horseWall = false,
+      lanternCount = 0,
+      litProb = 0.74,
+      haze = 0,
+      chimney = false,
+      sideGable = false,
+      shopBanner = false
+    } = opts
+
+    const wc = mixHex(wall, '#5b3f57', haze)
+    const ws = mixHex(wallShade, '#3c2944', haze)
+    const rc = mixHex(roof, '#392845', haze)
+    const timber = mixHex('#241827', '#3c2942', haze)
+
+    // Subtle stone plinth base
+    const plinthH = h * 0.11
+    ctx.fillStyle = mixHex('#383147', '#3c2c46', haze)
+    ctx.fillRect(x, baseY - plinthH, w, plinthH + 1)
+
+    // Main twilight-shaded plaster facade (warm subtle vertical ambient gradient)
+    ctx.fillStyle = gradY(ctx, baseY - h, baseY - plinthH, [mixHex(wc, '#483450', 0.22), wc, mixHex(wc, '#7d636e', 0.18)])
+    ctx.fillRect(x, baseY - h, w, h - plinthH)
+
+    // Left shaded side strip (3D depth away from the setting sun)
+    ctx.fillStyle = ws
+    ctx.fillRect(x, baseY - h, w * 0.15, h - plinthH)
+
+    // Subtle shadowed side-gable recess if enabled
+    if (sideGable) {
+      poly(ctx, mixHex(ws, '#241a31', 0.35), [
+        x, baseY - plinthH,
+        x - w * 0.11, baseY - plinthH - h * 0.04,
+        x - w * 0.11, baseY - h * 0.96,
+        x, baseY - h
+      ])
+    }
+
+    // Dark weathered timber pillars & floor beams
+    ctx.fillStyle = timber
+    const colCount = max(2, round(w / (h * 0.44)))
+    for (let i = 0; i <= colCount; i++) {
+      const px = x + (i * w) / colCount
+      ctx.fillRect(px - w * 0.017, baseY - h, max(1.2, w * 0.032), h - plinthH)
+    }
+    for (let f = 1; f < floors; f++) {
+      const by = baseY - plinthH - ((h - plinthH) * f) / floors
+      ctx.fillRect(x - w * 0.025, by - h * 0.028, w * 1.05, max(1.8, h * 0.052))
+    }
+
+    // Warm glowing lattice windows (木格花窗) with ambient light spilling onto the plaster
+    const winW = (w / colCount) * 0.54
+    for (let f = 0; f < floors; f++) {
+      const floorH = (h - plinthH) / floors
+      const wy = baseY - plinthH - (f + 0.77) * floorH
+      const wh = floorH * 0.52
+      for (let c = 0; c < colCount; c++) {
+        const wx = x + ((c + 0.5) * w) / colCount - winW * 0.5
+        const isLit = rand() < litProb
+        ctx.fillStyle = timber
+        ctx.fillRect(wx - 1.5 * S, wy - 1.5 * S, winW + 3 * S, wh + 3 * S)
+        if (isLit) {
+          ctx.fillStyle = gradY(ctx, wy, wy + wh, ['#ffefb3', '#ffbd57', '#df7634'])
+          ctx.fillRect(wx, wy, winW, wh)
+          glow(ctx, wx + winW * 0.5, wy + wh * 0.5, max(winW, wh) * 1.55, 'rgba(255, 186, 84, 0.30)', 'rgba(235, 108, 48, 0.08)')
+        } else {
+          ctx.fillStyle = '#211d36'
+          ctx.fillRect(wx, wy, winW, wh)
+          // Faint sunset reflection on dark windowpane
+          ctx.fillStyle = 'rgba(218, 134, 108, 0.14)'
+          ctx.fillRect(wx + winW * 0.1, wy + wh * 0.08, winW * 0.8, wh * 0.28)
+        }
+        // Fine lattice bars (vertical + double horizontal)
+        ctx.fillStyle = timber
+        ctx.fillRect(wx + winW * 0.5 - 0.45 * S, wy, max(0.8, S * 0.9), wh)
+        ctx.fillRect(wx, wy + wh * 0.38, winW, max(0.75, S * 0.85))
+        ctx.fillRect(wx, wy + wh * 0.70, winW, max(0.75, S * 0.85))
+      }
+    }
+
+    // Cast eaves drop shadow right under the roof overhang
+    const eaveShadow = gradY(ctx, baseY - h, baseY - h + h * 0.19, ['rgba(18, 12, 28, 0.58)', 'rgba(18, 12, 28, 0)'])
+    ctx.fillStyle = eaveShadow
+    ctx.fillRect(x, baseY - h, w, h * 0.19)
+
+    // Optional overhanging wooden veranda balcony
+    if (balcony && floors >= 2) {
+      const by = baseY - plinthH - (h - plinthH) * 0.47
+      const rh = h * 0.14
+      ctx.fillStyle = timber
+      ctx.fillRect(x - w * 0.06, by, w * 1.12, max(2, h * 0.048))
+      ctx.fillRect(x - w * 0.06, by - rh, w * 1.12, max(1.4, h * 0.025))
+      const rails = max(6, round(w / (4.4 * S)))
+      for (let i = 0; i <= rails; i++) {
+        const rx = x - w * 0.05 + (i * w * 1.10) / rails
+        ctx.fillRect(rx, by - rh, max(0.8, S * 0.8), rh)
+      }
+    }
+
+    // Optional Jiangnan stepped horse-head gable wall (马头墙)
+    if (horseWall) {
+      const gx = x + w * 0.85
+      const gw = w * 0.21
+      const topY = baseY - h * 1.24
+      poly(ctx, mixHex(wc, '#d8c2b8', 0.15), [
+        gx, baseY - plinthH,
+        gx, topY,
+        gx + gw * 0.52, topY,
+        gx + gw * 0.52, topY + h * 0.11,
+        gx + gw, topY + h * 0.11,
+        gx + gw, baseY - plinthH
+      ])
+      ctx.fillStyle = rc
+      ctx.fillRect(gx - 2 * S, topY - 2.6 * S, gw * 0.52 + 4 * S, 3.2 * S)
+      ctx.fillRect(gx + gw * 0.50, topY + h * 0.11 - 2.6 * S, gw * 0.52 + 2 * S, 3.2 * S)
+      // Sunset rim along top tile cap
+      strokeLine(ctx, mixHex(roofRim, '#f0a272', 0.4), S * 0.9, gx - 2 * S, topY - 2.6 * S, gx + gw * 0.52 + 2 * S, topY - 2.6 * S)
+    }
+
+    // Curved upturned dark slate-tile roof (青瓦飞檐)
+    const roofBase = baseY - h + h * 0.04
+    const roofH = h * (0.33 + rand(0.07))
+    const over = w * 0.15
+    const ridgeW = w * 0.72
+    ctx.fillStyle = rc
+    ctx.beginPath()
+    ctx.moveTo(x - over, roofBase - roofH * 0.10)
+    ctx.quadraticCurveTo(x + w * 0.04, roofBase + roofH * 0.15, x + (w - ridgeW) * 0.5, roofBase - roofH)
+    ctx.lineTo(x + (w + ridgeW) * 0.5, roofBase - roofH)
+    ctx.quadraticCurveTo(x + w * 0.96, roofBase + roofH * 0.15, x + w + over, roofBase - roofH * 0.10)
+    ctx.quadraticCurveTo(x + w * 0.92, roofBase + roofH * 0.24, x + w + over * 0.64, roofBase + roofH * 0.11)
+    ctx.lineTo(x - over * 0.64, roofBase + roofH * 0.11)
+    ctx.quadraticCurveTo(x + w * 0.08, roofBase + roofH * 0.24, x - over, roofBase - roofH * 0.10)
+    ctx.closePath()
+    ctx.fill()
+
+    // Subtle tile ribs
+    ctx.strokeStyle = 'rgba(255, 204, 174, 0.085)'
+    ctx.lineWidth = max(0.5, S * 0.65)
+    const ribs = max(6, round(w / (4.8 * S)))
+    for (let i = 1; i < ribs; i++) {
+      const t = i / ribs
+      const rx0 = x + (w - ridgeW) * 0.5 + ridgeW * t
+      const rx1 = x - over * 0.5 + (w + over) * t
+      ctx.beginPath()
+      ctx.moveTo(rx0, roofBase - roofH)
+      ctx.lineTo(rx1, roofBase + roofH * 0.10)
+      ctx.stroke()
+    }
+    // Warm sunset rim along roof ridge & right upturned slope
+    ctx.strokeStyle = mixHex(roofRim, '#f4a272', 0.36 * (1 - haze))
+    ctx.lineWidth = max(0.8, S * 1.1)
+    ctx.beginPath()
+    ctx.moveTo(x + (w - ridgeW) * 0.5, roofBase - roofH)
+    ctx.lineTo(x + (w + ridgeW) * 0.5, roofBase - roofH)
+    ctx.quadraticCurveTo(x + w * 0.95, roofBase + roofH * 0.12, x + w + over, roofBase - roofH * 0.10)
+    ctx.stroke()
+
+    if (chimney) {
+      const chx = x + w * 0.30
+      const chy = roofBase - roofH - h * 0.12
+      ctx.fillStyle = timber
+      ctx.fillRect(chx - 2.4 * S, chy, 4.8 * S, h * 0.18)
+      ctx.fillRect(chx - 3.6 * S, chy, 7.2 * S, 2 * S)
+      smokeOrigin = { x: chx, y: chy }
+    }
+
+    if (shopBanner) {
+      // Bamboo flag pole projecting toward the canal for a softly fluttering tavern cloth pennant (酒旗)
+      const px = x + w * 0.94
+      const py = baseY - h * 0.56
+      strokeLine(ctx, '#3b242c', S * 1.3, px, py, px + w * 0.24, py - h * 0.10)
+      bannerInfo = { x: px + w * 0.22, y: py - h * 0.09, w: max(5 * S, w * 0.11), h: max(12 * S, h * 0.22) }
+    }
+
+    if (lanternCount > 0) {
+      for (let i = 0; i < lanternCount; i++) {
+        const t = lanternCount === 1 ? 0.5 : (i + 0.5) / lanternCount
+        const lx = x + w * (0.15 + t * 0.70)
+        const ly = roofBase + roofH * 0.11
+        // Warm glow spill baked onto the wall right behind the lantern
+        glow(ctx, lx, ly + h * 0.13, h * 0.26, 'rgba(255, 166, 76, 0.22)')
+        addLantern(lx, ly, max(2.8 * S, h * 0.082), h * 0.085)
+      }
+    }
+  }
+
+  // Graceful Jiangnan semi-circular stone arch bridge (石拱桥)
+  function drawStoneBridge(ctx, cx, baseY, span, archR) {
+    const half = span * 0.5
+    const crownY = baseY - archR - span * 0.092
+    const deckH = span * 0.052
+    const railH = span * 0.048
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(cx - half, baseY + 2)
+    ctx.quadraticCurveTo(cx - half * 0.48, crownY - deckH * 0.4, cx, crownY)
+    ctx.quadraticCurveTo(cx + half * 0.48, crownY - deckH * 0.4, cx + half, baseY + 2)
+    ctx.lineTo(cx + archR, baseY + 2)
+    ctx.arc(cx, baseY + 2, archR, 0, PI, true)
+    ctx.closePath()
+
+    ctx.fillStyle = gradY(ctx, crownY, baseY, ['#6a5368', '#46354d', '#291f36'])
+    ctx.fill()
+    ctx.clip()
+
+    // Fine stone masonry courses
+    const rows = 10
+    for (let r = 0; r < rows; r++) {
+      const y = crownY + ((baseY - crownY) * r) / rows
+      strokeLine(ctx, 'rgba(18, 12, 26, 0.36)', S * 0.85, cx - half, y, cx + half, y)
+      const cols = 16
+      for (let c = 0; c < cols; c++) {
+        const bx = cx - half + ((c + (r % 2) * 0.5) * span) / cols
+        strokeLine(ctx, 'rgba(18, 12, 26, 0.24)', S * 0.7, bx, y, bx, y + (baseY - crownY) / rows)
+      }
+    }
+    // Bounced warm golden water light illuminating the arch flank
+    glow(ctx, cx, baseY - archR * 0.25, archR * 1.45, 'rgba(255, 184, 112, 0.22)')
+    ctx.restore()
+
+    // Inner dark arch soffit + warm gold underside rim light
+    ctx.strokeStyle = '#181123'
+    ctx.lineWidth = max(2, span * 0.026)
+    ctx.beginPath()
+    ctx.arc(cx, baseY + 2, archR, PI, 0)
+    ctx.stroke()
+
+    ctx.strokeStyle = 'rgba(255, 198, 128, 0.42)'
+    ctx.lineWidth = max(0.8, S * 1.1)
+    ctx.beginPath()
+    ctx.arc(cx, baseY + 2, archR - span * 0.011, PI + 0.18, -0.18)
+    ctx.stroke()
+
+    // Carved outer voussoir arch ring (拱券石)
+    ctx.strokeStyle = '#c88c78'
+    ctx.lineWidth = max(1, span * 0.012)
+    ctx.beginPath()
+    ctx.arc(cx, baseY + 2, archR + span * 0.015, PI + 0.12, -0.12)
+    ctx.stroke()
+
+    const ticks = 19
+    for (let i = 1; i < ticks; i++) {
+      const a = PI + (PI * i) / ticks
+      const r0 = archR - span * 0.01
+      const r1 = archR + span * 0.032
+      strokeLine(ctx, 'rgba(24, 16, 32, 0.55)', S * 0.8,
+        cx + cos(a) * r0, baseY + 2 + sin(a) * r0,
+        cx + cos(a) * r1, baseY + 2 + sin(a) * r1)
+    }
+
+    const parapet = t => [cx + t * half, crownY + (baseY - crownY) * (t * t) * 0.88]
+    ctx.strokeStyle = '#2e2139'
+    ctx.lineWidth = max(1.6, railH * 0.46)
+    ctx.beginPath()
+    for (let i = 0; i <= 32; i++) {
+      const [px, py] = parapet(-1 + (2 * i) / 32)
+      if (i === 0) ctx.moveTo(px, py - railH)
+      else ctx.lineTo(px, py - railH)
+    }
+    ctx.stroke()
+
+    ctx.strokeStyle = '#df9e7e'
+    ctx.lineWidth = max(0.8, S * 0.95)
+    ctx.beginPath()
+    for (let i = 0; i <= 32; i++) {
+      const [px, py] = parapet(-1 + (2 * i) / 32)
+      if (i === 0) ctx.moveTo(px, py - railH - 1.1 * S)
+      else ctx.lineTo(px, py - railH - 1.1 * S)
+    }
+    ctx.stroke()
+
+    const posts = 12
+    for (let i = 0; i <= posts; i++) {
+      const [px, py] = parapet(-0.94 + (1.88 * i) / posts)
+      const pw = max(1.6, span * 0.013)
+      ctx.fillStyle = '#362742'
+      ctx.fillRect(px - pw * 0.5, py - railH * 1.28, pw, railH * 1.35)
+      dot(ctx, '#cf917a', px, py - railH * 1.32, pw * 0.62, pw * 0.40)
+      if (i === 3 || i === 9) {
+        addLantern(px, py - railH * 1.54, max(2.5 * S, span * 0.018), 0, rand(TAU), 0.92)
+      }
+    }
+  }
+
+  // Right-bank waterside autumn pavilion (枫亭水榭) — clearly framed against the dusk sky & mountain
+  function drawPavilion(ctx, cx, baseY, w, h) {
+    const dark = '#21182c'
+    const timber = '#4b242c'
+    const rim = '#e5946d'
+
+    // Stone pier foundation with steps meeting the canal
+    poly(ctx, '#2f243b', [
+      cx - w * 0.62, baseY + 2,
+      cx - w * 0.56, baseY - h * 0.16,
+      cx + w * 0.56, baseY - h * 0.16,
+      cx + w * 0.64, baseY + 2
+    ])
+    strokeLine(ctx, '#a67572', S * 1.1, cx - w * 0.56, baseY - h * 0.16, cx + w * 0.56, baseY - h * 0.16)
+
+    const colTop = baseY - h * 0.60
+    const deckY = baseY - h * 0.16
+    // Warm amber light filling the pavilion interior
+    glow(ctx, cx, (colTop + deckY) * 0.52, w * 0.72, 'rgba(255, 188, 86, 0.42)', 'rgba(244, 114, 58, 0.14)')
+
+    // Lacquered timber pillars with subtle warm inner highlight
+    for (const k of [-0.41, -0.15, 0.15, 0.41]) {
+      const px = cx + w * k
+      ctx.fillStyle = timber
+      ctx.fillRect(px - w * 0.025, colTop, max(1.8, w * 0.05), deckY - colTop)
+      ctx.fillStyle = 'rgba(255, 198, 120, 0.25)'
+      ctx.fillRect(px + (k < 0 ? w * 0.012 : -w * 0.022), colTop, max(0.8, w * 0.012), deckY - colTop)
+    }
+
+    // Low crimson lattice railing (美人靠)
+    const railY = deckY - h * 0.15
+    ctx.fillStyle = timber
+    ctx.fillRect(cx - w * 0.45, railY, w * 0.90, max(1.6, h * 0.028))
+    ctx.fillRect(cx - w * 0.45, deckY - h * 0.04, w * 0.90, max(1.8, h * 0.036))
+    for (let i = -6; i <= 6; i++) {
+      ctx.fillRect(cx + (i * w * 0.43) / 6, railY, max(1, S * 0.9), deckY - railY)
+    }
+
+    // Central hanging warm pavilion lantern
+    addLantern(cx, colTop + h * 0.03, max(3.6 * S, w * 0.070), h * 0.10, 1.2, 1.18)
+
+    // Double-tier curved upturned hexagonal roof (重檐攒尖顶)
+    function eaveTier(ty, tw, th) {
+      ctx.fillStyle = dark
+      ctx.beginPath()
+      ctx.moveTo(cx - tw * 0.58, ty - th * 0.15)
+      ctx.quadraticCurveTo(cx - tw * 0.27, ty + th * 0.22, cx, ty - th)
+      ctx.quadraticCurveTo(cx + tw * 0.27, ty + th * 0.22, cx + tw * 0.58, ty - th * 0.15)
+      ctx.quadraticCurveTo(cx + tw * 0.34, ty + th * 0.36, cx + tw * 0.46, ty + th * 0.14)
+      ctx.lineTo(cx - tw * 0.46, ty + th * 0.14)
+      ctx.quadraticCurveTo(cx - tw * 0.34, ty + th * 0.36, cx - tw * 0.58, ty - th * 0.15)
+      ctx.closePath()
+      ctx.fill()
+      // Sunset rim along left upturned slope
+      ctx.strokeStyle = rim
+      ctx.lineWidth = max(0.8, S * 1.15)
+      ctx.beginPath()
+      ctx.moveTo(cx - tw * 0.56, ty - th * 0.15)
+      ctx.quadraticCurveTo(cx - tw * 0.26, ty + th * 0.18, cx, ty - th)
+      ctx.stroke()
+    }
+    eaveTier(colTop + h * 0.02, w * 1.20, h * 0.28)
+    ctx.fillStyle = '#332032'
+    ctx.fillRect(cx - w * 0.27, colTop - h * 0.29, w * 0.54, h * 0.15)
+    eaveTier(colTop - h * 0.27, w * 0.86, h * 0.28)
+    strokeLine(ctx, dark, max(1.2, w * 0.025), cx, colTop - h * 0.53, cx, colTop - h * 0.72)
+    dot(ctx, '#f5ba7c', cx, colTop - h * 0.64, max(1.5, w * 0.032))
+  }
+
+  // Moss-covered lakeside stone lantern (石灯笼)
+  function drawStoneLantern(ctx, x, baseY, h) {
+    const stone = '#342c41'
+    const hi = '#8f6f76'
+    poly(ctx, stone, [x - h * 0.26, baseY + 2, x - h * 0.18, baseY - h * 0.14, x + h * 0.18, baseY - h * 0.14, x + h * 0.26, baseY + 2])
+    ctx.fillStyle = stone
+    ctx.fillRect(x - h * 0.08, baseY - h * 0.52, h * 0.16, h * 0.40)
+    ctx.fillStyle = hi
+    ctx.fillRect(x - h * 0.08, baseY - h * 0.52, h * 0.04, h * 0.40)
+    poly(ctx, stone, [x - h * 0.24, baseY - h * 0.52, x - h * 0.16, baseY - h * 0.59, x + h * 0.16, baseY - h * 0.59, x + h * 0.24, baseY - h * 0.52])
+    const fy = baseY - h * 0.74
+    const fh = h * 0.16
+    ctx.fillStyle = '#21192b'
+    ctx.fillRect(x - h * 0.15, fy, h * 0.30, fh)
+    poly(ctx, stone, [x - h * 0.32, fy + h * 0.02, x - h * 0.18, fy - h * 0.12, x, fy - h * 0.17, x + h * 0.18, fy - h * 0.12, x + h * 0.32, fy + h * 0.02])
+    strokeLine(ctx, hi, S * 0.9, x - h * 0.30, fy + h * 0.01, x, fy - h * 0.16)
+    dot(ctx, stone, x, fy - h * 0.20, h * 0.055)
+    addLantern(x, fy + fh * 0.5, h * 0.12, 0, 2.5, 1.05)
+  }
+
+  function paintWorld() {
+    const ctx = worldLayer
+    lanterns = []
+    smokeOrigin = null
+    bannerInfo = null
+
+    const isNarrow = W / H < 1.15
+    // 1. Majestic layered autumn mountain ridges with a deep golden pass behind the stone bridge
+    const farProfile = isNarrow
+      ? [0.56, 0.50, 0.55, 0.64, 0.74, 0.79, 0.74, 0.62, 0.52, 0.49, 0.55]
+      : [0.36, 0.28, 0.34, 0.45, 0.58, 0.70, 0.76, 0.68, 0.50, 0.36, 0.28, 0.36]
+    ridge(ctx, farProfile, 0.034, '#5c4066', '#926170', 'rgba(255, 198, 138, 0.24)', 'rgba(30, 19, 50, 0.24)')
+
+    // Luminous warm valley mist ribbon nestled between ridges
+    ctx.fillStyle = gradY(ctx, HY * 0.56, HY, ['rgba(255, 192, 136, 0)', 'rgba(242, 158, 120, 0.22)', 'rgba(255, 202, 148, 0.32)'])
+    ctx.fillRect(0, HY * 0.56, W, HY * 0.44)
+
+    const midProfile = isNarrow
+      ? [0.66, 0.61, 0.68, 0.76, 0.85, 0.89, 0.83, 0.69, 0.59, 0.63, 0.68]
+      : [0.49, 0.43, 0.52, 0.62, 0.76, 0.85, 0.86, 0.74, 0.52, 0.49, 0.46, 0.51]
+    const midRidge = ridge(ctx, midProfile, 0.022, '#3e2c4e', '#5d405c', 'rgba(248, 166, 118, 0.20)', 'rgba(20, 14, 36, 0.28)')
+
+    // Seat the 5-tier hilltop pagoda directly ON a clear local crest of midRidge (never floats!)
+    const pagTargetX = isNarrow ? W * 0.78 : W * 0.71
+    let bestX = pagTargetX, bestY = sampleRidgeY(midRidge, pagTargetX)
+    for (let dx = -W * 0.035; dx <= W * 0.035; dx += W * 0.004) {
+      const tx = clamp(pagTargetX + dx, W * 0.65, W * 0.84)
+      const ty = sampleRidgeY(midRidge, tx)
+      if (ty < bestY) { bestY = ty; bestX = tx }
+    }
+    drawPagoda(ctx, bestX, bestY + U * 0.004, U * 0.043)
+
+    // Near wooded foothill ridge with pine & crimson maple canopy silhouettes
+    const nearProfile = isNarrow
+      ? [0.72, 0.68, 0.74, 0.83, 0.91, 0.95, 0.93, 0.85, 0.75, 0.70, 0.74]
+      : [0.64, 0.60, 0.67, 0.76, 0.89, 0.94, 0.93, 0.84, 0.72, 0.66, 0.63, 0.68]
+    ridge(ctx, nearProfile, 0.017, '#271e38', '#382744', 'rgba(228, 136, 98, 0.14)', 'rgba(14, 10, 28, 0.30)', 0.016)
+
+    // Soft golden sunset mist pooling over the distant canal gap
+    glow(ctx, sunX, HY * 0.96, U * 0.32, 'rgba(255, 204, 136, 0.28)', 'rgba(230, 134, 100, 0.10)')
+
+    // 2. Center Arched Stone Bridge (石拱桥)
+    const bridgeX = isNarrow ? W * 0.54 : W * 0.545
+    const bridgeSpan = U * (isNarrow ? 0.35 : 0.295)
+    const bridgeR = bridgeSpan * 0.255
+    drawStoneBridge(ctx, bridgeX, HY, bridgeSpan, bridgeR)
+
+    // 3. Left Waterfront Ancient Town (临水古镇)
+    const townEnd = bridgeX - bridgeSpan * 0.42
+    const backBuildings = [
+      { x: -0.02, w: 0.11, h: 0.155, floors: 2, horse: true, haze: 0.26 },
+      { x: 0.08, w: 0.105, h: 0.175, floors: 2, horse: false, haze: 0.24 },
+      { x: 0.18, w: 0.095, h: 0.145, floors: 2, horse: true, haze: 0.22 },
+      { x: 0.27, w: 0.085, h: 0.128, floors: 2, horse: false, haze: 0.25 }
+    ]
+    for (const b of backBuildings) {
+      const bx = b.x * W
+      if (bx > townEnd - U * 0.04) continue
+      drawTownHouse(ctx, bx, HY - U * 0.042, b.w * W, b.h * U, {
+        wall: '#a7919a',
+        wallShade: '#625066',
+        floors: b.floors,
+        horseWall: b.horse,
+        haze: b.haze,
+        litProb: 0.56
+      })
+    }
+
+    // Autumn maples tucked between back & waterfront rooflines
+    mapleTree(ctx, W * 0.045, HY - U * 0.02, U * 0.20, MAPLE_CRIMSON, 1, 1)
+    mapleTree(ctx, W * 0.19, HY - U * 0.025, U * 0.17, MAPLE_RUST, -0.5, 1)
+
+    // Stone riverside quay embankment (青石驳岸) with water-landing stone steps
+    const quayH = U * 0.026
+    ctx.fillStyle = '#2d263b'
+    ctx.fillRect(0, HY - quayH, townEnd + U * 0.02, quayH + 2)
+    ctx.fillStyle = '#6c596b'
+    ctx.fillRect(0, HY - quayH, townEnd + U * 0.02, max(1.6, quayH * 0.22))
+    for (let x = 8 * S; x < townEnd; x += 14 * S) {
+      strokeLine(ctx, 'rgba(16, 12, 26, 0.45)', S * 0.8, x, HY - quayH, x, HY)
+    }
+    // Small stone boat-landing steps descending into the canal near front house 2
+    const stepX = W * 0.205
+    for (let s = 0; s < 4; s++) {
+      const sy = HY - quayH + (s * quayH) / 4
+      ctx.fillStyle = s % 2 ? '#59485d' : '#43354c'
+      ctx.fillRect(stepX + s * 3.5 * S, sy, U * 0.036 - s * 3.5 * S, quayH / 4 + 1)
+    }
+
+    // Front-row riverside houses
+    const frontSpecs = [
+      { x: -0.01, w: 0.115, h: 0.145, floors: 2, balcony: true, horse: false, lanterns: 2, chimney: false, side: false, banner: false },
+      { x: 0.10, w: 0.125, h: 0.165, floors: 2, balcony: true, horse: true, lanterns: 3, chimney: true, side: true, banner: false },
+      { x: 0.22, w: 0.105, h: 0.132, floors: 2, balcony: false, horse: false, lanterns: 2, chimney: false, side: true, banner: false },
+      { x: 0.32, w: 0.092, h: 0.112, floors: 2, balcony: true, horse: true, lanterns: 2, chimney: false, side: false, banner: true }
+    ]
+    for (const f of frontSpecs) {
+      const fx = f.x * W
+      const fw = min(f.w * W, max(U * 0.06, townEnd - fx + U * 0.01))
+      if (fx > townEnd - U * 0.03) continue
+      drawTownHouse(ctx, fx, HY - quayH + 1, fw, f.h * U, {
+        wall: pick(['#bca5a6', '#b49ea3', '#c2aba9']),
+        wallShade: '#6e5a6d',
+        floors: f.floors,
+        balcony: f.balcony,
+        horseWall: f.horse,
+        lanternCount: f.lanterns,
+        chimney: f.chimney,
+        sideGable: f.side,
+        shopBanner: f.banner,
+        litProb: 0.80,
+        haze: 0.04
+      })
+    }
+
+    // Graceful spreading autumn maple framing the left bridge approach & dark foliage edge on far left
+    mapleTree(ctx, townEnd - U * 0.008, HY - quayH * 0.3, U * 0.155, MAPLE_RUST, 0.9, 1)
+    maplePad(ctx, W * 0.008, HY - U * 0.025, U * 0.068, U * 0.042, MAPLE_DEEP, 1)
+
+    // 4. Right Shore: Rocky Autumn Point, Waterside Pavilion, Cypresses, Crimson Maples & Stone Lantern
+    const rightStart = bridgeX + bridgeSpan * 0.42
+    poly(ctx, '#22192e', [
+      rightStart - U * 0.02, HY + 2,
+      rightStart + U * 0.05, HY - U * 0.038,
+      W * 0.84, HY - U * 0.072,
+      W + 2, HY - U * 0.10,
+      W + 2, HY + 2
+    ])
+    for (let i = 0; i < 5; i++) {
+      const cx = rightStart + U * (0.09 + i * 0.055) + rand(U * 0.015)
+      if (abs(cx - bestX) < U * 0.042) continue
+      darkCypress(ctx, cx, HY - U * 0.028, U * range(0.10, 0.175), i % 2 ? '#1a1529' : '#231a30')
+    }
+    mapleTree(ctx, W * 0.91, HY - U * 0.038, U * 0.22, MAPLE_CRIMSON, -0.7, -1)
+    mapleTree(ctx, W * 0.98, HY - U * 0.045, U * 0.20, MAPLE_DEEP, -1, -1)
+
+    // Lakeside Pavilion (枫亭) — unobstructed double-eave silhouette!
+    const pavX = isNarrow ? W * 0.83 : W * 0.815
+    drawPavilion(ctx, pavX, HY, U * 0.145, U * 0.165)
+
+    // Crimson maple leaning gracefully beside the bridge's right abutment
+    mapleTree(ctx, rightStart + U * 0.042, HY - U * 0.006, U * 0.165, MAPLE_CRIMSON, -0.75, -1)
+    maplePad(ctx, W * 0.94, HY - U * 0.022, U * 0.072, U * 0.040, MAPLE_DEEP, -1)
+
+    // Shoreline mossy boulders
+    for (let i = 0; i < 24; i++) {
+      const rx = rightStart + rand(W - rightStart + U * 0.03)
+      const ry = HY - rand(U * 0.014)
+      const rw = U * range(0.012, 0.032)
+      const rh = rw * range(0.45, 0.65)
+      dot(ctx, '#261e33', rx, ry, rw, rh)
+      dot(ctx, '#584457', rx - rw * 0.22, ry - rh * 0.25, rw * 0.56, rh * 0.40)
+    }
+
+    drawStoneLantern(ctx, rightStart + U * 0.095, HY + 1, U * 0.070)
+  }
+
+  // Refined Jiangnan canopy boat (乌篷船) with recessed warm cabin doorway & delicate bow lantern pole
+  function buildBoat() {
+    const scale = U * 0.245
+    boatW = round(scale * 1.48)
+    boatH = round(scale * 0.74)
+    boatLayer = surface(boatW, boatH)
+    const ctx = boatLayer
+    const cx = boatW * 0.48
+    const wy = boatH * 0.75
+
+    const hullLen = scale * 0.96
+    const half = hullLen * 0.5
+    const hullH = scale * 0.14
+
+    // Subtle interior deck gunwale edge seen behind the near hull
+    ctx.fillStyle = '#33202a'
+    ctx.beginPath()
+    ctx.moveTo(cx - half * 0.94, wy - hullH * 0.66)
+    ctx.quadraticCurveTo(cx, wy - hullH * 0.56, cx + half * 1.00, wy - hullH * 0.88)
+    ctx.lineTo(cx + half * 0.90, wy - hullH * 0.50)
+    ctx.lineTo(cx - half * 0.82, wy - hullH * 0.48)
+    ctx.closePath()
+    ctx.fill()
+
+    // Arched woven bamboo-mat canopy (乌篷)
+    const cabL = cx - half * 0.44
+    const cabR = cx + half * 0.33
+    const cabH = scale * 0.225
+    const cabBase = wy - hullH * 0.44
+
+    // Outer ribbed dark canopy shell
+    const canopyGrad = gradY(ctx, cabBase - cabH, cabBase, ['#392b42', '#22182c', '#150f1e'])
+    ctx.fillStyle = canopyGrad
+    ctx.beginPath()
+    ctx.moveTo(cabL, cabBase)
+    ctx.quadraticCurveTo(cabL + scale * 0.025, cabBase - cabH * 1.08, (cabL + cabR) * 0.5, cabBase - cabH * 1.02)
+    ctx.quadraticCurveTo(cabR - scale * 0.04, cabBase - cabH * 0.96, cabR, cabBase)
+    ctx.closePath()
+    ctx.fill()
+
+    // Recessed front arched cabin entrance with warm interior tea-lamp glow (clipped cleanly inside arch!)
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(cabR - scale * 0.085, cabBase)
+    ctx.quadraticCurveTo(cabR - scale * 0.065, cabBase - cabH * 0.86, cabR - scale * 0.008, cabBase - cabH * 0.76)
+    ctx.quadraticCurveTo(cabR + scale * 0.024, cabBase - cabH * 0.44, cabR + scale * 0.008, cabBase)
+    ctx.closePath()
+    ctx.fillStyle = '#241420'
+    ctx.fill()
+    ctx.clip()
+    // Warm amber interior lamp light pooling inside the dark cabin arch
+    glow(ctx, cabR - scale * 0.032, cabBase - cabH * 0.34, scale * 0.13, 'rgba(255, 224, 134, 0.92)', 'rgba(235, 118, 48, 0.48)')
+    dot(ctx, '#fff0b8', cabR - scale * 0.038, cabBase - cabH * 0.34, scale * 0.020, scale * 0.024)
+    ctx.restore()
+
+    // Dark bamboo frame rim edging the front cabin opening
+    ctx.strokeStyle = '#1b1222'
+    ctx.lineWidth = max(1.2, scale * 0.014)
+    ctx.beginPath()
+    ctx.moveTo(cabR - scale * 0.085, cabBase)
+    ctx.quadraticCurveTo(cabR - scale * 0.065, cabBase - cabH * 0.86, cabR - scale * 0.008, cabBase - cabH * 0.76)
+    ctx.quadraticCurveTo(cabR + scale * 0.024, cabBase - cabH * 0.44, cabR + scale * 0.008, cabBase)
+    ctx.stroke()
+
+    // Curved bamboo slats across the dark awning + warm sunset rim highlight along crest
+    for (let i = 1; i < 6; i++) {
+      const rx = cabL + ((cabR - scale * 0.07 - cabL) * i) / 6
+      ctx.strokeStyle = i % 2 ? '#584158' : '#120d1b'
+      ctx.lineWidth = max(0.8, scale * 0.009)
+      ctx.beginPath()
+      ctx.moveTo(rx, cabBase)
+      ctx.quadraticCurveTo(rx + scale * 0.022, cabBase - cabH * 0.65, rx - scale * 0.014, cabBase - cabH * 0.96)
+      ctx.stroke()
+    }
+    ctx.strokeStyle = '#c98268'
+    ctx.lineWidth = max(0.9, scale * 0.010)
+    ctx.beginPath()
+    ctx.moveTo(cabL + scale * 0.02, cabBase - cabH * 0.90)
+    ctx.quadraticCurveTo((cabL + cabR) * 0.48, cabBase - cabH * 1.03, cabR - scale * 0.04, cabBase - cabH * 0.85)
+    ctx.stroke()
+
+    // Soft warm glow spilling out of the cabin onto the foredeck
+    glow(ctx, cabR + scale * 0.03, cabBase - scale * 0.02, scale * 0.14, 'rgba(255, 178, 82, 0.26)')
+
+    // Main curved dark-timber hull (foreground side)
+    ctx.fillStyle = '#191322'
+    ctx.beginPath()
+    ctx.moveTo(cx - half * 1.06, wy - hullH * 0.70)
+    ctx.quadraticCurveTo(cx - half * 0.84, wy + hullH * 0.26, cx - half * 0.52, wy + hullH * 0.16)
+    ctx.lineTo(cx + half * 0.56, wy + hullH * 0.16)
+    ctx.quadraticCurveTo(cx + half * 0.92, wy + hullH * 0.20, cx + half * 1.12, wy - hullH * 0.94)
+    ctx.quadraticCurveTo(cx + half * 0.82, wy - hullH * 0.52, cx + half * 0.52, wy - hullH * 0.49)
+    ctx.lineTo(cx - half * 0.55, wy - hullH * 0.47)
+    ctx.quadraticCurveTo(cx - half * 0.82, wy - hullH * 0.47, cx - half * 1.06, wy - hullH * 0.70)
+    ctx.closePath()
+    ctx.fill()
+
+    // Chestnut hull planking band + subtle horizontal plank seam
+    ctx.fillStyle = '#4a2b2b'
+    ctx.beginPath()
+    ctx.moveTo(cx - half * 0.96, wy - hullH * 0.60)
+    ctx.quadraticCurveTo(cx, wy - hullH * 0.34, cx + half * 1.04, wy - hullH * 0.83)
+    ctx.lineTo(cx + half * 0.88, wy - hullH * 0.24)
+    ctx.quadraticCurveTo(cx, wy - hullH * 0.08, cx - half * 0.84, wy - hullH * 0.20)
+    ctx.closePath()
+    ctx.fill()
+
+    // Sunset-gilded wooden gunwale rim
+    ctx.strokeStyle = '#dc9364'
+    ctx.lineWidth = max(1, scale * 0.011)
+    ctx.beginPath()
+    ctx.moveTo(cx - half * 1.02, wy - hullH * 0.68)
+    ctx.quadraticCurveTo(cx, wy - hullH * 0.41, cx + half * 1.10, wy - hullH * 0.92)
+    ctx.stroke()
+
+    // Bamboo scull / oar resting at the stern
+    strokeLine(ctx, '#4f3332', scale * 0.014, cx - half * 0.62, cabBase - scale * 0.05, cx - half * 1.24, wy + hullH * 0.32)
+    strokeLine(ctx, '#ad7458', scale * 0.005, cx - half * 0.62, cabBase - scale * 0.056, cx - half * 1.12, wy + hullH * 0.22)
+
+    // Delicate arched bamboo lantern pole at the upturned bow
+    const poleBaseX = cx + half * 0.86
+    const poleBaseY = wy - hullH * 0.72
+    const poleTipX = cx + half * 1.19
+    const poleTipY = wy - hullH * 2.12
+    ctx.strokeStyle = '#2d1c27'
+    ctx.lineWidth = max(1.2, scale * 0.011)
+    ctx.beginPath()
+    ctx.moveTo(poleBaseX, poleBaseY)
+    ctx.quadraticCurveTo(poleBaseX + scale * 0.045, poleTipY - scale * 0.025, poleTipX, poleTipY)
+    ctx.stroke()
+
+    boatLayer.bowTip = { x: poleTipX - cx, y: poleTipY - wy }
+    boatLayer.waterline = wy
+    boatLayer.centerX = cx
+    boatLayer.scale = scale
+
+    const isNarrow = W / H < 1.15
+    boatAnchorX = isNarrow ? W * 0.42 : W * 0.35
+    boatAnchorY = HY + (H - HY) * 0.45
+  }
+
+    // Slender, poetic calligraphic overhanging autumn maple branches framing ONLY the outer corners!
+  function buildBranch(isRight) {
+    const bw = round(U * (isRight ? 0.28 : 0.30))
+    const bh = round(U * (isRight ? 0.185 : 0.20))
+    const c = surface(bw, bh)
+    const sign = isRight ? -1 : 1
+    const ox = isRight ? bw : 0
+    const oy = bh * 0.04
+
+    c.lineCap = 'round'
+    // Graceful slender calligraphic main bough
+    const ex = ox + sign * bw * 0.84
+    const ey = oy + bh * 0.52
+    c.strokeStyle = '#180e1d'
+    c.lineWidth = max(2.2, U * 0.009)
+    c.beginPath()
+    c.moveTo(ox, oy)
+    c.quadraticCurveTo(ox + sign * bw * 0.40, oy + bh * 0.14, ex, ey)
+    c.stroke()
+    // Warm backlight edge along lower side of twig
+    c.strokeStyle = '#73353b'
+    c.lineWidth = max(0.8, U * 0.0028)
+    c.beginPath()
+    c.moveTo(ox, oy + U * 0.004)
+    c.quadraticCurveTo(ox + sign * bw * 0.40, oy + bh * 0.16, ex, ey + U * 0.002)
+    c.stroke()
+
+    // Delicate forked sub-twigs
+    const twigs = [
+      [0.22, 0.10, 0.42, 0.46],
+      [0.44, 0.22, 0.68, 0.16],
+      [0.56, 0.32, 0.90, 0.42],
+      [0.30, 0.16, 0.16, 0.44],
+      [0.64, 0.38, 0.74, 0.68],
+      [0.14, 0.06, 0.26, 0.28]
+    ]
+    for (const [t0x, t0y, t1x, t1y] of twigs) {
+      strokeLine(c, '#1c1121', U * 0.0038, ox + sign * bw * t0x, oy + bh * t0y, ox + sign * bw * t1x, oy + bh * t1y)
+    }
+
+    // Airy, backlit dark-crimson foliage sprays (sparse enough to let the dusk sky & stars breathe through!)
+    const sunDir = isRight ? -1 : 1
+    const sprays = [
+      [0.10, 0.14, 0.066, 0.036],
+      [0.24, 0.20, 0.058, 0.032],
+      [0.44, 0.19, 0.052, 0.028],
+      [0.18, 0.38, 0.048, 0.026],
+      [0.62, 0.28, 0.048, 0.026],
+      [0.78, 0.44, 0.042, 0.022],
+      [0.40, 0.42, 0.040, 0.022],
+      [0.72, 0.64, 0.032, 0.018]
+    ]
+    for (const [cx, cy, rx, ry] of sprays) {
+      maplePad(c, ox + sign * bw * cx, oy + bh * cy, U * rx, U * ry, MAPLE_DEEP, sunDir, 0.94)
+    }
+
+    // Crisp individual backlit maple leaf silhouettes clustered along the twigs
+    for (let i = 0; i < 42; i++) {
+      const t = rand()
+      const bx = ox + sign * bw * (0.06 + t * 0.84)
+      const by = oy + bh * (0.08 + t * 0.48 + range(-0.18, 0.24))
+      const lr = U * range(0.0085, 0.0175) * (1.15 - t * 0.4)
+      drawMapleLeafShape(c, bx, by, lr, rand(TAU), pick(['#5c1524', '#8e202c', '#bf342c', '#df5a32', '#350e1d']))
+    }
+    return { canvas: c.canvas, ox, oy, w: bw, h: bh }
+  }
+
+  function buildWaterOverlay() {
+    const depth = H - HY
+    waterOverlay = surface(W, depth)
+    const ctx = waterOverlay
+    ctx.fillStyle = gradY(ctx, 0, depth, [
+      'rgba(46, 32, 60, 0.20)',
+      'rgba(22, 22, 46, 0.36)',
+      'rgba(13, 17, 36, 0.54)',
+      'rgba(8, 12, 27, 0.74)'
+    ])
+    ctx.fillRect(0, 0, W, depth)
+
+    // Shoreline contact ambient occlusion
+    ctx.fillStyle = gradY(ctx, 0, depth * 0.12, ['rgba(10, 9, 22, 0.50)', 'rgba(10, 9, 22, 0)'])
+    ctx.fillRect(0, 0, W, depth * 0.12)
+
+    // Delicate fine horizontal water texture ripples
+    for (let i = 0; i < W * 1.5; i++) {
+      const d = rand() ** 1.75
+      ctx.fillStyle = i % 3 ? 'rgba(10, 14, 34, 0.18)' : 'rgba(255, 196, 136, 0.075)'
+      ctx.fillRect(rand(W), d * depth, U * (0.008 + d * 0.045) * rand(), max(0.65, (0.45 + d * 0.95) * S))
+    }
+  }
+
+  function initParticles() {
+    skyLanterns = Array.from({ length: 15 }, () => ({
+      x: range(W * 0.30, W * 0.78),
+      y: range(HY * 0.12, HY * 0.84),
+      speed: U * range(0.0042, 0.0095),
+      size: U * range(0.0032, 0.0064),
+      phase: rand(TAU),
+      drift: range(-0.0028, 0.0036) * U
+    }))
+
+    leaves = Array.from({ length: 30 }, () => ({
+      x: rand(W),
+      y: rand(H),
+      vx: U * range(-0.017, -0.006),
+      vy: U * range(0.0085, 0.020),
+      r: U * range(0.0052, 0.0115),
+      phase: rand(TAU),
+      spin: range(0.8, 2.1),
+      color: pick(['#b8272b', '#d9442b', '#ee7235', '#f5a044', '#861b29'])
+    }))
+
+    waterLeaves = Array.from({ length: 20 }, () => {
+      const d = range(0.09, 0.94)
+      return {
+        x: rand(W),
+        d,
+        speed: U * (0.0018 + d * 0.0055),
+        r: U * (0.0030 + d * 0.0068),
+        phase: rand(TAU),
+        color: pick(['#bc2e2c', '#db5230', '#ec823b', '#8c1f2a'])
+      }
+    })
+
+    fireflies = Array.from({ length: 26 }, () => ({
+      x: rand() < 0.5 ? range(W * 0.03, W * 0.40) : range(W * 0.66, W * 0.97),
+      y: range(HY * 0.56, H * 0.92),
+      phase: rand(TAU),
+      speed: range(0.55, 1.40),
+      rad: U * range(0.0017, 0.0031)
+    }))
+
+    reeds = Array.from({ length: 22 }, (_, i) => ({
+      x: W * range(0.79, 1.01),
+      h: U * range(0.075, 0.175) * (0.65 + (i / 22) * 0.45),
+      lean: range(-0.20, 0.08),
+      phase: rand(TAU),
+      cattail: i % 4 === 0
+    }))
+  }
+
+  function resize() {
+    if (innerWidth < 1 || innerHeight < 1) return
+    const ratio = min(devicePixelRatio || 1, sqrt(2200000 / max(1, innerWidth * innerHeight)))
+    W = canvas.width = max(2, round(innerWidth * ratio))
+    H = canvas.height = max(2, round(innerHeight * ratio))
+    U = min(W, H * 1.42)
+    S = U / 1000
+    HY = round(H * 0.585)
+    sunX = W * 0.545
+    sunY = HY * 0.94
+    moonX = W * (W / H < 1.15 ? 0.24 : 0.285)
+    moonY = HY * 0.215
+
+    seed = 782311
+    skyLayer = surface(W, HY)
+    worldLayer = surface(W, HY)
+    sceneLayer = surface(W, HY)
+
+    paintSky()
+    buildDriftingClouds()
+    paintWorld()
+    buildBoat()
+    branchRight = buildBranch(true)
+    branchLeft = buildBranch(false)
+    buildWaterOverlay()
+    initParticles()
+  }
+
+  function drawLantern(ctx, x, y, r, ropeLen, sway, flicker, warm = 1) {
+    const bx = x + sin(sway) * ropeLen
+    const by = y + cos(sway) * ropeLen
+    if (ropeLen > 0.5) {
+      strokeLine(ctx, '#221523', max(0.7, r * 0.15), x, y, bx, by - r)
+    }
+    const pulse = (0.91 + 0.09 * flicker) * warm
+    glow(ctx, bx, by, r * 5.6 * pulse, 'rgba(255, 160, 62, 0.34)', 'rgba(232, 82, 42, 0.10)')
+    glow(ctx, bx, by, r * 2.2 * pulse, 'rgba(255, 226, 134, 0.56)')
+    const g = ctx.createRadialGradient(bx, by - r * 0.12, r * 0.12, bx, by, r * 1.14)
+    g.addColorStop(0, '#fff7cf')
+    g.addColorStop(0.45, '#ffaa44')
+    g.addColorStop(0.85, '#dc3c27')
+    g.addColorStop(1, '#851a22')
+    dot(ctx, g, bx, by, r * 0.88, r * 1.04)
+    ctx.fillStyle = '#241421'
+    ctx.fillRect(bx - r * 0.44, by - r * 1.12, r * 0.88, max(1, r * 0.24))
+    ctx.fillRect(bx - r * 0.36, by + r * 0.92, r * 0.72, max(1, r * 0.22))
+    strokeLine(ctx, '#f29e44', max(0.7, r * 0.15), bx, by + r * 1.10, bx + sin(sway * 1.4) * r * 0.45, by + r * 1.92)
+  }
+
+  function drawAnimatedScene(t) {
+    sceneLayer.drawImage(skyLayer.canvas, 0, 0)
+
+    for (const c of cloudBands) {
+      const cx = ((c.x + t * c.speed) % (W + c.canvas.width)) - c.canvas.width
+      sceneLayer.drawImage(c.canvas, cx, c.y)
+    }
+
+    // Rising distant paper sky lanterns (孔明灯)
+    for (const sl of skyLanterns) {
+      const spanY = HY * 0.76
+      const ly = HY * 0.86 - ((HY * 0.86 - sl.y + t * sl.speed) % spanY)
+      const lx = sl.x + sin(t * 0.40 + sl.phase) * U * 0.017 + t * sl.drift
+      const wx = ((lx % W) + W) % W
+      const life = clamp(sin(((HY * 0.86 - ly) / spanY) * PI) * 1.65)
+      const flicker = 0.88 + 0.12 * sin(t * 4.1 + sl.phase)
+      sceneLayer.save()
+      sceneLayer.globalAlpha = life * 0.92
+      glow(sceneLayer, wx, ly, sl.size * 5.2 * flicker, 'rgba(255, 174, 78, 0.36)', 'rgba(235, 96, 52, 0.08)')
+      dot(sceneLayer, '#ffcb6b', wx, ly, sl.size * 0.72, sl.size * 0.94)
+      dot(sceneLayer, '#fff8d4', wx, ly + sl.size * 0.14, sl.size * 0.36, sl.size * 0.42)
+      sceneLayer.restore()
+    }
+
+    sceneLayer.drawImage(worldLayer.canvas, 0, 0)
+
+    // Gently fluttering red tavern cloth pennant (酒旗)
+    if (bannerInfo) {
+      const { x, y, w, h } = bannerInfo
+      const wave1 = sin(t * 2.2) * w * 0.22
+      const wave2 = sin(t * 2.2 - 1.1) * w * 0.36
+      sceneLayer.fillStyle = '#a82c2c'
+      sceneLayer.beginPath()
+      sceneLayer.moveTo(x - w * 0.5, y)
+      sceneLayer.lineTo(x + w * 0.5, y)
+      sceneLayer.quadraticCurveTo(x + w * 0.5 + wave1, y + h * 0.5, x + w * 0.45 + wave2, y + h)
+      sceneLayer.lineTo(x - w * 0.45 + wave2, y + h * 0.92)
+      sceneLayer.quadraticCurveTo(x - w * 0.5 + wave1, y + h * 0.48, x - w * 0.5, y)
+      sceneLayer.closePath()
+      sceneLayer.fill()
+      strokeLine(sceneLayer, '#efb66e', max(0.7, S * 0.8), x - w * 0.45, y + h * 0.12, x + w * 0.45, y + h * 0.12)
+    }
+
+    // Soft hearth smoke wisps rising from tile rooftop chimney
+    if (smokeOrigin) {
+      sceneLayer.save()
+      for (let i = 0; i < 11; i++) {
+        const p = (t * 0.11 + i / 11) % 1
+        const sx = smokeOrigin.x + sin(p * 4.5 + t * 0.65) * U * 0.011 + p * U * 0.030
+        const sy = smokeOrigin.y - p * U * 0.11
+        const sr = U * (0.0045 + p * 0.022)
+        sceneLayer.globalAlpha = sin(p * PI) * 0.15
+        dot(sceneLayer, '#dec0ba', sx, sy, sr, sr * 0.62)
+      }
+      sceneLayer.restore()
+    }
+
+    for (const l of lanterns) {
+      const sway = l.ropeLen > 0 ? sin(t * 1.42 + l.phase) * 0.17 + sin(t * 0.60 + l.phase * 2) * 0.06 : 0
+      const flicker = sin(t * 5.2 + l.phase * 3.1) * 0.55 + sin(t * 9.5 + l.phase) * 0.45
+      if (l.ropeLen === 0) {
+        const pulse = 0.91 + 0.09 * flicker
+        glow(sceneLayer, l.x, l.y, l.size * 5.2 * pulse, 'rgba(255, 168, 68, 0.38)', 'rgba(235, 88, 42, 0.10)')
+        glow(sceneLayer, l.x, l.y, l.size * 1.9 * pulse, 'rgba(255, 224, 132, 0.52)')
+        dot(sceneLayer, '#ffea9e', l.x, l.y, l.size * 0.56, l.size * 0.62)
+      } else {
+        drawLantern(sceneLayer, l.x, l.y, l.size, l.ropeLen, sway, flicker, l.warm)
+      }
+    }
+  }
+
+  function drawWater(t) {
+    const depth = H - HY
+    const step = max(1, round(depth / 205))
+
+    for (let i = 0; i < depth; i += step) {
+      const d = i / depth
+      const wave = sin(i * 0.34 - t * 2.1) + 0.52 * sin(i * 0.88 + t * 1.32) + 0.30 * cos(i * 0.13 - t * 0.82)
+      const srcY = HY - 1 - clamp(round((d * 0.92 + wave * (0.0016 + 0.014 * d)) * HY), 0, HY - 1)
+      const shift = round(wave * U * (0.0009 + 0.0064 * d))
+      const pad = abs(shift) + 2
+      view.drawImage(sceneLayer.canvas, 0, srcY, W, 1, shift - pad, HY + i, W + pad * 2, step)
+    }
+
+    view.drawImage(waterOverlay.canvas, 0, HY)
+
+    view.save()
+    view.globalCompositeOperation = 'lighter'
+
+    // Delicate golden specular sunset ripples gliding through the stone bridge arch
+    for (let i = 0; i < 46; i++) {
+      const d = (i / 46) ** 1.35
+      const y = HY + d * depth * 0.84
+      const shimmer = 0.40 + 0.60 * sin(t * 2.3 + i * 2.17)
+      const rw = U * (0.012 + d * 0.044) * shimmer
+      const rx = sunX + sin(t * 1.25 + i * 1.63) * U * (0.006 + d * 0.026)
+      view.globalAlpha = (1 - d) * 0.22 * shimmer
+      dot(view, '#ffd07d', rx, y, rw, max(0.65, (0.55 + d * 1.05) * S))
+    }
+
+    // Warm golden reflection shimmer ribbons under each lakeside lantern
+    for (const l of lanterns) {
+      const colH = depth * (0.28 + (l.size / U) * 18)
+      const strips = 15
+      for (let j = 0; j < strips; j++) {
+        const f = j / strips
+        const y = HY + f * colH
+        const wv = sin(t * 2.5 + j * 1.85 + l.phase)
+        const sw = l.size * (1.1 + f * 2.7) * (0.65 + 0.35 * abs(wv))
+        view.globalAlpha = (1 - f) * 0.21 * l.warm
+        dot(view, j < 4 ? '#ffe28e' : '#ff9442', l.x + wv * l.size * (0.75 + f * 2.1), y, sw, max(0.65, (0.58 + f * 0.95) * S))
+      }
+    }
+    view.restore()
+
+    // Floating fallen crimson maple leaves drifting peacefully on the canal
+    for (const wl of waterLeaves) {
+      const y = HY + wl.d * depth
+      const x = ((wl.x - t * wl.speed) % (W + 40) + (W + 40)) % (W + 40) - 20
+      const bob = sin(t * 1.45 + wl.phase) * S * 1.1
+      view.strokeStyle = 'rgba(255, 206, 150, 0.13)'
+      view.lineWidth = max(0.5, S * 0.65)
+      view.beginPath()
+      view.ellipse(x, y + bob + wl.r * 0.18, wl.r * 1.5, wl.r * 0.40, 0, 0, TAU)
+      view.stroke()
+      drawMapleLeafShape(view, x, y + bob, wl.r, sin(t * 0.38 + wl.phase) * 0.42, wl.color, 0.42)
+    }
+  }
+
+  function drawHeroBoat(t) {
+    const bobY = sin(t * 1.32) * U * 0.0040 + sin(t * 0.66 + 1.1) * U * 0.0017
+    const tilt = sin(t * 1.12 + 0.5) * 0.017
+    const bx = boatAnchorX + sin(t * 0.40) * U * 0.005
+    const by = boatAnchorY + bobY
+
+    const tipLocal = boatLayer.bowTip
+    const cosT = cos(tilt), sinT = sin(tilt)
+    const tipX = bx + tipLocal.x * cosT - tipLocal.y * sinT
+    const tipY = by + tipLocal.x * sinT + tipLocal.y * cosT
+    const lSway = sin(t * 1.55 + 0.8) * 0.16 - tilt * 2.0
+    const lFlicker = sin(t * 5.6) * 0.5 + sin(t * 10.2 + 1.2) * 0.5
+    const lSize = boatLayer.scale * 0.055
+    const lRope = boatLayer.scale * 0.088
+    const lx = tipX + sin(lSway) * lRope
+    const ly = tipY + cos(lSway) * lRope
+
+    // Scanline-rippled water reflection of the hero boat so it blends seamlessly with the canal ripples!
+    const refH = round(boatLayer.waterline * 0.72)
+    const slices = 22
+    const sliceH = max(1, refH / slices)
+    view.save()
+    for (let i = 0; i < slices; i++) {
+      const f = i / slices
+      const srcY = clamp(round(boatLayer.waterline - f * boatLayer.waterline), 0, boatH - 2)
+      const srcH = max(1, round(boatLayer.waterline / slices))
+      const dx = sin(i * 0.85 - t * 2.5) * U * (0.0012 + f * 0.0068)
+      view.globalAlpha = (0.46 - f * 0.28)
+      view.drawImage(
+        boatLayer.canvas,
+        0, srcY, boatW, srcH,
+        bx - boatLayer.centerX + dx, by + U * 0.006 + i * sliceH, boatW, sliceH + 1
+      )
+    }
+    view.restore()
+
+    // Rippled golden light trail from the bow lantern onto the dark foreground water
+    view.save()
+    view.globalCompositeOperation = 'lighter'
+    for (let j = 0; j < 22; j++) {
+      const f = j / 22
+      const ry = by + U * 0.012 + f * U * 0.185
+      const wv = sin(t * 2.7 + j * 1.42)
+      const rw = lSize * (1.4 + f * 4.0) * (0.7 + 0.3 * sin(t * 3.1 + j))
+      view.globalAlpha = (1 - f) * 0.34
+      dot(view, j < 5 ? '#ffea9a' : '#ff983c', lx + wv * lSize * (0.95 + f * 3.0), ry, rw, max(0.75, (0.80 + f * 1.35) * S))
+    }
+    view.restore()
+
+    // Soft concentric water rings around the hull
+    for (let k = 0; k < 2; k++) {
+      const p = (t * 0.30 + k * 0.5) % 1
+      view.strokeStyle = `rgba(255, 210, 152, ${(1 - p) * 0.21})`
+      view.lineWidth = max(0.7, S * 0.95)
+      view.beginPath()
+      view.ellipse(bx, by + U * 0.008, boatLayer.scale * (0.46 + p * 0.22), boatLayer.scale * (0.046 + p * 0.034), 0, 0, TAU)
+      view.stroke()
+    }
+
+    // Draw the canopy boat
+    view.save()
+    view.translate(bx, by)
+    view.rotate(tilt)
+    view.drawImage(boatLayer.canvas, -boatLayer.centerX, -boatLayer.waterline)
+    view.restore()
+
+    // Bow lantern glowing warmly above the prow
+    drawLantern(view, tipX, tipY, lSize, lRope, lSway, lFlicker, 1.25)
+  }
+
+  function drawForeground(t) {
+    // Slender calligraphic overhanging maple branches gently swaying in the outer upper corners
+    const swayR = sin(t * 0.82) * 0.016 + sin(t * 1.85) * 0.005
+    view.save()
+    view.translate(W + 4 * S, -4 * S)
+    view.rotate(swayR)
+    view.drawImage(branchRight.canvas, -branchRight.w, 0)
+    view.restore()
+
+    const swayL = sin(t * 0.76 + 1.6) * 0.015 + sin(t * 1.65 + 0.5) * 0.005
+    view.save()
+    view.translate(-4 * S, -4 * S)
+    view.rotate(swayL)
+    view.drawImage(branchLeft.canvas, 0, 0)
+    view.restore()
+
+    // Swaying riverside reeds & cattails in bottom-right corner
+    for (const rd of reeds) {
+      const bend = rd.lean + sin(t * 1.30 + rd.phase) * 0.08 + sin(t * 2.3 + rd.phase * 2) * 0.024
+      const tx = rd.x + sin(bend) * rd.h
+      const ty = H - cos(bend) * rd.h
+      view.strokeStyle = '#171122'
+      view.lineWidth = max(1.1, S * 1.95)
+      view.beginPath()
+      view.moveTo(rd.x, H + 4)
+      view.quadraticCurveTo(rd.x + sin(bend) * rd.h * 0.35, H - rd.h * 0.52, tx, ty)
+      view.stroke()
+      if (rd.cattail) {
+        view.save()
+        view.translate(tx - sin(bend) * rd.h * 0.12, ty + cos(bend) * rd.h * 0.12)
+        view.rotate(bend)
+        dot(view, '#321d28', 0, 0, S * 2.9, S * 9.8)
+        dot(view, '#7d4745', -S * 0.9, -S * 1.4, S * 1.0, S * 6.0)
+        view.restore()
+      }
+    }
+
+    // Drifting 3D-tumbling autumn maple leaves
+    for (const lf of leaves) {
+      const x = ((lf.x + t * lf.vx + sin(t * 0.88 + lf.phase) * U * 0.036) % (W + 80) + (W + 80)) % (W + 80) - 40
+      const y = ((lf.y + t * lf.vy + cos(t * 1.18 + lf.phase) * U * 0.012) % (H + 80) + (H + 80)) % (H + 80) - 40
+      const rot = lf.phase + t * lf.spin * 0.62
+      const tiltY = 0.35 + 0.65 * abs(cos(t * lf.spin + lf.phase))
+      drawMapleLeafShape(view, x, y, lf.r, rot, lf.color, tiltY)
+    }
+
+    // Soft pulsing twilight fireflies / golden evening motes
+    view.save()
+    view.globalCompositeOperation = 'lighter'
+    for (const ff of fireflies) {
+      const pulse = max(0, sin(t * ff.speed + ff.phase)) ** 2.4
+      if (pulse < 0.04) continue
+      const fx = ff.x + sin(t * 0.52 + ff.phase) * U * 0.022
+      const fy = ff.y + cos(t * 0.70 + ff.phase * 1.3) * U * 0.014
+      view.globalAlpha = pulse * 0.84
+      glow(view, fx, fy, ff.rad * 5.5, 'rgba(255, 224, 120, 0.54)', 'rgba(255, 168, 66, 0.12)')
+      dot(view, '#fff7cc', fx, fy, ff.rad)
+    }
+    view.restore()
+
+    // Gentle cinematic vignette keeping outer edges calm behind desktop icons
+    const vig = view.createRadialGradient(W * 0.52, HY * 0.92, U * 0.34, W * 0.5, H * 0.5, max(W, H) * 0.80)
+    vig.addColorStop(0, 'rgba(0,0,0,0)')
+    vig.addColorStop(1, 'rgba(9, 10, 24, 0.32)')
+    view.fillStyle = vig
+    view.fillRect(0, 0, W, H)
+  }
+
+  let last = -100, clock = 0, paused = false, dirty = true, frameId = 0
+  function animate(now) {
+    if (paused) return
+    frameId = requestAnimationFrame(animate)
+    if (document.hidden) return
+    if (dirty) {
+      resize()
+      dirty = false
+      last = now - 50
+    }
+    if (now - last < 1000 / 24 - 1) return
+    clock += min(0.08, max(0, (now - last) * 0.001))
+    last = now
+
+    drawAnimatedScene(clock)
+    view.drawImage(sceneLayer.canvas, 0, 0)
+    drawWater(clock)
+    drawHeroBoat(clock)
+    drawForeground(clock)
+  }
+
+  window.addEventListener('resize', () => { dirty = true })
+  window.addEventListener('wallitor:pause', () => {
+    paused = true
+    cancelAnimationFrame(frameId)
+  })
+  window.addEventListener('wallitor:resume', () => {
+    if (!paused) return
+    paused = false
+    last = performance.now()
+    frameId = requestAnimationFrame(animate)
+  })
+
+  frameId = requestAnimationFrame(animate)
+})()
+</script>
+</body>
+</html>

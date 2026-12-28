@@ -11,6 +11,7 @@ import blackHole from '@/assets/examples/gargantua.jpg'
 import village from '@/assets/examples/fishing-village.jpg'
 import creek from '@/assets/examples/spring-creek.jpg'
 import aurora from '@/assets/examples/aurora.jpg'
+import canal from '@/assets/examples/autumn-canal.jpg'
 
 const examples = [
   {
@@ -36,6 +37,12 @@ const examples = [
     title: t('aurora'),
     cover: aurora,
     description: t('auroraHint')
+  },
+  {
+    file: 'autumn-canal.html',
+    title: t('canal'),
+    cover: canal,
+    description: t('canalHint')
   }
 ]
 const sample = ref<(typeof examples)[number]>()
@@ -266,6 +273,10 @@ h3 {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 12px;
+  max-height: min(440px, calc(100vh - 230px));
+  overflow-y: auto;
+  padding: 4px;
+  margin: -4px;
 }
 
 .samples button {
