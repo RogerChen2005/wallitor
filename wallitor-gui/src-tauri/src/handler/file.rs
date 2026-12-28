@@ -2,7 +2,7 @@ use super::{get_absolute_path, resource_dir, save_json, wallpaper};
 use crate::{reader, VERSION};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::{fs, io, path::Path};
+use std::{fs, io, io::Write, path::Path};
 use tauri::ipc::Response;
 
 #[tauri::command]
@@ -78,22 +78,23 @@ impl Settings {
     }
 }
 
+fn parse_settings(data: &[u8]) -> Result<Settings, String> {
+    let mut fields: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_slice(data).map_err(|e| format!("设置文件格式有误，已保留原文件：{e}"))?;
+    // Respect an existing opt-out when splitting the two pause rules.
+    if let Some(legacy) = fields.get("auto_pause").cloned() {
+        fields.entry("pause_fullscreen").or_insert(legacy);
+    }
+    let mut settings: Settings = serde_json::from_value(fields.into())
+        .map_err(|e| format!("设置文件格式有误，已保留原文件：{e}"))?;
+    settings.version = VERSION.into();
+    settings.validate()?;
+    Ok(settings)
+}
+
 fn load_settings(path: &Path) -> Result<Settings, String> {
     match fs::read(path) {
-        Ok(data) => {
-            let mut fields: serde_json::Map<String, serde_json::Value> =
-                serde_json::from_slice(&data)
-                    .map_err(|e| format!("设置文件格式有误，已保留原文件：{e}"))?;
-            // Respect an existing opt-out when splitting the two pause rules.
-            if let Some(legacy) = fields.get("auto_pause").cloned() {
-                fields.entry("pause_fullscreen").or_insert(legacy);
-            }
-            let mut settings: Settings = serde_json::from_value(fields.into())
-                .map_err(|e| format!("设置文件格式有误，已保留原文件：{e}"))?;
-            settings.version = VERSION.into();
-            settings.validate()?;
-            Ok(settings)
-        }
+        Ok(data) => parse_settings(&data),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let settings = Settings::default();
             save_json(path, &settings).map_err(|e| format!("无法创建设置文件：{e}"))?;
@@ -109,15 +110,68 @@ pub async fn get_settings() -> Result<String, String> {
     serde_json::to_string(&settings).map_err(|e| format!("无法加载设置：{e}"))
 }
 
+fn write_settings(path: &Path, settings: &Settings) -> Result<(), String> {
+    settings.validate()?;
+    // Refuse to overwrite a file that became corrupt after startup.
+    match fs::read(path) {
+        Ok(bytes) => {
+            parse_settings(&bytes)?;
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("无法读取设置文件：{e}")),
+    }
+    save_json(path, settings).map_err(|e| format!("无法写入设置文件：{e}"))
+}
+
 #[tauri::command]
-pub async fn set_settings(settings: Settings) -> bool {
-    settings.validate().is_ok()
-        && get_absolute_path(SETTING_PATH).is_ok_and(|path| save_json(&path, &settings).is_ok())
+pub async fn set_settings(settings: Settings) -> Result<bool, String> {
+    write_settings(&get_absolute_path(SETTING_PATH)?, &settings)?;
+    Ok(true)
+}
+
+fn recover_settings(path: &Path) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| format!("无法读取原设置：{e}"))?;
+    if parse_settings(&bytes).is_ok() {
+        return Err("设置文件已可读取，请重试读取".into());
+    }
+    let backup = (|| -> io::Result<_> {
+        let mut file = tempfile::Builder::new()
+            .prefix("settings-")
+            .suffix(".json.bak")
+            .tempfile_in(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+        file.write_all(&bytes)?;
+        file.as_file().sync_all()?;
+        Ok(file.keep()?.1)
+    })()
+    .map_err(|e| format!("备份失败，已保留原设置：{e}"))?;
+    save_json(path, &Settings::default()).map_err(|e| format!("无法重置设置：{e}"))?;
+    Ok(backup.display().to_string())
+}
+
+#[tauri::command]
+pub async fn reset_invalid_settings() -> Result<String, String> {
+    recover_settings(&get_absolute_path(SETTING_PATH)?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_explicit_recovery_can_replace_invalid_settings_and_keeps_original_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTING_PATH);
+        for bytes in [b"{".as_slice(), br#"{"fps_limit":67,"queues":{}}"#] {
+            fs::write(&path, bytes).unwrap();
+            assert!(write_settings(&path, &Settings::default()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            let backup = recover_settings(&path).unwrap();
+            assert_eq!(fs::read(backup).unwrap(), bytes);
+            assert_eq!(load_settings(&path).unwrap().fps_limit, 0);
+            assert!(recover_settings(&path).is_err());
+        }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
+    }
 
     #[test]
     fn performance_and_rotation_round_trip_without_changing_legacy_defaults() {

@@ -68,7 +68,10 @@ beforeEach(async () => {
   api.destroy.mockResolvedValue(undefined)
   api.listen.mockResolvedValue(api.unlisten)
   api.invoke.mockResolvedValueOnce(monitors)
-  await useWallpaperStore().refreshDisplays()
+  const store = useWallpaperStore()
+  await store.refreshDisplays()
+  api.invoke.mockResolvedValueOnce(JSON.stringify(store.settings))
+  await store.loadSettings()
   api.invoke.mockClear()
 })
 
@@ -200,6 +203,28 @@ describe('player acknowledgements', () => {
 })
 
 describe('multi-display playback', () => {
+  const playlist = { ids: ['1700000000', '17000000009'], enabled: true, interval: 1 }
+
+  async function loadLibrary(store: ReturnType<typeof useWallpaperStore>) {
+    api.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'read_resource_dir')
+        return JSON.stringify({
+          files: {
+            [cell.path]: { 'config.json': 'a' },
+            [other.path]: { 'config.json': 'b' }
+          }
+        })
+      if (cmd === 'get_file')
+        return new TextEncoder().encode(JSON.stringify({ ...cell.config, option: { mute: false } }))
+          .buffer
+      if (cmd === 'set_settings') return true
+      if (cmd === 'list_displays') return monitors
+      throw new Error('invalid settings file')
+    })
+    await store.loadWallpapers()
+    expect(store.wpList).toHaveLength(2)
+  }
+
   function simulatePlayers() {
     const opened = new Set<string>()
     const replies = new Map<string, (event: { payload: PlaybackResult }) => void>()
@@ -237,6 +262,48 @@ describe('multi-display playback', () => {
     })
     return { opened, requests, fail, store: useWallpaperStore() }
   }
+
+  it('blocks writes until a successful settings retry and starts the recovered queue', async () => {
+    setActivePinia(createPinia())
+    const { store, requests } = simulatePlayers()
+    await loadLibrary(store)
+    await store.refreshDisplays()
+    await expect(store.saveSettings({ ...store.settings, fps_limit: 24 })).rejects.toThrow('设置')
+    await expect(store.loadSettings()).rejects.toThrow('invalid settings file')
+    await expect(store.saveSettings({ ...store.settings, fps_limit: 24 })).rejects.toThrow('设置')
+    await expect(store.saveQueue(playlist)).rejects.toThrow('设置')
+    expect(api.invoke.mock.calls.map(([cmd]) => cmd)).not.toContain('set_settings')
+    expect(requests).toHaveLength(0)
+    api.invoke.mockResolvedValueOnce(JSON.stringify(store.settings))
+    await store.loadSettings()
+    await store.saveQueue(playlist)
+    expect(requests).toHaveLength(1)
+    expect(store.queueNextAt).toBeGreaterThan(Date.now())
+    await store.saveQueue({ ...playlist, enabled: false })
+  })
+
+  it('enters mirror mode even if independent players already have the same video', async () => {
+    const { store, requests } = simulatePlayers()
+    await loadLibrary(store)
+    await store.applyWallpaper(store.wpList[1])
+    store.selectTarget('B')
+    await store.applyWallpaper(store.wpList[1])
+    store.selectTarget('all')
+    await store.saveQueue(playlist)
+    expect(requests.filter((r) => r.displayId === 'B').at(-1)).toMatchObject({
+      id: playlist.ids[1],
+      mute: true
+    })
+    expect(requests.filter((r) => r.displayId === 'A').at(-1)?.mute).toBe(false)
+    api.invoke.mockResolvedValueOnce([...monitors, { ...monitors[1], id: 'C', x: 1920 }])
+    await store.refreshDisplays()
+    expect(requests.at(-1)).toMatchObject({ displayId: 'C', id: playlist.ids[1], mute: true })
+    await store.saveQueue({ ...playlist, enabled: false })
+    const count = requests.length
+    await store.saveQueue(playlist)
+    expect(requests).toHaveLength(count)
+    await store.saveQueue({ ...playlist, enabled: false })
+  })
 
   it('switches independently, updates both policies and protects the other screen from deletion', async () => {
     const { store, opened, requests } = simulatePlayers()

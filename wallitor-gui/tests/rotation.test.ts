@@ -169,6 +169,32 @@ describe('rotation queues', () => {
     scope.stop()
   })
 
+  it('catches up an elapsed deadline after a slow span failure without moving other deadlines', async () => {
+    const { rotation, target, apply, paths, scope } = setup()
+    await rotation.saveQueue(start)
+    target.value = 'B'
+    await rotation.saveQueue({ ...start, interval: 2 })
+    const deadlineB = rotation.queueNextAt.value
+    await vi.advanceTimersByTimeAsync(59_900)
+    target.value = 'span'
+    let rejectStart!: (error: Error) => void
+    const first = new Promise<void>((_, reject) => {
+      rejectStart = reject
+    })
+    apply.mockImplementationOnce(() => first)
+    apply.mockRejectedValueOnce(new Error('bad file')).mockRejectedValueOnce(new Error('bad file'))
+    const failed = expect(rotation.saveQueue(start)).rejects.toThrow('保留')
+    await vi.advanceTimersByTimeAsync(200)
+    rejectStart(new Error('bad file'))
+    await failed
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(paths.get('A')).toBe('/library/b')
+    target.value = 'B'
+    expect(rotation.queueNextAt.value).toBe(deadlineB)
+    expect(vi.getTimerCount()).toBe(2)
+    scope.stop()
+  })
+
   it('stops pending switches in memory when settings become read-only', async () => {
     const { rotation, persist, apply } = setup()
     await rotation.saveQueue(start)

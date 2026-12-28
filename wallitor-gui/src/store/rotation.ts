@@ -141,6 +141,7 @@ export function createRotation(host: RotationHost) {
 
   function check(id: string) {
     if (queueBusy.value || host.busy()) throw new Error('正在处理壁纸，请稍后再试')
+    if (!host.ready()) throw new Error('请先加载设置和壁纸库')
     if (!id || !host.connected(id)) throw new Error('显示器不可用，请刷新后重试')
   }
 
@@ -155,17 +156,28 @@ export function createRotation(host: RotationHost) {
     queueBusy.value = true
     try {
       const previous = queues.value
+      // A tick during a pending start sees the temporarily disabled queues.
+      // Remember their deadlines, including those that expire before rollback.
+      const deadlines = starting ? new Map(due) : undefined
       const base = next.enabled ? removeConflicts(previous, id) : previous
       const updated = { ...base, [id]: next }
       await host.persist(updated)
       errors.delete(id)
-      if (starting && !resolve(ids).some((item) => item.path === host.pathFor(id))) {
+      if (starting) {
+        const current = resolve(ids).find((item) => item.path === host.pathFor(id))
         try {
-          await playNext(id, next)
+          if (!current) await playNext(id, next)
+          // Identical paths on independent screens don't imply mirrored audio
+          // or hotplug state. Keep the current item when adopting this layout.
+          else if (id === 'all') await host.apply(id, current)
         } catch (error) {
           errors.set(id, error instanceof Error ? error.message : String(error))
           // Failed starts must not take over the other screens' schedules.
           await reconcile({ ...previous, [id]: { ...next, enabled: false } }, id)
+          deadlines?.forEach((at, key) => {
+            if (previous[key]?.enabled && !updated[key]?.enabled)
+              schedule(key, Math.max(0, at - Date.now()))
+          })
           throw error
         }
       }
