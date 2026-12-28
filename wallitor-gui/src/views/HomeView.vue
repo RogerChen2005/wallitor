@@ -3,6 +3,8 @@ import { t, errorMessage, locale, wallpaperCount } from '@/i18n'
 import { computed, onActivated, onDeactivated, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElButton, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
+import PlaybackStatus from '@/components/PlaybackStatus.vue'
+import LibraryDrop from '@/components/LibraryDrop.vue'
 import DisplayPicker from '@/components/DisplayPicker.vue'
 import WallpaperSamples from '@/components/WallpaperSamples.vue'
 import ApplyBar from '@/components/ApplyBar.vue'
@@ -16,6 +18,8 @@ import {
   ListMinus,
   ListPlus,
   SkipForward,
+  Star,
+  Tags,
   Pencil,
   Plus,
   RefreshCw,
@@ -27,7 +31,7 @@ import {
 import WallpaperEditor from '@/components/WallpaperEditor.vue'
 import { useWallpaperStore } from '@/store'
 import { wallpaperId } from '@/ts/playback'
-import { filterWallpapers } from '@/ts/library'
+import { filterWallpapers, hasVisibleModal, type LibraryFilters } from '@/ts/library'
 import type { Cell, WallpaperSample } from '@/ts/types'
 
 const store = useWallpaperStore()
@@ -37,6 +41,21 @@ const cards = ref<HTMLElement>()
 let scrollPosition = 0
 const minimize = ref(true)
 const initialSample = ref<WallpaperSample>()
+const media = ref('')
+const savingFavorite = ref(false)
+const types = ['all', 'video', 'html'] as const
+const filters = ref<LibraryFilters>({ type: 'all', favorites: false, tag: '' })
+const filtered = computed(
+  () =>
+    !!query.value.trim() ||
+    filters.value.type !== 'all' ||
+    filters.value.favorites ||
+    !!filters.value.tag
+)
+function resetFilters() {
+  filters.value = { type: 'all', favorites: false, tag: '' }
+  query.value = ''
+}
 const pendingPath = ref('')
 const queued = computed(() => new Set(store.queue.ids))
 const sort = ref('newest')
@@ -50,6 +69,7 @@ const refreshing = ref(false)
 const showQueue = ref(false)
 const busy = computed(
   () =>
+    savingFavorite.value ||
     store.loading ||
     store.applying ||
     store.queueBusy ||
@@ -57,10 +77,20 @@ const busy = computed(
     stopping.value ||
     refreshing.value
 )
-const current = computed(() => store.wpList.find((cell) => cell.path === store.currentPath))
+const pauseLabels = computed(() => {
+  const paused = new Set<string>()
+  const playing = new Set<string>()
+  for (const id of [...store.displays.map((d) => d.id), 'span']) {
+    const cell = store.activeFor(id)
+    if (cell) (store.pauseFor(id) ? paused : playing).add(cell.path)
+  }
+  return new Map(
+    [...paused].map((path) => [path, playing.has(path) ? t('partPaused') : t('paused')])
+  )
+})
 const inQueue = computed(() => selected.value && queued.value.has(wallpaperId(selected.value.path)))
 const items = computed(() => {
-  const result = filterWallpapers(store.wpList, query.value)
+  const result = filterWallpapers(store.wpList, query.value, filters.value)
   return result.sort((a, b) => {
     if (sort.value === 'name')
       return a.config.name.localeCompare(b.config.name, locale.value, { numeric: true })
@@ -83,7 +113,7 @@ function focusSearch(event: KeyboardEvent) {
     showQueue.value ||
     menu.value ||
     deleting.value ||
-    document.querySelector('.el-message-box, dialog[open]')
+    hasVisibleModal()
   )
     return
   event.preventDefault()
@@ -97,6 +127,18 @@ onActivated(() => {
   window.addEventListener('keydown', focusSearch)
 })
 onDeactivated(() => window.removeEventListener('keydown', focusSearch))
+
+async function favorite(item: Cell) {
+  if (busy.value) return
+  savingFavorite.value = true
+  try {
+    await store.toggleFavorite(item)
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    savingFavorite.value = false
+  }
+}
 
 async function quickApply(item: Cell) {
   if (busy.value || !store.targetId) return
@@ -157,7 +199,8 @@ function openMenu(item: Cell, x: number, y: number) {
   menu.value = { x, y }
 }
 
-function openEditor(item?: Cell, sample?: WallpaperSample) {
+function openEditor(item?: Cell, sample?: WallpaperSample, path = '') {
+  media.value = path
   initialSample.value = sample
   menu.value = undefined
   applying.value = false
@@ -167,7 +210,7 @@ function openEditor(item?: Cell, sample?: WallpaperSample) {
 
 function onSaved() {
   editing.value = false
-  if (!selected.value) query.value = ''
+  if (!selected.value) resetFilters()
 }
 
 async function stop() {
@@ -220,7 +263,7 @@ async function remove(item?: Cell) {
     <header class="toolbar">
       <h1>{{ t('library') }}</h1>
       <span class="count" aria-live="polite">
-        <template v-if="query.trim()">{{ items.length }} / </template
+        <template v-if="filtered">{{ items.length }} / </template
         >{{ wallpaperCount(store.wpList.length) }}
       </span>
       <ElInput
@@ -266,12 +309,7 @@ async function remove(item?: Cell) {
 
     <section class="playback" :aria-label="t('controls')">
       <DisplayPicker :disabled="busy" />
-      <div class="active-name" role="status">
-        <span v-if="current" :title="current.config.name">
-          <span>{{ t('playing') }}</span> · {{ current.config.name }}
-        </span>
-        <span v-else>{{ store.canStop ? t('multiPlaying') : t('idle') }}</span>
-      </div>
+      <PlaybackStatus :disabled="busy" />
       <button
         v-if="store.queue.enabled && store.queueItems.length >= 2"
         class="icon-button"
@@ -295,6 +333,48 @@ async function remove(item?: Cell) {
         {{ store.queue.enabled ? t('rotating') : t('queue') }} · {{ store.queueItems.length }}
       </ElButton>
     </section>
+    <div v-if="store.wpList.length" class="filters">
+      <div class="types" role="group" :aria-label="t('filterType')">
+        <button
+          v-for="kind in types"
+          :key="kind"
+          :aria-pressed="filters.type === kind"
+          @click="filters.type = kind"
+        >
+          {{ kind === 'all' ? t('all') : kind === 'video' ? t('video') : 'HTML' }}
+        </button>
+      </div>
+      <button
+        class="favorites"
+        :aria-pressed="filters.favorites"
+        @click="filters.favorites = !filters.favorites"
+      >
+        <Star :size="15" :fill="filters.favorites ? 'currentColor' : 'none'" />{{ t('favorites') }}
+      </button>
+      <ElSelect
+        v-if="store.tags.length || filters.tag"
+        class="tag-filter"
+        clearable
+        filterable
+        v-model="filters.tag"
+        value-on-clear=""
+        :suffix-icon="ChevronDown"
+        :aria-label="t('filterTags')"
+        :placeholder="t('filterTags')"
+      >
+        <template #prefix><Tags :size="15" /></template>
+        <ElOption v-for="tag in store.tags" :key="tag" :value="tag" :label="tag" />
+      </ElSelect>
+      <button
+        v-if="filtered"
+        class="icon-button reset"
+        :title="t('clearFilters')"
+        :aria-label="t('clearFilters')"
+        @click="resetFilters"
+      >
+        <X />
+      </button>
+    </div>
     <div v-if="store.displayError" class="warning" role="alert">
       <span>{{ store.displayError }}</span>
       <ElButton size="small" :disabled="busy" @click="refresh()">{{ t('detect') }}</ElButton>
@@ -329,7 +409,7 @@ async function remove(item?: Cell) {
     </section>
     <div v-else-if="!items.length" class="notice">
       <h2>{{ t('noResults') }}</h2>
-      <ElButton @click="query = ''">{{ t('clearSearch') }}</ElButton>
+      <ElButton @click="resetFilters">{{ t('clearFilters') }}</ElButton>
     </div>
     <section v-else ref="cards" class="cards" :aria-label="t('wallpapers')">
       <ItemCard
@@ -340,6 +420,8 @@ async function remove(item?: Cell) {
         :playing-on="store.playingOn(item)"
         :target="store.targetId ? store.targetLabel : ''"
         :pending="pendingPath === item.path"
+        :pause-label="pauseLabels.get(item.path)"
+        @favorite="favorite(item)"
         :disabled="busy"
         :can-queue="!!store.targetId && store.settingsReady"
         :queued="queued.has(wallpaperId(item.path))"
@@ -375,9 +457,15 @@ async function remove(item?: Cell) {
       @close="applying = false"
       @edit="openEditor(selected)"
     />
+    <LibraryDrop
+      :disabled="busy || editing || applying || showQueue || !!menu"
+      @open="openEditor(undefined, undefined, $event)"
+      @saved="resetFilters"
+    />
     <WallpaperEditor
       v-if="editing"
       :initial-sample="initialSample"
+      :initial-media="media"
       :cell="selected"
       @close="editing = false"
       @saved="onSaved"
@@ -422,22 +510,44 @@ async function remove(item?: Cell) {
   box-shadow: var(--shadow-edge-glow);
 }
 
-.active-name {
-  flex: 1;
-  min-width: 100px;
-  font-size: 13px;
+.filters,
+.types,
+.favorites {
+  display: flex;
+  align-items: center;
+}
+.filters {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 3px 0 4px;
   color: var(--muted);
-  border-left: 1px solid var(--bd-color);
-  padding-left: 14px;
+  font-size: 13px;
 }
-
-.active-name > span {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.types {
+  gap: 3px;
 }
-
+.types button,
+.favorites {
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.filters button:hover,
+.filters button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--bg-hover-fill);
+}
+.favorites {
+  gap: 6px;
+}
+.tag-filter {
+  width: 160px;
+  margin-left: auto;
+}
+.reset {
+  width: 30px;
+  height: 30px;
+}
 .playback .el-button {
   margin: 0;
   padding-inline: 11px;

@@ -73,6 +73,9 @@ async function apply() {
     <p v-if="cell.config.info.description" class="description">
       {{ cell.config.info.description }}
     </p>
+    <p v-if="cell.config.tags?.length" class="meta">
+      {{ cell.config.tags.map((tag) => '#' + tag).join('  ') }}
+    </p>
     <p v-if="isHtml" class="meta">{{ cell.config.info.entry_point }}</p>
     <div v-else class="mute">
       {{ t('muteOnce') }}

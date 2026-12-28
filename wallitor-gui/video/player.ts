@@ -1,7 +1,13 @@
 import { AutoPause } from './autoPause'
 import { htmlSurface } from './html'
 import { VideoFrames } from './videoFrames'
-import type { PausePolicy, PlaybackRequest, PowerStatus, WindowCoverage } from '@/ts/playback'
+import type {
+  PausePolicy,
+  PauseUpdate,
+  PlaybackRequest,
+  PowerStatus,
+  WindowCoverage
+} from '@/ts/playback'
 
 const formats: Record<string, string> = {
   mp4: 'video/mp4',
@@ -65,8 +71,9 @@ export class WallpaperPlayer {
 
   constructor(
     private readonly readMedia: (id: string) => Promise<ArrayBuffer>,
-    private readonly getCoverage: () => Promise<WindowCoverage>,
-    private readonly getPower: () => Promise<PowerStatus>
+    private readonly getCoverage: (policy: Omit<PausePolicy, 'fps'>) => Promise<WindowCoverage>,
+    private readonly getPower: () => Promise<PowerStatus>,
+    private readonly notify?: (update: PauseUpdate) => void
   ) {}
 
   setAutoPause(policy: PausePolicy) {
@@ -110,7 +117,9 @@ export class WallpaperPlayer {
 
     this.dispose()
     this.current = next
-    this.autoPause = new AutoPause(next, this.getCoverage, this.getPower)
+    this.autoPause = new AutoPause(next, this.getCoverage, this.getPower, (state) =>
+      this.notify?.({ displayId: request.displayId, reply: request.reply, state })
+    )
     this.autoPause.setPolicy(request.autoPause)
   }
 

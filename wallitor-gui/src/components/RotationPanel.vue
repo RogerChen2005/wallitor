@@ -5,7 +5,8 @@ import { ElButton, ElDrawer, ElInput, ElInputNumber } from 'element-plus'
 import { useWallpaperStore } from '@/store'
 import { wallpaperId } from '@/ts/playback'
 import type { RotationQueue } from '@/ts/types'
-import { ChevronDown, ChevronUp, ListPlus, Search, X } from '@lucide/vue'
+import { ChevronDown, ChevronUp, GripVertical, ListPlus, Search, X } from '@lucide/vue'
+import { useQueueDrag } from '@/ts/queueDrag'
 import { filterWallpapers, toggleSelection } from '@/ts/library'
 import DisplayPicker from './DisplayPicker.vue'
 import WallpaperCover from './WallpaperCover.vue'
@@ -15,8 +16,14 @@ const store = useWallpaperStore()
 const visible = ref(true)
 const error = ref('')
 const pending = ref(false)
+const { drag, start, track, finish, cancel } = useQueueDrag(move)
 const busy = computed(() => pending.value || store.applying || store.queueBusy || !store.targetId)
 const ready = computed(() => store.queueItems.length >= 2)
+const playbackLabel = computed(() => {
+  const ids = store.targetId === 'all' ? store.displays.map((d) => d.id) : [store.targetId]
+  const count = ids.filter((id) => store.pauseFor(id)).length
+  return count === 0 ? t('playing') : count === ids.length ? t('paused') : t('partPaused')
+})
 const rows = computed(() => {
   const cells = new Map(store.queueItems.map((cell) => [wallpaperId(cell.path), cell]))
   return store.queue.ids.map((id) => ({ id, cell: cells.get(id) }))
@@ -40,6 +47,7 @@ const allSelected = computed(
 )
 
 function showPicker(open: boolean) {
+  cancel()
   search.value = ''
   selected.value = []
   error.value = ''
@@ -178,15 +186,36 @@ function remove(id: string) {
         <li
           v-for="({ id, cell }, index) in rows"
           :key="id"
-          :class="{ current: cell && cell.path === store.currentPath }"
+          :class="{
+            current: cell && cell.path === store.currentPath,
+            dragging: drag?.from === index,
+            before: drag?.to === index && drag.from > index,
+            after: drag?.to === index && drag.from < index
+          }"
         >
+          <button
+            class="grip"
+            :disabled="busy || rows.length < 2"
+            :title="t('reorder')"
+            :aria-label="t('reorder')"
+            @pointerdown="start($event, index)"
+            @pointermove="track"
+            @pointerup="finish"
+            @pointercancel="cancel"
+            @lostpointercapture="cancel"
+            @keydown.up.prevent="move(index, -1)"
+            @keydown.down.prevent="move(index, 1)"
+            @keydown.esc="cancel"
+          >
+            <GripVertical />
+          </button>
           <span class="number">{{ index + 1 }}</span>
           <div class="thumbnail">
             <WallpaperCover v-if="cell" :cell="cell" />
           </div>
           <div class="info">
             <span :title="cell?.config.name">{{ cell?.config.name || t('unavailable') }}</span>
-            <small v-if="cell && cell.path === store.currentPath">{{ t('playing') }}</small>
+            <small v-if="cell && cell.path === store.currentPath">{{ playbackLabel }}</small>
           </div>
           <button
             class="icon-button"
@@ -392,6 +421,26 @@ li {
 }
 li.current {
   background: var(--bg-hover-fill);
+}
+.grip {
+  color: var(--muted);
+  cursor: grab;
+  width: 22px;
+  height: 36px;
+  touch-action: none;
+  user-select: none;
+}
+.grip:active {
+  cursor: grabbing;
+}
+li.dragging {
+  opacity: 0.55;
+}
+li.before {
+  box-shadow: inset 0 2px var(--accent);
+}
+li.after {
+  box-shadow: inset 0 -2px var(--accent);
 }
 .number {
   flex: none;

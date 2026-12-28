@@ -16,6 +16,50 @@ use windows_sys::Win32::{
 
 type SetWallpaper = unsafe extern "C" fn(*mut c_void, *const RECT) -> i32;
 type WallpaperCoverage = unsafe extern "C" fn(*mut c_void) -> u32;
+type CoverageDetails = unsafe extern "C" fn(*mut c_void, i32, *mut RawSource, u32, u32) -> u32;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawSource {
+    kind: u32,
+    pid: u32,
+    display: [u16; 32],
+    title: [u16; 256],
+    program: [u16; 260],
+    class: [u16; 128],
+}
+const _: () = assert!(size_of::<RawSource>() == 1360);
+
+#[derive(serde::Serialize)]
+struct CoverageSource {
+    kind: &'static str,
+    pid: u32,
+    display: String,
+    title: String,
+    program: String,
+    class: String,
+}
+
+fn wide(value: &[u16]) -> String {
+    String::from_utf16_lossy(value.split(|c| *c == 0).next().unwrap_or_default())
+}
+
+impl RawSource {
+    fn decode(&self) -> Option<CoverageSource> {
+        Some(CoverageSource {
+            kind: match self.kind {
+                1 => "maximized",
+                2 => "fullscreen",
+                _ => return None,
+            },
+            pid: self.pid,
+            display: wide(&self.display),
+            title: wide(&self.title),
+            program: wide(&self.program),
+            class: wide(&self.class),
+        })
+    }
+}
 
 const PLAYER_PREFIX: &str = "wallitor_video_playback-";
 const SPAN: &str = "span";
@@ -201,6 +245,7 @@ pub struct WindowCoverage {
     maximized: bool,
     fullscreen: bool,
     mixed: bool,
+    sources: Vec<CoverageSource>,
 }
 
 impl From<u32> for WindowCoverage {
@@ -210,6 +255,7 @@ impl From<u32> for WindowCoverage {
             maximized: flags & 1 != 0,
             fullscreen: flags & 2 != 0,
             mixed: flags & 4 != 0,
+            sources: Vec::new(),
         }
     }
 }
@@ -219,6 +265,7 @@ struct Core {
     set_wallpaper: SetWallpaper,
     wallpaper_coverage: WallpaperCoverage,
     wallpaper_span_coverage: WallpaperCoverage,
+    details: Option<CoverageDetails>,
 }
 
 static CORE: OnceLock<Core> = OnceLock::new();
@@ -241,6 +288,11 @@ impl Core {
             let library = Library::new(path)
                 .map_err(|err| format!("wallitor:missingDll|{} ({err})", path.display()))?;
             Self {
+                // Older cores still provide the pause flags without window details.
+                details: library
+                    .get::<CoverageDetails>("wallpaper_coverage_details")
+                    .ok()
+                    .map(|f| *f),
                 set_wallpaper: *library
                     .get::<SetWallpaper>("set_wallpaper_rect")
                     .map_err(incompatible)?,
@@ -288,11 +340,37 @@ pub async fn set_wallpaper(
 }
 
 #[tauri::command]
-pub async fn wallpaper_coverage(window: tauri::WebviewWindow) -> Result<WindowCoverage, String> {
+pub async fn wallpaper_coverage(
+    window: tauri::WebviewWindow,
+    maximized: bool,
+    fullscreen: bool,
+) -> Result<WindowCoverage, String> {
     let hwnd = player_handle(&window)?;
     let core = Core::load()?;
     let _dpi = PhysicalPixels::enter()?;
-    let check = if player_suffix(window.label()) == Some(SPAN) {
+    let span = player_suffix(window.label()) == Some(SPAN);
+    if let Some(details) = core.details {
+        let enabled = u32::from(maximized) | (u32::from(fullscreen) << 1);
+        // SAFETY: RawSource consists entirely of integers, zero is a valid sentinel.
+        let mut sources =
+            vec![unsafe { std::mem::zeroed::<RawSource>() }; if span { 64 } else { 2 }];
+        // SAFETY: this synchronous DLL call writes at most capacity entries, retaining no pointers.
+        let flags = unsafe {
+            details(
+                hwnd,
+                i32::from(span),
+                sources.as_mut_ptr(),
+                sources.len() as u32,
+                enabled,
+            )
+        };
+        let mut result = WindowCoverage::from(flags);
+        if flags & enabled != 0 || (result.mixed && enabled == 3) {
+            result.sources = sources.iter().map_while(RawSource::decode).collect();
+        }
+        return Ok(result);
+    }
+    let check = if span {
         core.wallpaper_span_coverage
     } else {
         core.wallpaper_coverage
@@ -305,6 +383,18 @@ pub async fn wallpaper_coverage(window: tauri::WebviewWindow) -> Result<WindowCo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_details_decode_utf16_and_stop_at_the_sentinel() {
+        // SAFETY: all fields are unsigned integers.
+        let mut record = unsafe { std::mem::zeroed::<RawSource>() };
+        assert!(record.decode().is_none());
+        record.kind = 2;
+        record.title[..4].copy_from_slice(&[0x58c1, 0x7eb8, 0, 65]);
+        let source = record.decode().unwrap();
+        assert_eq!(source.title, "壁纸");
+        assert_eq!(source.kind, "fullscreen");
+    }
 
     #[test]
     fn labels_require_a_player_prefix_and_lowercase_or_numeric_suffix() {

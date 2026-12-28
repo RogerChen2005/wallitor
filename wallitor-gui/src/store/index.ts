@@ -7,6 +7,7 @@ import { wallpaperId, type PausePolicy, type Display, type PowerStatus } from '@
 import type { Resource, ResourceDir, wpConfig, Cell, Settings } from '@/ts/types'
 import { createDesktop, isGroup } from './displays'
 import { createRotation } from './rotation'
+import { cleanTags } from '@/ts/library'
 
 function pausePolicy(settings: Settings): PausePolicy {
   return {
@@ -24,6 +25,10 @@ function releaseCovers(items: Cell[]) {
 async function loadCell([path, files]: [string, Resource]): Promise<Cell> {
   const data = await invoke<ArrayBuffer>('get_file', { path: files['config.json'] })
   const config: wpConfig = JSON.parse(new TextDecoder().decode(data))
+  config.tags = Array.isArray(config.tags)
+    ? cleanTags(config.tags.filter((tag) => typeof tag === 'string'))
+    : []
+  config.favorite = config.favorite === true
   if (
     typeof config.name !== 'string' ||
     !config.name ||
@@ -50,6 +55,11 @@ async function loadCell([path, files]: [string, Resource]): Promise<Cell> {
 
 export const useWallpaperStore = defineStore('wallpaper', () => {
   const wpList = ref<Cell[]>([])
+  const tags = computed(() =>
+    cleanTags(wpList.value.flatMap((cell) => cell.config.tags ?? [])).sort((a, b) =>
+      a.localeCompare(b, locale.value)
+    )
+  )
   const loading = ref(false)
   const applying = ref(false)
   const failure = shallowRef<unknown>('')
@@ -185,6 +195,18 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     }
   }
 
+  async function toggleFavorite(cell: Cell) {
+    checkIdle()
+    const value = !cell.config.favorite
+    busy = true
+    try {
+      await invoke('set_favorite', { id: wallpaperId(cell.path), value })
+      cell.config.favorite = value
+    } finally {
+      busy = false
+    }
+  }
+
   async function stopWallpaper() {
     checkIdle()
     const id = desktop.targetId.value
@@ -251,6 +273,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
 
   return {
     wpList,
+    tags,
+    toggleFavorite,
     loading,
     applying,
     loadError,
@@ -258,6 +282,10 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     settingsReady,
     power,
     refreshPower,
+    displays: desktop.displays,
+    updatePause: desktop.updatePause,
+    pauseFor: desktop.pauseFor,
+    activeFor: desktop.activeFor,
     targets: desktop.targets,
     targetId: desktop.targetId,
     targetLabel: desktop.targetLabel,

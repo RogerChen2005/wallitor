@@ -3,21 +3,23 @@ import { t, errorMessage } from '@/i18n'
 import { computed, onUnmounted, ref } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
-import { ElButton, ElDialog, ElInput, ElMessage, ElSwitch } from 'element-plus'
+import { ElButton, ElDialog, ElInput, ElMessage, ElSwitch, ElSelect, ElOption } from 'element-plus'
+import { cleanTags, mediaName } from '@/ts/library'
 import { useWallpaperStore } from '@/store'
 import type { AddInfo, Cell, EditInfo, WallpaperSample } from '@/ts/types'
 import { ImagePlus, X } from '@lucide/vue'
 import WallpaperSamples from './WallpaperSamples.vue'
 
 const sample = ref<WallpaperSample>()
-const props = defineProps<{ cell?: Cell; initialSample?: WallpaperSample }>()
+const props = defineProps<{ cell?: Cell; initialSample?: WallpaperSample; initialMedia?: string }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const store = useWallpaperStore()
 const visible = ref(true)
-const name = ref(props.cell?.config.name ?? '')
+const name = ref(props.cell?.config.name ?? mediaName(props.initialMedia ?? ''))
+const tags = ref([...(props.cell?.config.tags ?? [])])
 const description = ref(props.cell?.config.info.description ?? '')
 const mute = ref(props.cell?.config.option.mute ?? true)
-const media = ref('')
+const media = ref(props.initialMedia ?? '')
 const filename = computed(() => media.value.split(/[\\/]/).pop() ?? '')
 const isHtml = computed(() =>
   props.cell ? props.cell.config.info.media_type === 'html' : /\.html?$/i.test(filename.value)
@@ -103,6 +105,7 @@ async function choose(kind: 'video' | 'html' | 'cover') {
 async function save() {
   if (busy.value) return
   const fields = {
+    tags: cleanTags(tags.value),
     name: name.value.trim(),
     description: description.value.trim(),
     preview: preview.value
@@ -200,6 +203,23 @@ async function save() {
           </div>
         </div>
       </div>
+      <div v-if="cell || media" class="tags">
+        <label>{{ t('tags') }}</label>
+        <ElSelect
+          v-model="tags"
+          placement="top-start"
+          :aria-label="t('tags')"
+          :placeholder="t('tagHint')"
+          :disabled="busy"
+          multiple
+          filterable
+          allow-create
+          default-first-option
+          :reserve-keyword="false"
+        >
+          <ElOption v-for="tag in store.tags" :key="tag" :label="tag" :value="tag" />
+        </ElSelect>
+      </div>
     </form>
     <template #footer>
       <ElButton :disabled="busy" @click="visible = false">{{ t('cancel') }}</ElButton>
@@ -270,6 +290,9 @@ h3 {
 
 .details {
   min-width: 0;
+}
+.tags {
+  margin-top: 12px;
 }
 
 label,

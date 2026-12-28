@@ -2,6 +2,7 @@ export const PLAYER = 'wallitor_video_playback'
 export const SWITCH = 'wallitor:switch'
 export const REPOSITION = 'wallitor:reposition'
 export const AUTO_PAUSE = 'wallitor:auto-pause'
+export const PAUSE_STATUS = 'wallitor:pause-status'
 export const TIMEOUT = 30_000
 
 interface WindowConditions {
@@ -11,6 +12,29 @@ interface WindowConditions {
 
 export interface WindowCoverage extends WindowConditions {
   mixed?: boolean
+  sources?: CoverageSource[]
+}
+
+export interface CoverageSource {
+  display: string
+  kind: 'maximized' | 'fullscreen'
+  pid: number
+  title: string
+  program: string
+  class: string
+}
+
+export interface PauseState {
+  battery: boolean
+  maximized: boolean
+  fullscreen: boolean
+  sources: CoverageSource[]
+}
+
+export interface PauseUpdate {
+  displayId: string
+  reply: string
+  state: PauseState | null
 }
 
 export interface PausePolicy extends WindowConditions {

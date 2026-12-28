@@ -1,4 +1,6 @@
 export interface wpConfig {
+  favorite?: boolean
+  tags?: string[]
   name: string
   info: Info
   option: Option
@@ -38,6 +40,7 @@ export interface WallpaperSample {
 }
 
 export interface AddInfo {
+  tags?: string[]
   name: string
   preview: string
   media: string
@@ -46,6 +49,7 @@ export interface AddInfo {
 }
 
 export interface EditInfo {
+  tags?: string[]
   path: string
   name: string
   preview: string

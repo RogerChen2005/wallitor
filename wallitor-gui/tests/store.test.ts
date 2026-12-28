@@ -127,7 +127,9 @@ describe('wallpaper library', () => {
       .mockResolvedValueOnce(new TextEncoder().encode(JSON.stringify(cell.config)))
       .mockResolvedValueOnce(new TextEncoder().encode('{'))
     await store.loadWallpapers()
-    expect(store.wpList).toEqual([cell])
+    expect(store.wpList).toEqual([
+      { ...cell, config: { ...cell.config, favorite: false, tags: [] } }
+    ])
     expect(store.loadError).toContain('1')
   })
 
@@ -144,6 +146,30 @@ describe('wallpaper library', () => {
 })
 
 describe('player acknowledgements', () => {
+  it('tracks early pause events and ignores stale windows after switching or stopping', async () => {
+    const store = useWallpaperStore()
+    const state = { maximized: true, fullscreen: false, battery: false, sources: [] }
+    const pending = store.applyWallpaper(cell)
+    await vi.waitFor(() => expect(api.listen).toHaveBeenCalled())
+    const reply = api.listen.mock.calls[0][0]
+    store.updatePause({ displayId: 'A', reply, state })
+    expect(store.pauseFor('A')).toBeUndefined()
+    api.listen.mock.calls[0][1]({ payload: {} })
+    await pending
+    expect(store.pauseFor('A')).toEqual(state)
+    api.getByLabel.mockResolvedValue({ destroy: api.destroy })
+    const switched = store.applyWallpaper(other)
+    await vi.waitFor(() => expect(api.listen).toHaveBeenCalledTimes(2))
+    const second = api.listen.mock.calls[1][0]
+    api.listen.mock.calls[1][1]({ payload: {} })
+    await switched
+    store.updatePause({ displayId: 'A', reply, state })
+    expect(store.pauseFor('A')).toBeUndefined()
+    await store.stopWallpaper()
+    store.updatePause({ displayId: 'A', reply: second, state })
+    expect(store.pauseFor('A')).toBeUndefined()
+  })
+
   it('uses the chosen output and does not change the default mute setting on a one-time override', async () => {
     const store = useWallpaperStore()
     store.selectTarget('B')

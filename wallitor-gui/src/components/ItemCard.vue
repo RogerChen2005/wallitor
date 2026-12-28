@@ -9,13 +9,29 @@
     >
       <WallpaperCover :cell="cell" />
       <span class="badges">
-        <span v-if="playingOn" class="now-playing" :title="t('playingOn', { target: playingOn })">
+        <span
+          v-if="playingOn"
+          class="now-playing"
+          :class="{ paused: pauseLabel }"
+          :title="playbackLabel"
+        >
           <i></i><span>{{ playingOn }}</span>
         </span>
         <span v-else-if="cell.config.info.media_type === 'html'" class="html-badge">HTML</span>
         <span v-else class="html-badge">{{ t('video') }}</span>
       </span>
       <span class="item-card-title">{{ cell.config.name }}</span>
+    </button>
+    <button
+      class="favorite"
+      :class="{ marked: cell.config.favorite }"
+      :aria-pressed="!!cell.config.favorite"
+      :title="cell.config.favorite ? t('unfavorite') : t('favorite')"
+      :aria-label="t('favoriteName', { name: cell.config.name })"
+      :disabled="disabled"
+      @click="emit('favorite')"
+    >
+      <Star :size="16" :fill="cell.config.favorite ? 'currentColor' : 'none'" />
     </button>
     <button
       class="options"
@@ -42,8 +58,8 @@
       <button
         v-if="target"
         class="quick-apply"
-        :title="current ? t('playing') : applyLabel"
-        :aria-label="current ? t('playingOn', { target }) : applyLabel"
+        :title="current ? playbackLabel : applyLabel"
+        :aria-label="current ? playbackLabel : applyLabel"
         :disabled="disabled || current"
         @click="emit('apply')"
       >
@@ -58,7 +74,7 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
 import { computed } from 'vue'
-import { Check, Ellipsis, ListChecks, ListPlus, LoaderCircle, Play } from '@lucide/vue'
+import { Check, Ellipsis, ListChecks, ListPlus, LoaderCircle, Play, Star } from '@lucide/vue'
 import WallpaperCover from './WallpaperCover.vue'
 import type { Cell } from '@/ts/types'
 
@@ -71,8 +87,20 @@ const props = defineProps<{
   pending: boolean
   canQueue: boolean
   queued: boolean
+  pauseLabel?: string
 }>()
-const emit = defineEmits<{ open: []; apply: []; queue: []; menu: [x: number, y: number] }>()
+const emit = defineEmits<{
+  open: []
+  apply: []
+  queue: []
+  favorite: []
+  menu: [x: number, y: number]
+}>()
+const playbackLabel = computed(() =>
+  props.pauseLabel
+    ? props.pauseLabel + ' · ' + props.playingOn
+    : t('playingOn', { target: props.playingOn })
+)
 const applyLabel = computed(() =>
   t('quickApply', { name: props.cell.config.name, target: props.target })
 )
@@ -151,12 +179,13 @@ function menu(event: MouseEvent) {
   position: absolute;
   top: 10px;
   left: 10px;
-  right: 44px;
+  right: 80px;
   display: flex;
   gap: 5px;
   flex-wrap: wrap;
 }
 
+.favorite,
 .options,
 .actions button,
 .now-playing,
@@ -170,12 +199,23 @@ function menu(event: MouseEvent) {
   border-radius: 20px;
 }
 
+.favorite,
 .options {
   position: absolute;
   top: 10px;
   height: 28px;
   width: 28px;
   right: 10px;
+}
+.favorite {
+  right: 44px;
+}
+.favorite.marked,
+.favorite:hover {
+  color: #ffda65;
+}
+.now-playing.paused i {
+  background: #ffc073;
 }
 
 .actions {
