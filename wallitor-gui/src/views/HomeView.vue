@@ -6,7 +6,20 @@ import CRMenu from '@/components/CRMenu.vue'
 import CRMenuCell from '@/components/CRMenuCell.vue'
 import ItemCard from '@/components/ItemCard.vue'
 import RotationPanel from '@/components/RotationPanel.vue'
-import SvgIcon from '@/components/SvgIcon.vue'
+import {
+  ChevronDown,
+  CircleStop,
+  ListMinus,
+  ListPlus,
+  Monitor,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Repeat2,
+  Search,
+  Trash2,
+  X
+} from '@lucide/vue'
 import WallpaperEditor from '@/components/WallpaperEditor.vue'
 import { useWallpaperStore } from '@/store'
 import { wallpaperId } from '@/ts/playback'
@@ -133,6 +146,7 @@ async function remove(item?: Cell) {
         confirmButtonText: '删除',
         cancelButtonText: '取消',
         confirmButtonClass: 'el-button--danger',
+        closeIcon: X,
         type: 'warning'
       }
     )
@@ -168,21 +182,10 @@ async function remove(item?: Cell) {
         class="search"
       >
         <template #prefix>
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            aria-hidden="true"
-          >
-            <circle cx="8.5" cy="8.5" r="6.1" />
-            <path d="m13 13 5 5" />
-          </svg>
+          <Search />
         </template>
       </ElInput>
-      <ElSelect v-model="sort" aria-label="排序方式" class="sort">
+      <ElSelect :suffix-icon="ChevronDown" v-model="sort" aria-label="排序方式" class="sort">
         <ElOption value="newest" label="最新添加" />
         <ElOption value="oldest" label="最早添加" />
         <ElOption value="name" label="按名称" />
@@ -194,28 +197,17 @@ async function remove(item?: Cell) {
         :disabled="busy"
         @click="store.loadWallpapers()"
       >
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M20 10a8 8 0 1 0 0 5m0-11v6h-6" />
-        </svg>
+        <RefreshCw />
       </button>
       <ElButton type="primary" :disabled="busy" @click="openEditor()">
-        <SvgIcon name="add" size="18px" />添加壁纸
+        <Plus :size="18" />添加壁纸
       </ElButton>
     </header>
 
     <section class="playback" aria-label="播放控制">
       <ElSelect
         class="target"
+        :suffix-icon="ChevronDown"
         aria-label="显示器 / 模式"
         placeholder="选择显示器"
         :model-value="store.targetId"
@@ -223,19 +215,7 @@ async function remove(item?: Cell) {
         @change="store.selectTarget($event)"
       >
         <template #prefix>
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            aria-hidden="true"
-          >
-            <rect x="2" y="4" width="20" height="13" rx="2" />
-            <path d="M12 17v4m-4 0h8" />
-          </svg>
+          <Monitor />
         </template>
         <ElOption
           v-for="target in store.targets"
@@ -254,19 +234,7 @@ async function remove(item?: Cell) {
         :disabled="busy"
         @click="refreshDisplays"
       >
-        <svg
-          viewBox="0 0 24 24"
-          width="16"
-          height="16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M20 10a8 8 0 1 0 0 5m0-11v6h-6" />
-        </svg>
+        <RefreshCw />
       </button>
       <div class="active-name" role="status">
         <span v-if="current" :title="current.config.name">
@@ -275,27 +243,15 @@ async function remove(item?: Cell) {
         <span v-else>{{ store.canStop ? '多屏播放中' : '尚未应用壁纸' }}</span>
       </div>
       <ElButton v-if="store.canStop" :disabled="busy" :loading="stopping" @click="stop">
-        <SvgIcon name="stop" />停止播放
+        <CircleStop />停止播放
       </ElButton>
       <ElButton
         aria-label="轮换队列"
-        :disabled="store.loading || deleting || refreshing"
+        :disabled="!store.settingsReady || store.loading || deleting || refreshing"
         :class="{ rotating: store.queue.enabled }"
         @click="showQueue = true"
       >
-        <svg
-          viewBox="0 0 24 24"
-          width="16"
-          height="16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M3 11V9a3 3 0 0 1 3-3h14m-3-3 3 3-3 3M21 13v2a3 3 0 0 1-3 3H4m3 3-3-3 3-3" />
-        </svg>
+        <Repeat2 />
         {{ store.queue.enabled ? '轮换中' : '轮换队列' }} · {{ store.queueItems.length }}
       </ElButton>
     </section>
@@ -348,19 +304,19 @@ async function remove(item?: Cell) {
     <CRMenu v-if="menu && selected" :x="menu.x" :y="menu.y" @close="menu = undefined">
       <CRMenuCell
         v-if="store.canStop && selected.path === store.currentPath"
-        icon="stop"
+        :icon="CircleStop"
         @click="stop"
         >停止播放</CRMenuCell
       >
       <CRMenuCell
-        v-if="store.targetId"
-        :icon="inQueue ? 'window-minimize' : 'add'"
+        v-if="store.targetId && store.settingsReady"
+        :icon="inQueue ? ListMinus : ListPlus"
         @click="toggleQueued"
       >
         {{ inQueue ? '移出轮换队列' : '加入轮换队列' }}
       </CRMenuCell>
-      <CRMenuCell icon="edit" @click="openEditor(selected)">编辑</CRMenuCell>
-      <CRMenuCell icon="delete" class="danger" @click="remove(selected)">删除</CRMenuCell>
+      <CRMenuCell :icon="Pencil" @click="openEditor(selected)">编辑</CRMenuCell>
+      <CRMenuCell :icon="Trash2" class="danger" @click="remove(selected)">删除</CRMenuCell>
     </CRMenu>
     <ApplyBar
       v-if="applying && selected"

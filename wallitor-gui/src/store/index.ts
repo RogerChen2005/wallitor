@@ -69,7 +69,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   )
   const power = ref<PowerStatus>({ onBattery: null, percent: null })
   let libraryReady = false
-  let settingsReady = false
+  const settingsReady = ref(false)
   let busy = false
   let refreshing = false
 
@@ -77,7 +77,12 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     power.value = await invoke<PowerStatus>('power_status')
   }
 
+  function requireSettings() {
+    if (!settingsReady.value) throw new Error('请先成功读取设置')
+  }
+
   async function persist(next: Settings) {
+    requireSettings()
     if (!(await invoke<boolean>('set_settings', { settings: next }))) {
       throw new Error('无法写入设置文件')
     }
@@ -92,10 +97,10 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       isGroup(id)
         ? desktop.displays.value.length > 0
         : desktop.displays.value.some((display) => display.id === id),
-    ready: () => libraryReady && settingsReady,
+    ready: () => libraryReady && settingsReady.value,
     busy: () => busy || applying.value || loading.value,
     pathFor: desktop.pathFor,
-    apply: desktop.apply,
+    apply: desktop.applyQueued,
     persist: (queues) => persist({ ...settings.value, queues }),
     onBattery: async () => {
       await refreshPower()
@@ -199,14 +204,18 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   }
 
   async function loadSettings() {
-    settings.value = JSON.parse(await invoke<string>('get_settings'))
-    settingsReady = true
+    settingsReady.value = false
+    const loaded: Settings = JSON.parse(await invoke<string>('get_settings'))
+    loaded.auto_start = await isEnabled().catch(() => loaded.auto_start)
+    await desktop.setPolicy(pausePolicy(loaded))
+    settings.value = loaded
+    settingsReady.value = true
     rotation.sync()
-    settings.value.auto_start = await isEnabled()
   }
 
   async function saveSettings(next: Settings) {
     checkIdle()
+    requireSettings()
     const previous = settings.value
     const changeStartup = next.auto_start !== previous.auto_start
     const policy = pausePolicy(next)
@@ -234,6 +243,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     applying,
     loadError,
     settings,
+    settingsReady,
     power,
     refreshPower,
     targets: desktop.targets,

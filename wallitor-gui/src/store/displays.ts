@@ -127,6 +127,18 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
     mirror = id === 'all' ? cell : undefined
   }
 
+  async function applyQueued(id: string, cell: Cell) {
+    // Resuming an existing mirror must not restart its video playback.
+    if (
+      id === 'all' &&
+      mirror?.path === cell.path &&
+      mirror.config.option.mute === cell.config.option.mute &&
+      pathFor(id) === cell.path
+    )
+      return
+    await apply(id, cell)
+  }
+
   async function stop(id: string) {
     if (id === 'all') {
       for (const key of [...active.keys()]) await close(key)
@@ -174,6 +186,7 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
     playingOn,
     setPolicy,
     apply,
+    applyQueued,
     stop,
     update
   }

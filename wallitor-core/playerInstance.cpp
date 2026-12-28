@@ -100,6 +100,15 @@ namespace {
         // GetWindowRect can include invisible resize borders. The actual client
         // area must cover the screen before treating the window as fullscreen.
         coverage::Window candidate{ {}, maximizedHere, false };
+        // IsWindowVisible also succeeds for fully transparent layered overlays.
+        // Only a global alpha reported with LWA_ALPHA applies to the whole window.
+        if (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_LAYERED) {
+            BYTE alpha = 255;
+            DWORD flags = 0;
+            if (GetLayeredWindowAttributes(window, nullptr, &alpha, &flags) && (flags & LWA_ALPHA)) {
+                candidate.opacity = alpha;
+            }
+        }
         if (canCover) {
             candidate.client = clientBounds(window);
             const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);

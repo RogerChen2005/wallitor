@@ -11,6 +11,7 @@ commands.allow = [
     "del_folder",
     "get_settings",
     "set_settings",
+    "reset_invalid_settings",
 ]
 
 [[permission]]

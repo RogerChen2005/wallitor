@@ -5,7 +5,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { ElButton, ElDialog, ElInput, ElMessage, ElSwitch } from 'element-plus'
 import { useWallpaperStore } from '@/store'
 import type { AddInfo, Cell, EditInfo } from '@/ts/types'
-import SvgIcon from './SvgIcon.vue'
+import { ImagePlus, X } from '@lucide/vue'
 import blackHole from '@/assets/examples/gargantua.jpg'
 import village from '@/assets/examples/fishing-village.jpg'
 import creek from '@/assets/examples/spring-creek.jpg'
@@ -164,6 +164,7 @@ async function save() {
   <ElDialog
     v-model="visible"
     class="wallitor-dialog"
+    :close-icon="X"
     :title="title"
     align-center
     :show-close="!busy"
@@ -202,7 +203,7 @@ async function save() {
           <div class="label">封面<span>可选</span></div>
           <button type="button" class="cover" :disabled="busy" @click="choose('cover')">
             <img v-if="cover" :src="cover" alt="" />
-            <SvgIcon v-else name="add" size="25px" />
+            <ImagePlus v-else :size="24" />
             <span>{{ cover ? '更换封面' : '选择图片' }}</span>
           </button>
           <ElButton v-if="preview" text size="small" :disabled="busy" @click="clearPreview"

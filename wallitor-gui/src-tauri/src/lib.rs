@@ -18,6 +18,7 @@ pub fn run() {
         handler::apply::wallpaper_coverage,
         handler::file::get_settings,
         handler::file::set_settings,
+        handler::file::reset_invalid_settings,
     ];
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {

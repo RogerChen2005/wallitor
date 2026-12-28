@@ -1,13 +1,13 @@
 <template>
   <button>
-    <SvgIcon :name="icon" color="currentColor" />
+    <component :is="icon" />
     <slot />
   </button>
 </template>
 
 <script setup lang="ts">
-import SvgIcon from './SvgIcon.vue'
-defineProps<{ icon: string }>()
+import type { LucideIcon } from '@lucide/vue'
+defineProps<{ icon: LucideIcon }>()
 </script>
 
 <style scoped>

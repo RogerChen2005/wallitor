@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useRouter } from 'vue-router'
 import { useWallpaperStore } from '@/store'
-import SvgIcon from './SvgIcon.vue'
+import { Copy, Maximize2, Minimize2, Minus, Settings, Square, X } from '@lucide/vue'
 
 const appWindow = getCurrentWebviewWindow()
 const router = useRouter()
@@ -34,11 +34,11 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximized))
       aria-label="设置"
       @click="router.push('/settings')"
     >
-      <SvgIcon name="setting" color="currentColor" size="18px" />
+      <Settings :size="18" />
     </button>
-    <div class="controls">
+    <div class="controls" role="group" aria-label="窗口控制">
       <button class="minimize" title="最小化" aria-label="最小化" @click="appWindow.minimize()">
-        <SvgIcon name="window-minimize" />
+        <Minus :size="isMac ? 12 : 18" />
       </button>
       <button
         class="maximize"
@@ -46,10 +46,15 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximized))
         :aria-label="maximized ? '还原' : '最大化'"
         @click="appWindow.toggleMaximize()"
       >
-        <SvgIcon :name="maximized ? 'window-maximized' : 'window-maximize'" size="14px" />
+        <template v-if="isMac">
+          <Minimize2 v-if="maximized" :size="10" />
+          <Maximize2 v-else :size="10" />
+        </template>
+        <Copy v-else-if="maximized" :size="16" />
+        <Square v-else :size="14" />
       </button>
       <button class="close" title="隐藏到托盘" aria-label="隐藏到托盘" @click="appWindow.hide()">
-        <SvgIcon name="window-close" />
+        <X :size="isMac ? 12 : 20" />
       </button>
     </div>
   </header>
@@ -67,7 +72,7 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximized))
 .titlebar {
   flex: none;
   height: var(--titlebar-height);
-  padding: 0 14px 0 16px;
+  padding: 0 10px 0 16px;
   user-select: none;
   gap: 10px;
 }
@@ -85,63 +90,96 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximized))
 }
 
 .controls {
-  border-radius: 24px;
-  border: 1px solid var(--bd-color);
-  box-shadow: var(--shadow-edge-glow), var(--shadow);
-  background: var(--surface);
-  padding: 2px 4px;
+  flex: none;
   gap: 2px;
 }
 
-.controls button {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  justify-content: center;
+.titlebar:not(.mac) .controls::before {
+  content: '';
+  height: 16px;
+  width: 1px;
+  margin-right: 6px;
+  background: var(--bd-color);
 }
 
-.controls button:hover {
+.controls button {
+  width: 40px;
+  height: 32px;
+  border-radius: 8px;
+  justify-content: center;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.controls :deep(svg) {
+  stroke-width: 1.5;
+  transition:
+    transform 100ms ease,
+    opacity 120ms ease;
+}
+
+.controls :deep(.lucide-copy) {
+  scale: -1 1;
+}
+
+.controls button:active :deep(svg) {
+  transform: scale(0.88);
+}
+
+.titlebar:not(.mac) .controls button:hover {
   background: var(--bg-hover-fill);
 }
 
-.controls .close:hover {
-  background: #d9414b;
+.titlebar:not(.mac) .controls .close:hover {
+  background: #c42b3c;
   color: white;
 }
 
 .mac .controls {
   order: -1;
-  gap: 7px;
-  padding: 0 4px;
-  border: none;
-  box-shadow: none;
-  background: none;
-}
-
-.mac button.minimize {
-  background: #ffbc38;
-}
-.mac button.maximize {
-  background: #2ac841;
-}
-.mac button.close {
-  background: #ff5d5b;
-  order: -1;
+  gap: 0;
+  margin-left: -4px;
 }
 
 .mac .controls button {
-  height: 13px;
-  width: 13px;
+  position: relative;
+  width: 22px;
+  height: 28px;
   color: #30251e;
 }
 
-.mac .controls .svg-icon {
-  opacity: 0;
-  scale: 0.7;
+.mac .controls button::before {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 10%);
 }
 
-.mac .controls:hover .svg-icon,
-.mac button:focus-visible .svg-icon {
+.mac button.close {
+  order: -1;
+}
+
+.mac button.close::before {
+  background: #ff605c;
+}
+.mac button.minimize::before {
+  background: #ffbd44;
+}
+.mac button.maximize::before {
+  background: #2dcc4b;
+}
+
+.mac .controls :deep(svg) {
+  position: relative;
+  stroke-width: 1.3;
+  opacity: 0;
+}
+
+.mac .controls:hover :deep(svg),
+.mac .controls:focus-within :deep(svg) {
   opacity: 1;
 }
 </style>

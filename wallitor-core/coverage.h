@@ -50,9 +50,11 @@ namespace coverage {
         Rect client;
         bool maximizedHere;
         bool framed;
+        unsigned char opacity = 255;
     };
 
     constexpr Kind classify(Display display, Window window) {
+        if (window.opacity == 0) return Uncovered;
         // Auto-hiding the taskbar can give a normal maximized app the whole
         // screen. Retain its maximize state if the normal window frame remains.
         const bool normalMaximize = window.maximizedHere && window.framed &&
