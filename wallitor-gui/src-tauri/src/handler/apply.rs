@@ -70,7 +70,7 @@ impl Display {
 
 fn target_bounds(displays: &[Display], id: &str) -> Result<RECT, String> {
     let mut targets = displays.iter().filter(|d| id == SPAN || d.id == id);
-    let first = targets.next().ok_or("目标显示器已断开，请刷新显示器列表")?;
+    let first = targets.next().ok_or("wallitor:disconnected")?;
     let mut rect = first.bounds();
     for screen in targets {
         let next = screen.bounds();
@@ -80,7 +80,7 @@ fn target_bounds(displays: &[Display], id: &str) -> Result<RECT, String> {
         rect.bottom = rect.bottom.max(next.bottom);
     }
     if rect.right.checked_sub(rect.left).is_none() || rect.bottom.checked_sub(rect.top).is_none() {
-        return Err("显示器布局超出支持范围".into());
+        return Err("wallitor:layoutRange".into());
     }
     Ok(rect)
 }
@@ -101,7 +101,7 @@ impl PhysicalPixels {
                 return Ok(Self(old));
             }
         }
-        Err("无法读取显示器的物理像素尺寸".into())
+        Err("wallitor:displayPixels".into())
     }
 }
 
@@ -146,7 +146,7 @@ fn displays() -> Result<Vec<Display>, String> {
         )
     };
     if ok == 0 || displays.is_empty() {
-        return Err("无法获取显示器布局，请稍后重试".into());
+        return Err("wallitor:layoutFailed".into());
     }
     displays.sort_by(|a, b| (!a.primary, a.x, a.y, &a.id).cmp(&(!b.primary, b.x, b.y, &b.id)));
     Ok(displays)
@@ -233,18 +233,13 @@ impl Core {
     }
 
     fn open(path: &Path) -> Result<Self, String> {
-        let incompatible =
-            |err| format!("请使用随程序发布的 wallitor-core.dll，当前版本不兼容：{err}");
+        let incompatible = |err| format!("wallitor:incompatible|{err}");
         // SAFETY: use the DLL beside the executable. Its exported C functions use
         // Win32 HWND (pointer), BOOL (i32) and DWORD (u32). CORE keeps the DLL loaded
         // for the lifetime of the function pointers. A failed load can be retried.
         let core = unsafe {
-            let library = Library::new(path).map_err(|err| {
-                format!(
-                    "无法加载 {}，请检查 DLL 是否存在且架构匹配：{err}",
-                    path.display()
-                )
-            })?;
+            let library = Library::new(path)
+                .map_err(|err| format!("wallitor:missingDll|{} ({err})", path.display()))?;
             Self {
                 set_wallpaper: *library
                     .get::<SetWallpaper>("set_wallpaper_rect")
@@ -264,12 +259,12 @@ impl Core {
 
 fn player_handle(window: &tauri::WebviewWindow) -> Result<*mut c_void, String> {
     if player_suffix(window.label()).is_none() {
-        return Err("仅允许播放器调用桌面接口".into());
+        return Err("wallitor:playerOnly".into());
     }
     window
         .hwnd()
         .map(|handle| handle.0)
-        .map_err(|err| format!("无法获取播放器窗口：{err}"))
+        .map_err(|err| format!("wallitor:playerHandle|{err}"))
 }
 
 #[tauri::command]
@@ -280,14 +275,14 @@ pub async fn set_wallpaper(
     let hwnd = player_handle(&window)?;
     let core = Core::load()?;
     if (player_suffix(window.label()) == Some(SPAN)) != (display_id == SPAN) {
-        return Err("播放器与显示模式不匹配".into());
+        return Err("wallitor:modeMismatch".into());
     }
     let _dpi = PhysicalPixels::enter()?;
     let bounds = target_bounds(&displays()?, &display_id)?;
     // SAFETY: the DLL validates the calling HWND and borrows the physical RECT
     // only during the call. Web content cannot specify its own coordinates.
     if unsafe { (core.set_wallpaper)(hwnd, &bounds) } == 0 {
-        return Err("无法将播放器挂载到 Windows 桌面，请确认资源管理器运行正常后重试".into());
+        return Err("wallitor:desktopFailed".into());
     }
     Ok(true)
 }

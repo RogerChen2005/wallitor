@@ -2,15 +2,40 @@
 
 Wallitor plays local videos and self-contained HTML wallpapers behind the desktop icons on Windows. Search by title, file name, type or description, then choose a wallpaper from a cover card. Wallitor can pause playback when a fullscreen or maximized window covers the wallpaper. Closing the main window hides it to the system tray.
 
-[Releases](https://github.com/RogerChen2005/wallitor/releases) · [Native core and Rust migration assessment](docs/core-rust-assessment.md)
+[English](#install-and-upgrade) · [简体中文](#中文指南) · [Release 1.2.0](https://github.com/RogerChen2005/wallitor/releases/tag/1.2.0) · [Native core and Rust migration assessment](docs/core-rust-assessment.md)
 
-## Upgrading to 1.1.0
+## 中文指南
 
-Quit Wallitor from the system tray before updating. Replace **both** `wallitor-gui.exe` and `wallitor-core.dll` with the matching x64 build. Version 1.1.0 requires the new display placement and coverage functions. Keep the existing `resource` folder and `settings.json` beside the executable in a writable location.
+Wallitor 是 Windows 动态壁纸工具，支持本地视频和单文件 HTML。可给每块屏幕设置不同壁纸，也可以多屏同图或跨屏铺满。关闭主窗口后，程序会继续在系统托盘运行。
+
+### 下载与升级
+
+需要 WebView2 运行时和 x64 版 Microsoft Visual C++ 运行库。
+
+- [Windows x64 安装包](https://github.com/RogerChen2005/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64-setup.exe) 支持中文和英文安装向导，安装到当前用户目录。
+- [Windows x64 便携包](https://github.com/RogerChen2005/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64.zip) 解压到可写目录后运行 `wallitor-gui.exe`。请保留同目录的 `wallitor-core.dll`。
+- 升级前，从系统托盘选择 **退出**，备份程序目录内的 `settings.json` 和 `resource` 文件夹。便携版请同时替换 EXE 和 DLL。若更换目录，请把配置和壁纸库一起复制到新程序旁。
+
+### 切换语言与使用
+
+在右上角齿轮进入 **设置 → 常规 → 语言 / Language**，选择 **简体中文** 或 **English**。选择立即生效并写入 `settings.json`。新安装及旧配置缺少语言字段时默认中文。已有壁纸的名称、描述和轮换队列会保留。
+
+1. 选择 **添加壁纸**，导入本地视频、可信的 UTF-8 单文件 HTML（不超过 20 MiB），或试用内置示例。点击封面，选择 **应用壁纸**。
+2. 使用壁纸库上方的显示器菜单切换目标。打开 **轮换队列**，添加至少两张壁纸，设置 1–1440 分钟的间隔后选择 **开始轮换**。
+3. 在 **设置 → 性能** 分别控制全屏、最大化和电池供电时的暂停行为。全透明且整体透明度为零的覆盖层会被忽略。
+4. 设置文件损坏时，**备份并重置** 会先保存原始文件，再恢复默认偏好并清空队列。壁纸库会保留。
+
+## Install and upgrade
+
+Choose the [Windows x64 installer](https://github.com/RogerChen2005/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64-setup.exe) for a per-user installation or extract the [portable ZIP](https://github.com/RogerChen2005/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64.zip) to a writable folder and run `wallitor-gui.exe`. Both require WebView2 and the x64 Microsoft Visual C++ runtime.
+
+**Switch to English** using the gear in the top right, then **设置 → 常规 → 语言 / Language → English**. To switch back, go to **Settings → General → Language / 语言 → 简体中文**. Changes apply immediately, including the tray menu. The installer language applies to the wizard only. Wallitor defaults to Simplified Chinese when no supported preference is saved. Switching languages preserves wallpaper names, descriptions and queues.
+
+Before upgrading, choose **Quit** in the system tray and back up `resource` and `settings.json` beside the executable. For a portable upgrade, replace **both** `wallitor-gui.exe` and `wallitor-core.dll` with the matching x64 build. If you move to a new folder, copy your library and settings there too.
 
 - A failed switch leaves the previous wallpaper playing. Video playback depends on the codecs available in WebView2.
-- Use **停止播放** to stop the current wallpaper. Deleting a library entry removes its imported copy and cover, leaving the original source file intact.
-- If settings cannot be read, saving preferences and starting queues are disabled. Use **重试读取** after repairing the file. For a corrupt file, **备份并重置** saves the original bytes as `settings-*.json.bak` beside the executable before restoring default settings and empty queues. Your wallpaper library stays intact.
+- Use **Stop** to stop the current wallpaper. Deleting a library entry removes its imported copy and cover, leaving the original source file intact.
+- If settings cannot be read, saving preferences and starting queues are disabled. Use **Reload settings** after repairing the file. For a corrupt file, **Back up and reset** saves the original bytes as `settings-*.json.bak` beside the executable before restoring default settings and empty queues. Your wallpaper library stays intact.
 
 ## Displays and rotation
 
@@ -18,28 +43,28 @@ Use the display selector above the library cards to choose where the next wallpa
 
 | Target | Playback |
 | --- | --- |
-| 屏幕 1, 屏幕 2, … | Apply or stop a wallpaper on one display. Other displays keep their own players. |
-| 多屏同图 | Fit the same wallpaper to each display separately. Only the primary video player can produce sound. Playback clocks run independently. |
-| 跨屏铺满 | Stretch one desktop surface across the bounding rectangle of all displays. Gaps between offset displays hide parts of the image. |
+| Display 1, Display 2, … | Apply or stop a wallpaper on one display. Other displays keep their own players. |
+| Mirror displays | Fit the same wallpaper to each display separately. Only the primary video player can produce sound. Playback clocks run independently. |
+| Span displays | Stretch one desktop surface across the bounding rectangle of all displays. Gaps between offset displays hide parts of the image. |
 
-Switching between a spanned wallpaper and individual screens replaces the previous layout. Wallitor checks for changes to the display layout every ten seconds and when the main window regains focus. Use **刷新显示器** to check immediately. Queues use Windows device names, which can change when you move a monitor to another port.
+Switching between a spanned wallpaper and individual screens replaces the previous layout. Wallitor checks for changes to the display layout every ten seconds and when the main window regains focus. Use **Refresh displays** to check immediately. Queues use Windows device names, which can change when you move a monitor to another port.
 
-Open **轮换队列** or use the menu on a card to add wallpapers. Each display and each group mode has its own ordered list. Add at least two items, set a 1–1440 minute interval, and choose **开始轮换**. **下一张** skips ahead. **暂停轮换** keeps the current image. Enabled queues start again when Wallitor launches. A manual wallpaper choice or stop disables queues that control the same output. A missing or broken item is skipped. If all replacements fail, the player retains the current wallpaper.
+Open **Queue** or use the menu on a card to add wallpapers. Each display and each group mode has its own ordered list. Add at least two items, set a 1–1440 minute interval, and choose **Start rotation**. **Next** skips ahead. **Pause rotation** keeps the current image. Enabled queues start again when Wallitor launches. A manual wallpaper choice or stop disables queues that control the same output. A missing or broken item is skipped. If all replacements fail, the player retains the current wallpaper.
 
 ## Performance
 
-In **设置 → 性能**, enable **全屏时自动暂停** for fullscreen video and borderless games. **最大化时自动暂停** covers ordinary maximized windows. For example, keep only the first option enabled to play the wallpaper while working in a maximized editor.
+In **Settings → Performance**, enable **Pause for full-screen apps** for fullscreen video and borderless games. **Pause for maximized windows** covers ordinary maximized windows. For example, keep only the first option enabled to play the wallpaper while working in a maximized editor.
 
-Both options are enabled on a fresh install. Upgrading copies the previous automatic pause preference to both options. Changes apply to the current wallpaper immediately. Playback resumes once all enabled reasons clear. Turning both options off stops window polling.
+Both options are enabled on a fresh install. Upgrading a configuration with a single pause preference applies it to both options. Changes apply to the current wallpaper immediately. Playback resumes once all enabled reasons clear. Turning both options off stops window polling.
 
 Wallitor checks each player's display about once a second. A maximized application on a different display does not trigger a pause. Fully transparent overlays with zero global alpha are ignored. A maximized or fullscreen app behind such an overlay still counts. A spanned wallpaper pauses when every display meets an enabled condition.
 
-- **电池供电时暂停** is off by default. When enabled, battery power pauses playback and defers scheduled changes. Reconnecting power resumes playback once the other pause conditions clear. Unknown power status does not trigger a pause.
-- **帧率上限** defaults to unrestricted. Choose 15, 24, 30 or 60 FPS to limit HTML animation frame callbacks and video presentation. Video stays at normal speed and still decodes in WebView2. Drawing video into a canvas can add overhead. HTML timers and CSS animations run at their own rates.
+- **Pause on battery** is off by default. When enabled, battery power pauses playback and defers scheduled changes. Reconnecting power resumes playback once the other pause conditions clear. Unknown power status does not trigger a pause.
+- **Frame rate limit** defaults to unrestricted. Choose 15, 24, 30 or 60 FPS to limit HTML animation frame callbacks and video presentation. Video stays at normal speed and still decodes in WebView2. Drawing video into a canvas can add overhead. HTML timers and CSS animations run at their own rates.
 
 ## HTML wallpapers
 
-Open **添加壁纸**, pick a sample, then choose **添加到壁纸库**. Each sample is copied into the library with its cover. You can also open the files in [examples](examples) directly in a browser.
+Open **Add wallpaper**, pick a sample, then choose **Add to library**. Each sample is copied into the library with its cover. You can also open the files in [examples](examples) directly in a browser.
 
 | [卡冈图雅 · WebGL 2 with a Canvas fallback](examples/gargantua.html) | [海风渔村 · A harbor rendered in perspective](examples/fishing-village.html) |
 | --- | --- |
@@ -47,7 +72,7 @@ Open **添加壁纸**, pick a sample, then choose **添加到壁纸库**. Each s
 | [春溪垂钓 · A pixel art stream](examples/spring-creek.html) | [极光湖畔 · Northern lights](examples/aurora.html) |
 | ![Fishing under cherry blossoms](wallitor-gui/src/assets/examples/spring-creek.jpg) | ![An aurora above a mountain lake](wallitor-gui/src/assets/examples/aurora.jpg) |
 
-To import your own page, select **选择 HTML**. Only use trusted files. A wallpaper runs JavaScript inside a sandboxed frame and can still consume CPU and memory.
+To import your own page, select **Choose HTML**. Only use trusted files. A wallpaper runs JavaScript inside a sandboxed frame and can still consume CPU and memory.
 
 - Save a single UTF-8 `.html` or `.htm` file of up to 20 MiB. Inline scripts and styles. Embed images as data URLs or generate them in Canvas or WebGL. The player blocks external subresources and does not copy adjacent files.
 - Design for a full-screen, non-interactive view. Use `requestAnimationFrame` for drawing. Wallitor suspends these callbacks and pauses running CSS animations when automatic pause activates.
@@ -68,6 +93,10 @@ Copy-Item ..\wallitor-core\x64\Release\wallitor-core.dll src-tauri\target\releas
 ```
 
 Run `wallitor-gui\src-tauri\target\release\wallitor-gui.exe`. For development, create `src-tauri\target\debug` under `wallitor-gui`, copy the DLL there and run `pnpm tauri dev`.
+
+To package that build with a bilingual NSIS wizard, run `pnpm tauri bundle --bundles nsis --config src-tauri/installer.conf.json` from `wallitor-gui`. The installer includes the staged DLL and license files.
+
+The [message catalogs](wallitor-gui/src/i18n) share keys and named placeholders. Native commands and the player send error codes to the main window for translation. The language setting uses `zh-CN` or `en`.
 
 The title bar and favicon use [the SVG logo](wallitor-gui/src/assets/logo.svg). After editing the SVG, run `pnpm icons` from `wallitor-gui` to regenerate icons for the executable, main window and system tray. Interface controls use [Lucide](https://lucide.dev/). Include [its license](LICENSE-lucide.txt) with the portable files.
 

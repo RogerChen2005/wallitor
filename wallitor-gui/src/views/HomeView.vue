@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, errorMessage, locale, wallpaperCount } from '@/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
 import ApplyBar from '@/components/ApplyBar.vue'
@@ -59,7 +60,7 @@ const items = computed(() => {
   })
   return result.sort((a, b) => {
     if (sort.value === 'name')
-      return a.config.name.localeCompare(b.config.name, 'zh-CN', { numeric: true })
+      return a.config.name.localeCompare(b.config.name, locale.value, { numeric: true })
     const diff = a.config.info.created - b.config.info.created
     return sort.value === 'newest' ? -diff : diff
   })
@@ -72,7 +73,7 @@ async function refreshDisplays() {
   try {
     await store.refreshDisplays()
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error))
+    ElMessage.error(errorMessage(error))
   } finally {
     refreshing.value = false
   }
@@ -87,9 +88,9 @@ async function toggleQueued() {
   const ids = removing ? queue.ids.filter((item) => item !== id) : [...queue.ids, id]
   try {
     await store.saveQueue({ ...queue, ids, enabled: queue.enabled && ids.length >= 2 })
-    ElMessage.success(removing ? '已移出轮换队列' : '已加入轮换队列')
+    ElMessage.success(removing ? t('removed') : t('queued'))
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error))
+    ElMessage.error(errorMessage(error))
   }
 }
 
@@ -123,9 +124,9 @@ async function stop() {
   stopping.value = true
   try {
     await store.stopWallpaper()
-    ElMessage.success('已停止播放')
+    ElMessage.success(t('stopped'))
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error))
+    ElMessage.error(errorMessage(error))
   } finally {
     stopping.value = false
   }
@@ -135,21 +136,17 @@ async function remove(item?: Cell) {
   menu.value = undefined
   if (!item || busy.value) return
   if (store.isPlaying(item)) {
-    ElMessage.warning(`${store.playingOn(item)} 正在播放这张壁纸，请先停止播放或切换到其他壁纸。`)
+    ElMessage.warning(t('inUse', { target: store.playingOn(item) }))
     return
   }
   try {
-    await ElMessageBox.confirm(
-      `将永久删除「${item.config.name}」及其在壁纸库中的文件。原始文件不受影响。`,
-      '删除壁纸',
-      {
-        confirmButtonText: '删除',
-        cancelButtonText: '取消',
-        confirmButtonClass: 'el-button--danger',
-        closeIcon: X,
-        type: 'warning'
-      }
-    )
+    await ElMessageBox.confirm(t('deletePrompt', { name: item.config.name }), t('deleteTitle'), {
+      confirmButtonText: t('delete'),
+      cancelButtonText: t('cancel'),
+      confirmButtonClass: 'el-button--danger',
+      closeIcon: X,
+      type: 'warning'
+    })
   } catch {
     return
   }
@@ -157,9 +154,9 @@ async function remove(item?: Cell) {
   deleting.value = true
   try {
     await store.deleteWallpaper(item)
-    ElMessage.success('已删除壁纸')
+    ElMessage.success(t('deleted'))
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error))
+    ElMessage.error(errorMessage(error))
   } finally {
     deleting.value = false
   }
@@ -169,47 +166,48 @@ async function remove(item?: Cell) {
 <template>
   <main class="page library">
     <header class="toolbar">
-      <h1>壁纸库</h1>
+      <h1>{{ t('library') }}</h1>
       <span class="count" aria-live="polite">
-        <template v-if="keyword">{{ items.length }} / </template>{{ store.wpList.length }} 张
+        <template v-if="keyword">{{ items.length }} / </template
+        >{{ wallpaperCount(store.wpList.length) }}
       </span>
       <ElInput
         v-model="query"
         clearable
-        placeholder="搜索壁纸"
-        aria-label="搜索壁纸"
-        title="按标题、描述、文件名或类型（视频、HTML）搜索"
+        :placeholder="t('search')"
+        :aria-label="t('search')"
+        :title="t('searchHint')"
         class="search"
       >
         <template #prefix>
           <Search />
         </template>
       </ElInput>
-      <ElSelect :suffix-icon="ChevronDown" v-model="sort" aria-label="排序方式" class="sort">
-        <ElOption value="newest" label="最新添加" />
-        <ElOption value="oldest" label="最早添加" />
-        <ElOption value="name" label="按名称" />
+      <ElSelect :suffix-icon="ChevronDown" v-model="sort" :aria-label="t('sort')" class="sort">
+        <ElOption value="newest" :label="t('newest')" />
+        <ElOption value="oldest" :label="t('oldest')" />
+        <ElOption value="name" :label="t('byName')" />
       </ElSelect>
       <button
         class="icon-button"
-        title="刷新"
-        aria-label="刷新"
+        :title="t('refresh')"
+        :aria-label="t('refresh')"
         :disabled="busy"
         @click="store.loadWallpapers()"
       >
         <RefreshCw />
       </button>
       <ElButton type="primary" :disabled="busy" @click="openEditor()">
-        <Plus :size="18" />添加壁纸
+        <Plus :size="18" />{{ t('add') }}
       </ElButton>
     </header>
 
-    <section class="playback" aria-label="播放控制">
+    <section class="playback" :aria-label="t('controls')">
       <ElSelect
         class="target"
         :suffix-icon="ChevronDown"
-        aria-label="显示器 / 模式"
-        placeholder="选择显示器"
+        :aria-label="t('displayMode')"
+        :placeholder="t('chooseDisplay')"
         :model-value="store.targetId"
         :disabled="busy || !store.targets.length"
         @change="store.selectTarget($event)"
@@ -229,8 +227,8 @@ async function remove(item?: Cell) {
       </ElSelect>
       <button
         class="icon-button"
-        title="刷新显示器"
-        aria-label="刷新显示器"
+        :title="t('refreshDisplays')"
+        :aria-label="t('refreshDisplays')"
         :disabled="busy"
         @click="refreshDisplays"
       >
@@ -238,30 +236,30 @@ async function remove(item?: Cell) {
       </button>
       <div class="active-name" role="status">
         <span v-if="current" :title="current.config.name">
-          <span>正在播放</span> · {{ current.config.name }}
+          <span>{{ t('playing') }}</span> · {{ current.config.name }}
         </span>
-        <span v-else>{{ store.canStop ? '多屏播放中' : '尚未应用壁纸' }}</span>
+        <span v-else>{{ store.canStop ? t('multiPlaying') : t('idle') }}</span>
       </div>
       <ElButton v-if="store.canStop" :disabled="busy" :loading="stopping" @click="stop">
-        <CircleStop />停止播放
+        <CircleStop />{{ t('stop') }}
       </ElButton>
       <ElButton
-        aria-label="轮换队列"
+        :aria-label="t('queue')"
         :disabled="!store.settingsReady || store.loading || deleting || refreshing"
         :class="{ rotating: store.queue.enabled }"
         @click="showQueue = true"
       >
         <Repeat2 />
-        {{ store.queue.enabled ? '轮换中' : '轮换队列' }} · {{ store.queueItems.length }}
+        {{ store.queue.enabled ? t('rotating') : t('queue') }} · {{ store.queueItems.length }}
       </ElButton>
     </section>
     <div v-if="store.displayError" class="warning" role="alert">
       <span>{{ store.displayError }}</span>
-      <ElButton size="small" :disabled="busy" @click="refreshDisplays">重新检测</ElButton>
+      <ElButton size="small" :disabled="busy" @click="refreshDisplays">{{ t('detect') }}</ElButton>
     </div>
     <div v-if="store.queueError && !showQueue" class="warning" role="alert">
       <span>{{ store.queueError }}</span>
-      <ElButton size="small" @click="showQueue = true">查看队列</ElButton>
+      <ElButton size="small" @click="showQueue = true">{{ t('viewQueue') }}</ElButton>
     </div>
     <div
       v-if="store.loadError && store.wpList.length && !store.loading"
@@ -269,28 +267,30 @@ async function remove(item?: Cell) {
       role="alert"
     >
       <span>{{ store.loadError }}</span>
-      <ElButton size="small" :disabled="busy" @click="store.loadWallpapers()">重试</ElButton>
+      <ElButton size="small" :disabled="busy" @click="store.loadWallpapers()">{{
+        t('retry')
+      }}</ElButton>
     </div>
     <div v-if="store.loading || deleting" class="notice" role="status">
       <div class="spinner"></div>
-      {{ deleting ? '正在删除壁纸…' : '正在读取壁纸库…' }}
+      {{ deleting ? t('deleting') : t('loading') }}
     </div>
     <div v-else-if="store.loadError && !store.wpList.length" class="notice" role="alert">
-      <h2>读取壁纸库失败</h2>
+      <h2>{{ t('libraryFailed') }}</h2>
       <p>{{ store.loadError }}</p>
-      <ElButton @click="store.loadWallpapers()">重试</ElButton>
+      <ElButton @click="store.loadWallpapers()">{{ t('retry') }}</ElButton>
     </div>
     <div v-else-if="!store.wpList.length" class="notice">
       <img src="@/assets/landscape.svg" alt="" class="empty-art" />
-      <h2>添加第一张动态壁纸</h2>
-      <p>选择本地视频或单文件 HTML，自定义封面和标题。</p>
-      <ElButton type="primary" @click="openEditor()">添加第一张壁纸</ElButton>
+      <h2>{{ t('welcome') }}</h2>
+      <p>{{ t('welcomeHint') }}</p>
+      <ElButton type="primary" @click="openEditor()">{{ t('first') }}</ElButton>
     </div>
     <div v-else-if="!items.length" class="notice">
-      <h2>没有找到匹配的壁纸</h2>
-      <ElButton @click="query = ''">清空搜索</ElButton>
+      <h2>{{ t('noResults') }}</h2>
+      <ElButton @click="query = ''">{{ t('clearSearch') }}</ElButton>
     </div>
-    <section v-else class="cards" aria-label="壁纸列表">
+    <section v-else class="cards" :aria-label="t('wallpapers')">
       <ItemCard
         v-for="item in items"
         :key="item.path"
@@ -306,17 +306,19 @@ async function remove(item?: Cell) {
         v-if="store.canStop && selected.path === store.currentPath"
         :icon="CircleStop"
         @click="stop"
-        >停止播放</CRMenuCell
+        >{{ t('stop') }}</CRMenuCell
       >
       <CRMenuCell
         v-if="store.targetId && store.settingsReady"
         :icon="inQueue ? ListMinus : ListPlus"
         @click="toggleQueued"
       >
-        {{ inQueue ? '移出轮换队列' : '加入轮换队列' }}
+        {{ inQueue ? t('fromQueue') : t('toQueue') }}
       </CRMenuCell>
-      <CRMenuCell :icon="Pencil" @click="openEditor(selected)">编辑</CRMenuCell>
-      <CRMenuCell :icon="Trash2" class="danger" @click="remove(selected)">删除</CRMenuCell>
+      <CRMenuCell :icon="Pencil" @click="openEditor(selected)">{{ t('edit') }}</CRMenuCell>
+      <CRMenuCell :icon="Trash2" class="danger" @click="remove(selected)">{{
+        t('delete')
+      }}</CRMenuCell>
     </CRMenu>
     <ApplyBar
       v-if="applying && selected"
@@ -366,6 +368,10 @@ async function remove(item?: Cell) {
 
 .target {
   width: 174px;
+}
+
+.target:lang(en) {
+  width: 208px;
 }
 
 .target-detail {
@@ -421,6 +427,10 @@ async function remove(item?: Cell) {
 
 .search {
   width: clamp(145px, 21vw, 300px);
+}
+
+.search:lang(en) {
+  width: clamp(200px, 25vw, 300px);
 }
 
 .sort {

@@ -1,4 +1,5 @@
-import { ref } from 'vue'
+import { t, errorMessage, locale } from '@/i18n'
+import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
@@ -35,7 +36,7 @@ async function loadCell([path, files]: [string, Resource]): Promise<Cell> {
     !Number.isFinite(config.info.created) ||
     typeof config.option?.mute !== 'boolean'
   ) {
-    throw new Error('壁纸配置不完整')
+    throw new Error(t('badConfig'))
   }
 
   const preview = Object.keys(files).find((name) => /^preview\.(jpe?g|png|gif|webp)$/i.test(name))
@@ -51,7 +52,11 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   const wpList = ref<Cell[]>([])
   const loading = ref(false)
   const applying = ref(false)
-  const loadError = ref('')
+  const failure = shallowRef<unknown>('')
+  const unreadable = ref(0)
+  const loadError = computed(() =>
+    unreadable.value ? t('unreadable', { count: unreadable.value }) : errorMessage(failure.value)
+  )
   const settings = ref<Settings>({
     title_bar: 'win',
     auto_pause: true,
@@ -60,7 +65,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     pause_battery: false,
     fps_limit: 0,
     queues: {},
-    version: '1.1.0'
+    language: 'zh-CN',
+    version: '1.2.0'
   })
 
   const desktop = createDesktop(
@@ -78,15 +84,16 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   }
 
   function requireSettings() {
-    if (!settingsReady.value) throw new Error('请先成功读取设置')
+    if (!settingsReady.value) throw new Error(t('settingsRequired'))
   }
 
   async function persist(next: Settings) {
     requireSettings()
     if (!(await invoke<boolean>('set_settings', { settings: next }))) {
-      throw new Error('无法写入设置文件')
+      throw new Error(t('writeSettings'))
     }
     settings.value = next
+    locale.value = next.language
   }
 
   const rotation = createRotation({
@@ -109,8 +116,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   })
 
   function checkIdle() {
-    if (applying.value || busy || rotation.queueBusy.value)
-      throw new Error('正在处理壁纸，请稍后再试')
+    if (applying.value || busy || rotation.queueBusy.value) throw new Error(t('busy'))
   }
 
   async function refreshDisplays() {
@@ -127,7 +133,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
         busy = false
       }
     } catch (error) {
-      desktop.displayError.value = error instanceof Error ? error.message : String(error)
+      desktop.displayError.value = error
     } finally {
       refreshing = false
     }
@@ -137,7 +143,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   async function loadWallpapers() {
     const current = ++generation
     loading.value = true
-    loadError.value = ''
+    failure.value = ''
+    unreadable.value = 0
     try {
       const resource: ResourceDir = JSON.parse(await invoke<string>('read_resource_dir'))
       const entries = Object.entries(resource.files)
@@ -153,10 +160,9 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       wpList.value = items
       libraryReady = true
       rotation.sync()
-      if (items.length < entries.length)
-        loadError.value = `有 ${entries.length - items.length} 个壁纸配置无法读取`
+      unreadable.value = entries.length - items.length
     } catch (error) {
-      if (current === generation) loadError.value = String(error)
+      if (current === generation) failure.value = error
     } finally {
       if (current === generation) loading.value = false
     }
@@ -164,11 +170,11 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
 
   async function deleteWallpaper(cell: Cell) {
     checkIdle()
-    if (desktop.isPlaying(cell)) throw new Error('请先停止播放或切换到其他壁纸')
+    if (desktop.isPlaying(cell)) throw new Error(t('stopFirst'))
     const id = wallpaperId(cell.path)
     busy = true
     try {
-      if (!(await invoke<boolean>('del_folder', { id }))) throw new Error('删除失败')
+      if (!(await invoke<boolean>('del_folder', { id }))) throw new Error(t('deleteFailed'))
       try {
         await rotation.forget(id)
       } finally {
@@ -206,6 +212,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   async function loadSettings() {
     settingsReady.value = false
     const loaded: Settings = JSON.parse(await invoke<string>('get_settings'))
+    if (loaded.language !== 'en') loaded.language = 'zh-CN'
+    locale.value = loaded.language
     loaded.auto_start = await isEnabled().catch(() => loaded.auto_start)
     await desktop.setPolicy(pausePolicy(loaded))
     settings.value = loaded
@@ -250,7 +258,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     targetId: desktop.targetId,
     targetLabel: desktop.targetLabel,
     selectTarget: desktop.selectTarget,
-    displayError: desktop.displayError,
+    displayError: computed(() => errorMessage(desktop.displayError.value)),
     refreshDisplays,
     isPlaying: desktop.isPlaying,
     playingOn: desktop.playingOn,

@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { onBeforeMount, onUnmounted, ref } from 'vue'
+import { t, errorMessage, locale } from '@/i18n'
+import { onBeforeMount, onUnmounted, ref, watchEffect } from 'vue'
+import en from 'element-plus/es/locale/lang/en'
+import zhCN from 'element-plus/es/locale/lang/zh-cn'
 import { invoke } from '@tauri-apps/api/core'
 import { setLucideProps, X } from '@lucide/vue'
 import { RouterView } from 'vue-router'
-import { ElButton, ElMessage, ElMessageBox } from 'element-plus'
+import { ElButton, ElConfigProvider, ElMessage, ElMessageBox } from 'element-plus'
 import TitleBar from '@/components/TitleBar.vue'
 import { useWallpaperStore } from '@/store'
 
@@ -12,6 +15,9 @@ const theme = window.matchMedia('(prefers-color-scheme: dark)')
 const store = useWallpaperStore()
 const settingsError = ref('')
 const restoring = ref(false)
+watchEffect(() => {
+  document.documentElement.lang = locale.value
+})
 let refreshTimer: number | undefined
 function updateTheme() {
   document.documentElement.classList.toggle('dark', theme.matches)
@@ -22,19 +28,20 @@ async function loadSettings(reset = false) {
   restoring.value = true
   try {
     if (reset) {
-      const confirmed = await ElMessageBox.confirm(
-        '将先在程序目录备份损坏的 settings.json，再恢复默认偏好并清空轮换队列。壁纸库不受影响。',
-        '备份并重置设置',
-        { confirmButtonText: '备份并重置', cancelButtonText: '取消', type: 'warning', closeIcon: X }
-      ).catch(() => false)
+      const confirmed = await ElMessageBox.confirm(t('resetPrompt'), t('resetTitle'), {
+        confirmButtonText: t('reset'),
+        cancelButtonText: t('cancel'),
+        type: 'warning',
+        closeIcon: X
+      }).catch(() => false)
       if (!confirmed) return
       const backup = await invoke<string>('reset_invalid_settings')
-      ElMessage.success('原设置已备份到 ' + backup)
+      ElMessage.success(t('backupSaved', { path: backup }))
     }
     await store.loadSettings()
     settingsError.value = ''
   } catch (error) {
-    settingsError.value = error instanceof Error ? error.message : String(error)
+    settingsError.value = errorMessage(error)
   } finally {
     restoring.value = false
   }
@@ -56,13 +63,19 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <TitleBar />
-  <section v-if="settingsError" class="settings-error" role="alert">
-    <span>设置暂不可用，已暂停保存和轮换。{{ settingsError }}</span>
-    <ElButton size="small" :disabled="restoring" @click="loadSettings()">重试读取</ElButton>
-    <ElButton size="small" :disabled="restoring" @click="loadSettings(true)">备份并重置</ElButton>
-  </section>
-  <RouterView />
+  <ElConfigProvider :locale="locale === 'en' ? en : zhCN">
+    <TitleBar />
+    <section v-if="settingsError" class="settings-error" role="alert">
+      <span>{{ t('settingsUnavailable') }} {{ settingsError }}</span>
+      <ElButton size="small" :disabled="restoring" @click="loadSettings()">{{
+        t('retrySettings')
+      }}</ElButton>
+      <ElButton size="small" :disabled="restoring" @click="loadSettings(true)">{{
+        t('reset')
+      }}</ElButton>
+    </section>
+    <RouterView v-if="store.settingsReady || settingsError" />
+  </ElConfigProvider>
 </template>
 
 <style scoped>

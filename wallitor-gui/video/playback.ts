@@ -23,7 +23,7 @@ const player = new WallpaperPlayer(
 
 async function attach(displayId: string) {
   if (!(await invoke<boolean>('set_wallpaper', { displayId }))) {
-    throw new Error('无法将播放器挂载到桌面')
+    throw new Error('wallitor:attach')
   }
 }
 
@@ -64,6 +64,6 @@ async function start() {
 }
 
 void start().catch(async (error) => {
-  console.error('播放器初始化失败', error)
+  console.error('Player initialization failed', error)
   await current.destroy()
 })

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, errorMessage, locale, wallpaperCount } from '@/i18n'
 import { computed, ref } from 'vue'
 import { ElButton, ElDrawer, ElInputNumber, ElOption, ElSelect } from 'element-plus'
 import { useWallpaperStore } from '@/store'
@@ -24,7 +25,7 @@ const available = computed(() => {
 })
 const nextTime = computed(() => {
   if (!store.queue.enabled || !store.queueNextAt) return ''
-  return new Date(store.queueNextAt).toLocaleString('zh-CN', {
+  return new Date(store.queueNextAt).toLocaleString(locale.value, {
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',
@@ -40,7 +41,7 @@ async function run(action: () => Promise<void>) {
   try {
     await action()
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : String(reason)
+    error.value = errorMessage(reason)
   } finally {
     pending.value = false
   }
@@ -86,25 +87,30 @@ function remove(id: string) {
     @closed="emit('close')"
   >
     <template #header="{ close, titleId, titleClass }">
-      <h2 :id="titleId" :class="titleClass">轮换队列</h2>
-      <button class="icon-button" aria-label="关闭轮换队列" @click="close">
+      <h2 :id="titleId" :class="titleClass">{{ t('queue') }}</h2>
+      <button class="icon-button" :aria-label="t('closeQueue')" @click="close">
         <X :size="18" />
       </button>
     </template>
     <div class="summary">
       <strong>{{ store.targetLabel }}</strong>
       <span
-        >{{ store.queueItems.length }} 张 · {{ store.queue.enabled ? '轮换中' : '未启用' }}</span
+        >{{ wallpaperCount(store.queueItems.length) }} ·
+        {{ store.queue.enabled ? t('rotating') : t('off') }}</span
       >
     </div>
     <div class="add">
       <ElSelect
-        aria-label="添加到队列"
+        :aria-label="t('addToQueue')"
         :suffix-icon="ChevronDown"
         filterable
         :model-value="''"
         :placeholder="
-          !store.wpList.length ? '壁纸库为空' : available.length ? '添加到队列' : '已添加全部壁纸'
+          !store.wpList.length
+            ? t('emptyLibrary')
+            : available.length
+              ? t('addToQueue')
+              : t('allQueued')
         "
         :disabled="busy || !available.length"
         @change="add"
@@ -117,7 +123,7 @@ function remove(id: string) {
         />
       </ElSelect>
     </div>
-    <ol v-if="rows.length" aria-label="轮换顺序">
+    <ol v-if="rows.length" :aria-label="t('order')">
       <li
         v-for="({ id, cell }, index) in rows"
         :key="id"
@@ -128,13 +134,13 @@ function remove(id: string) {
           <WallpaperCover v-if="cell" :cell="cell" />
         </div>
         <div class="info">
-          <span :title="cell?.config.name">{{ cell?.config.name || '壁纸不可用' }}</span>
-          <small v-if="cell && cell.path === store.currentPath">正在播放</small>
+          <span :title="cell?.config.name">{{ cell?.config.name || t('unavailable') }}</span>
+          <small v-if="cell && cell.path === store.currentPath">{{ t('playing') }}</small>
         </div>
         <button
           class="icon-button"
-          title="上移"
-          :aria-label="`上移 ${cell?.config.name || id}`"
+          :title="t('up')"
+          :aria-label="t('moveUp', { name: cell?.config.name || id })"
           :disabled="busy || !index"
           @click="move(index, -1)"
         >
@@ -142,8 +148,8 @@ function remove(id: string) {
         </button>
         <button
           class="icon-button"
-          title="下移"
-          :aria-label="`下移 ${cell?.config.name || id}`"
+          :title="t('down')"
+          :aria-label="t('moveDown', { name: cell?.config.name || id })"
           :disabled="busy || index === rows.length - 1"
           @click="move(index, 1)"
         >
@@ -151,8 +157,8 @@ function remove(id: string) {
         </button>
         <button
           class="icon-button remove"
-          title="移出队列"
-          :aria-label="`移出 ${cell?.config.name || id}`"
+          :title="t('remove')"
+          :aria-label="t('removeItem', { name: cell?.config.name || id })"
           :disabled="busy"
           @click="remove(id)"
         >
@@ -161,13 +167,9 @@ function remove(id: string) {
       </li>
     </ol>
     <div v-else class="empty">
-      <h2>队列为空</h2>
+      <h2>{{ t('emptyQueue') }}</h2>
       <p>
-        {{
-          store.wpList.length
-            ? '从上方选择壁纸，也可以在壁纸卡片的菜单中加入队列。'
-            : '请先在壁纸库中添加视频或 HTML 壁纸。'
-        }}
+        {{ store.wpList.length ? t('queueHint') : t('queueFirst') }}
       </p>
     </div>
     <template #footer>
@@ -175,10 +177,10 @@ function remove(id: string) {
         {{ error || store.queueError }}
       </p>
       <div class="interval">
-        <label for="rotation-minutes">轮换间隔</label>
+        <label for="rotation-minutes">{{ t('interval') }}</label>
         <ElInputNumber
           id="rotation-minutes"
-          aria-label="轮换间隔"
+          :aria-label="t('interval')"
           controls-position="right"
           :model-value="store.queue.interval"
           :min="1"
@@ -188,22 +190,22 @@ function remove(id: string) {
           :disabled="busy"
           @change="changeInterval"
         />
-        分钟
+        {{ store.queue.interval === 1 ? t('minute') : t('minutes') }}
       </div>
       <p class="schedule" role="status">
-        <template v-if="!ready">至少添加 2 张壁纸即可轮换。</template>
-        <template v-else-if="nextTime">下一次轮换 · {{ nextTime }}</template>
-        <template v-else>按列表顺序循环播放，设置会自动保存。</template>
+        <template v-if="!ready">{{ t('needTwo') }}</template>
+        <template v-else-if="nextTime">{{ t('nextTime', { time: nextTime }) }}</template>
+        <template v-else>{{ t('autoSave') }}</template>
       </p>
-      <ElButton :disabled="busy || !ready" @click="run(() => store.advanceQueue())"
-        >下一张</ElButton
-      >
+      <ElButton :disabled="busy || !ready" @click="run(() => store.advanceQueue())">{{
+        t('next')
+      }}</ElButton>
       <ElButton
         type="primary"
         :disabled="busy || (!ready && !store.queue.enabled)"
         @click="save({ enabled: !store.queue.enabled })"
       >
-        {{ store.queue.enabled ? '暂停轮换' : '开始轮换' }}
+        {{ store.queue.enabled ? t('pauseRotation') : t('startRotation') }}
       </ElButton>
     </template>
   </ElDrawer>

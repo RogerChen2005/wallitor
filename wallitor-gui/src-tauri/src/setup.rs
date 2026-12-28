@@ -31,6 +31,7 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     }
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&quit])?;
+    app.manage(quit);
     let icon = app.default_window_icon().ok_or("No application icon")?;
     win.set_icon(icon.clone())?;
     TrayIconBuilder::new()

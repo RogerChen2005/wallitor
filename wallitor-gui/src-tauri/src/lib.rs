@@ -32,7 +32,7 @@ pub fn run() {
             // Tauri capability globs constrain the prefix, but their trailing
             // wildcard cannot restrict every character in the player suffix.
             if label != "main" && handler::apply::player_suffix(label).is_none() {
-                invoke.resolver.reject("无效的播放器窗口");
+                invoke.resolver.reject("wallitor:invalidPlayer");
                 return true;
             }
             commands(invoke)

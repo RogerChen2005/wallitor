@@ -52,7 +52,10 @@ export interface RotationQueue {
   enabled: boolean
 }
 
+export type Language = 'zh-CN' | 'en'
+
 export interface Settings {
+  language: Language
   title_bar: 'win' | 'mac'
   auto_start: boolean
   auto_pause: boolean

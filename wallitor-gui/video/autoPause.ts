@@ -59,7 +59,8 @@ export class AutoPause {
     }
 
     const failure = [windows, power].find((result) => result.status === 'rejected')
-    if (failure && !this.retrying) console.error('无法检查暂停条件，将稍后重试', failure.reason)
+    if (failure && !this.retrying)
+      console.error('Failed to check pause rules. Retrying later.', failure.reason)
     this.retrying = !!failure
     const coverage = windows.status === 'fulfilled' ? windows.value : null
     const onBattery = power.status === 'fulfilled' && power.value?.onBattery === true
@@ -81,7 +82,7 @@ export class AutoPause {
     if (!this.pausedByUs) return
     this.pausedByUs = false
     if (this.surface.paused) {
-      void this.surface.play().catch((error) => console.error('无法恢复播放', error))
+      void this.surface.play().catch((error) => console.error('Failed to resume playback', error))
     }
   }
 

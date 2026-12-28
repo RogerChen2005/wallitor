@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 pub(crate) const IMPORT_PREFIX: &str = ".wallitor-import-";
 
 pub fn get_absolute_path(path: &str) -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("无法定位应用程序：{e}"))?;
-    let dir = exe.parent().ok_or("无法定位应用目录")?;
+    let exe = std::env::current_exe().map_err(|e| format!("wallitor:locateApp|{e}"))?;
+    let dir = exe.parent().ok_or("wallitor:locateFolder")?;
     Ok(dir.join(path))
 }
 
@@ -29,7 +29,7 @@ pub(crate) fn local_metadata(path: &Path) -> io::Result<fs::Metadata> {
     if is_link {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "资源库不支持链接",
+            "wallitor:links",
         ));
     }
     Ok(metadata)
@@ -37,8 +37,8 @@ pub(crate) fn local_metadata(path: &Path) -> io::Result<fs::Metadata> {
 
 fn resource_dir() -> Result<PathBuf, String> {
     let root = get_absolute_path("resource")?;
-    fs::create_dir_all(&root).map_err(|e| format!("无法创建资源库：{e}"))?;
-    local_metadata(&root).map_err(|e| format!("无法访问资源库：{e}"))?;
+    fs::create_dir_all(&root).map_err(|e| format!("wallitor:createLibrary|{e}"))?;
+    local_metadata(&root).map_err(|e| format!("wallitor:accessLibrary|{e}"))?;
     Ok(root)
 }
 

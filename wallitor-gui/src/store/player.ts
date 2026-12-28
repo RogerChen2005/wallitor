@@ -1,3 +1,4 @@
+import { t, errorMessage } from '@/i18n'
 import { emitTo, listen } from '@tauri-apps/api/event'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import {
@@ -38,11 +39,11 @@ async function acknowledge(
     target: 'main'
   })
   const fail = (error: string) => complete({ error })
-  const timer = setTimeout(() => fail('播放器响应超时，请重试'), timeout + 1000)
+  const timer = setTimeout(() => fail(t('playerTimeout')), timeout + 1000)
   try {
     await send(reply, fail)
     const { error } = await response
-    if (error) throw new Error(error)
+    if (error) throw new Error(errorMessage(error))
   } finally {
     clearTimeout(timer)
     unlisten()
@@ -100,11 +101,11 @@ export async function switchWallpaper(
         transparent: true
       })
       await created.once('tauri://error', ({ payload }) =>
-        fail(`无法创建播放器，${String(payload)}`)
+        fail(t('createPlayer', { reason: String(payload) }))
       )
       await created.once('tauri://destroyed', () => {
         onClosed()
-        fail('播放器已关闭')
+        fail(t('playerClosed'))
       })
     })
   } catch (error) {

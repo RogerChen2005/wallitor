@@ -49,6 +49,6 @@ export interface PlaybackResult {
 
 export function wallpaperId(path: string): string {
   const id = path.split(/[\\/]/).pop()
-  if (!id) throw new Error('无效的壁纸目录')
+  if (!id) throw new Error('wallitor:invalidDir')
   return id
 }

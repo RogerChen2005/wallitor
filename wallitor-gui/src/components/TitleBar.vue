@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useRouter } from 'vue-router'
@@ -30,20 +31,25 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximized))
     <button
       id="titlebar-settings"
       class="icon-button"
-      title="设置"
-      aria-label="设置"
+      :title="t('settings')"
+      :aria-label="t('settings')"
       @click="router.push('/settings')"
     >
       <Settings :size="18" />
     </button>
-    <div class="controls" role="group" aria-label="窗口控制">
-      <button class="minimize" title="最小化" aria-label="最小化" @click="appWindow.minimize()">
+    <div class="controls" role="group" :aria-label="t('windowControls')">
+      <button
+        class="minimize"
+        :title="t('minimize')"
+        :aria-label="t('minimize')"
+        @click="appWindow.minimize()"
+      >
         <Minus :size="isMac ? 12 : 18" />
       </button>
       <button
         class="maximize"
-        :title="maximized ? '还原' : '最大化'"
-        :aria-label="maximized ? '还原' : '最大化'"
+        :title="maximized ? t('restore') : t('maximize')"
+        :aria-label="maximized ? t('restore') : t('maximize')"
         @click="appWindow.toggleMaximize()"
       >
         <template v-if="isMac">
@@ -53,7 +59,7 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximized))
         <Copy v-else-if="maximized" :size="16" />
         <Square v-else :size="14" />
       </button>
-      <button class="close" title="隐藏到托盘" aria-label="隐藏到托盘" @click="appWindow.hide()">
+      <button class="close" :title="t('hide')" :aria-label="t('hide')" @click="appWindow.hide()">
         <X :size="isMac ? 12 : 20" />
       </button>
     </div>

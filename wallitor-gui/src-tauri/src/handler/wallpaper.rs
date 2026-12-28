@@ -43,24 +43,24 @@ fn single_name(name: &str) -> bool {
 // Always resolve the requested entry from the library, never an arbitrary path.
 fn open_entry(root: &Path, id: &str) -> Result<(PathBuf, Config), String> {
     if !single_name(id) || id.starts_with(IMPORT_PREFIX) {
-        return Err("壁纸 ID 必须是单个目录名".into());
+        return Err("wallitor:badId".into());
     }
     let dir = root.join(id);
     if !local_metadata(&dir).is_ok_and(|m| m.is_dir()) {
-        return Err("壁纸目录不存在或不是普通目录".into());
+        return Err("wallitor:missingFolder".into());
     }
     let path = dir.join("config.json");
     if !local_metadata(&path).is_ok_and(|m| m.is_file()) {
-        return Err("该目录缺少有效的壁纸配置".into());
+        return Err("wallitor:missingConfig".into());
     }
-    let data = fs::read(path).map_err(|e| format!("无法读取壁纸配置：{e}"))?;
-    let config = serde_json::from_slice(&data).map_err(|e| format!("壁纸配置格式有误：{e}"))?;
+    let data = fs::read(path).map_err(|e| format!("wallitor:readConfig|{e}"))?;
+    let config = serde_json::from_slice(&data).map_err(|e| format!("wallitor:parseConfig|{e}"))?;
     Ok((dir, config))
 }
 
 pub(super) fn delete(root: &Path, id: &str) -> Result<(), String> {
     let (dir, _) = open_entry(root, id)?;
-    fs::remove_dir_all(dir).map_err(|e| format!("无法删除壁纸：{e}"))
+    fs::remove_dir_all(dir).map_err(|e| format!("wallitor:deleteFile|{e}"))
 }
 
 fn preview_extension(path: &Path) -> Option<String> {
@@ -70,7 +70,7 @@ fn preview_extension(path: &Path) -> Option<String> {
 
 fn stage_preview(source: &Path, staging: &Path) -> io::Result<String> {
     let ext = preview_extension(source)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "封面格式不受支持"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "wallitor:badCover"))?;
     let name = format!("preview.{ext}");
     fs::copy(source, staging.join(&name))?;
     Ok(name)
@@ -89,7 +89,7 @@ fn media_type(path: &Path) -> Option<&'static str> {
 // Apply the same checks when opening an imported page that may have changed on disk.
 fn read_html(path: &Path) -> io::Result<Vec<u8>> {
     let file = fs::File::open(path)?;
-    let too_large = || io::Error::new(io::ErrorKind::InvalidData, "HTML 壁纸不能超过 20 MiB");
+    let too_large = || io::Error::new(io::ErrorKind::InvalidData, "wallitor:htmlSize");
     if file.metadata()?.len() > MAX_HTML_BYTES {
         return Err(too_large());
     }
@@ -99,11 +99,11 @@ fn read_html(path: &Path) -> io::Result<Vec<u8>> {
         return Err(too_large());
     }
     let text = std::str::from_utf8(&bytes)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "HTML 壁纸必须使用 UTF-8 编码"))?;
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "wallitor:htmlEncoding"))?;
     if text.trim_start_matches('\u{feff}').trim().is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "HTML 壁纸内容为空",
+            "wallitor:emptyHtml",
         ));
     }
     Ok(bytes)
@@ -113,24 +113,24 @@ fn read_media(root: &Path, id: &str) -> Result<Vec<u8>, String> {
     let (dir, config) = open_entry(root, id)?;
     let filename = &config.info.entry_point;
     if !single_name(filename) {
-        return Err("壁纸入口必须是单个文件名".into());
+        return Err("wallitor:badEntry".into());
     }
     let kind = media_type(Path::new(filename))
         .filter(|kind| kind.eq_ignore_ascii_case(&config.info.media_type))
-        .ok_or("壁纸格式不受支持或与配置不匹配")?;
+        .ok_or("wallitor:mismatch")?;
     let res = dir.join("res");
     let media = res.join(filename);
     if !local_metadata(&res).is_ok_and(|m| m.is_dir())
         || !local_metadata(&media).is_ok_and(|m| m.is_file())
     {
-        return Err("壁纸文件不存在或不是普通文件".into());
+        return Err("wallitor:missingFile".into());
     }
     if kind == "html" {
         read_html(&media)
     } else {
         fs::read(media)
     }
-    .map_err(|e| format!("无法读取壁纸：{e}"))
+    .map_err(|e| format!("wallitor:readWallpaper|{e}"))
 }
 
 #[tauri::command]
@@ -156,7 +156,7 @@ fn sample_files(filename: &str) -> io::Result<(&'static [u8], &'static [u8])> {
         "aurora.html" => sample!("aurora"),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "未知的示例壁纸",
+            "wallitor:unknownSample",
         )),
     }
 }
@@ -165,12 +165,12 @@ fn import(root: &Path, info: AddInfo) -> io::Result<()> {
     let sample = info.sample.then(|| sample_files(&info.media)).transpose()?;
     let media = Path::new(&info.media);
     let kind = media_type(media)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "壁纸格式不受支持"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "wallitor:badType"))?;
     let filename = media
         .file_name()
         .and_then(|name| name.to_str())
         .filter(|name| single_name(name))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "壁纸文件名无效"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "wallitor:badName"))?;
     let staging = tempfile::Builder::new()
         .prefix(IMPORT_PREFIX)
         .tempdir_in(root)?;
@@ -271,7 +271,7 @@ fn save_edit(dir: &Path, config: &Config, preview: &str) -> io::Result<()> {
 fn edit(root: &Path, info: EditInfo) -> Result<(), String> {
     let path = Path::new(&info.path);
     if path.parent() != Some(root) {
-        return Err("壁纸不在资源库中".into());
+        return Err("wallitor:missingWallpaper".into());
     }
     let id = path
         .file_name()
@@ -377,7 +377,9 @@ mod tests {
                 .unwrap()
                 .set_len(MAX_HTML_BYTES + 1)
                 .unwrap();
-            assert!(read_media(root.path(), id).unwrap_err().contains("20 MiB"));
+            assert!(read_media(root.path(), id)
+                .unwrap_err()
+                .contains("wallitor:htmlSize"));
         }
     }
 
@@ -397,7 +399,7 @@ mod tests {
         assert!(import(root.path(), add_info(&page))
             .unwrap_err()
             .to_string()
-            .contains("20 MiB"));
+            .contains("wallitor:htmlSize"));
         let unsupported = source.path().join("index.html.txt");
         fs::write(&unsupported, "text").unwrap();
         assert!(import(root.path(), add_info(&unsupported)).is_err());
