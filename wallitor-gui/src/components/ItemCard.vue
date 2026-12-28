@@ -16,16 +16,13 @@
       title="更多操作"
       @click="menu"
     >
-      <svg viewBox="0 0 20 20" width="20" fill="currentColor" aria-hidden="true">
-        <circle cx="4" cy="10" r="1.6" />
-        <circle cx="10" cy="10" r="1.6" />
-        <circle cx="16" cy="10" r="1.6" />
-      </svg>
+      <Ellipsis :size="20" />
     </button>
   </article>
 </template>
 
 <script setup lang="ts">
+import { Ellipsis } from '@lucide/vue'
 import WallpaperCover from './WallpaperCover.vue'
 import type { Cell } from '@/ts/types'
 

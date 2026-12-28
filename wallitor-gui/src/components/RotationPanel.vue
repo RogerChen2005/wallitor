@@ -4,7 +4,7 @@ import { ElButton, ElDrawer, ElInputNumber, ElOption, ElSelect } from 'element-p
 import { useWallpaperStore } from '@/store'
 import { wallpaperId } from '@/ts/playback'
 import type { RotationQueue } from '@/ts/types'
-import SvgIcon from './SvgIcon.vue'
+import { ChevronDown, ChevronUp, X } from '@lucide/vue'
 import WallpaperCover from './WallpaperCover.vue'
 
 const emit = defineEmits<{ close: [] }>()
@@ -81,10 +81,16 @@ function remove(id: string) {
   <ElDrawer
     v-model="visible"
     class="wallitor-drawer"
-    title="轮换队列"
+    :show-close="false"
     size="min(450px, 100%)"
     @closed="emit('close')"
   >
+    <template #header="{ close, titleId, titleClass }">
+      <h2 :id="titleId" :class="titleClass">轮换队列</h2>
+      <button class="icon-button" aria-label="关闭轮换队列" @click="close">
+        <X :size="18" />
+      </button>
+    </template>
     <div class="summary">
       <strong>{{ store.targetLabel }}</strong>
       <span
@@ -94,6 +100,7 @@ function remove(id: string) {
     <div class="add">
       <ElSelect
         aria-label="添加到队列"
+        :suffix-icon="ChevronDown"
         filterable
         :model-value="''"
         :placeholder="
@@ -125,13 +132,13 @@ function remove(id: string) {
           <small v-if="cell && cell.path === store.currentPath">正在播放</small>
         </div>
         <button
-          class="icon-button up"
+          class="icon-button"
           title="上移"
           :aria-label="`上移 ${cell?.config.name || id}`"
           :disabled="busy || !index"
           @click="move(index, -1)"
         >
-          <SvgIcon name="keyboard-arrow-down" size="20px" />
+          <ChevronUp :size="18" />
         </button>
         <button
           class="icon-button"
@@ -140,7 +147,7 @@ function remove(id: string) {
           :disabled="busy || index === rows.length - 1"
           @click="move(index, 1)"
         >
-          <SvgIcon name="keyboard-arrow-down" size="20px" />
+          <ChevronDown :size="18" />
         </button>
         <button
           class="icon-button remove"
@@ -149,7 +156,7 @@ function remove(id: string) {
           :disabled="busy"
           @click="remove(id)"
         >
-          <SvgIcon name="window-close" />
+          <X />
         </button>
       </li>
     </ol>
@@ -263,9 +270,6 @@ li.current {
 }
 small {
   color: var(--accent);
-}
-.up {
-  transform: rotate(180deg);
 }
 .remove:hover {
   color: var(--danger);

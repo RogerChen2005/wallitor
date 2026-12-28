@@ -10,6 +10,7 @@ Quit Wallitor from the system tray before updating. Replace **both** `wallitor-g
 
 - A failed switch leaves the previous wallpaper playing. Video playback depends on the codecs available in WebView2.
 - Use **停止播放** to stop the current wallpaper. Deleting a library entry removes its imported copy and cover, leaving the original source file intact.
+- If settings cannot be read, saving preferences and starting queues are disabled. Use **重试读取** after repairing the file. For a corrupt file, **备份并重置** saves the original bytes as `settings-*.json.bak` beside the executable before restoring default settings and empty queues. Your wallpaper library stays intact.
 
 ## Displays and rotation
 
@@ -31,7 +32,7 @@ In **设置 → 性能**, enable **全屏时自动暂停** for fullscreen video 
 
 Both options are enabled on a fresh install. Upgrading copies the previous automatic pause preference to both options. Changes apply to the current wallpaper immediately. Playback resumes once all enabled reasons clear. Turning both options off stops window polling.
 
-Wallitor checks each player's display about once a second. A maximized application on a different display does not trigger a pause. A spanned wallpaper pauses when every display meets an enabled condition.
+Wallitor checks each player's display about once a second. A maximized application on a different display does not trigger a pause. Fully transparent overlays with zero global alpha are ignored. A maximized or fullscreen app behind such an overlay still counts. A spanned wallpaper pauses when every display meets an enabled condition.
 
 - **电池供电时暂停** is off by default. When enabled, battery power pauses playback and defers scheduled changes. Reconnecting power resumes playback once the other pause conditions clear. Unknown power status does not trigger a pause.
 - **帧率上限** defaults to unrestricted. Choose 15, 24, 30 or 60 FPS to limit HTML animation frame callbacks and video presentation. Video stays at normal speed and still decodes in WebView2. Drawing video into a canvas can add overhead. HTML timers and CSS animations run at their own rates.
@@ -68,7 +69,7 @@ Copy-Item ..\wallitor-core\x64\Release\wallitor-core.dll src-tauri\target\releas
 
 Run `wallitor-gui\src-tauri\target\release\wallitor-gui.exe`. For development, create `src-tauri\target\debug` under `wallitor-gui`, copy the DLL there and run `pnpm tauri dev`.
 
-The title bar and favicon use [the SVG logo](wallitor-gui/src/assets/logo.svg). After editing the SVG, run `pnpm icons` from `wallitor-gui` to regenerate the native icon files, including the Windows executable and tray icons.
+The title bar and favicon use [the SVG logo](wallitor-gui/src/assets/logo.svg). After editing the SVG, run `pnpm icons` from `wallitor-gui` to regenerate icons for the executable, main window and system tray. Interface controls use [Lucide](https://lucide.dev/). Include [its license](LICENSE-lucide.txt) with the portable files.
 
 ## Checks
 

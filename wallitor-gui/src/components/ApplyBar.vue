@@ -5,7 +5,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useWallpaperStore } from '@/store'
 import type { Cell } from '@/ts/types'
 import WallpaperCover from './WallpaperCover.vue'
-import SvgIcon from './SvgIcon.vue'
+import { Pencil, X } from '@lucide/vue'
 
 const props = defineProps<{ cell: Cell }>()
 const emit = defineEmits<{ close: []; edit: [] }>()
@@ -41,14 +41,19 @@ async function apply() {
 <template>
   <ElDrawer
     v-model="visible"
-    title="壁纸详情"
     class="wallitor-drawer"
     size="min(380px, 100%)"
-    :show-close="!store.applying"
+    :show-close="false"
     :close-on-click-modal="!store.applying"
     :close-on-press-escape="!store.applying"
     @closed="emit('close')"
   >
+    <template #header="{ close, titleId, titleClass }">
+      <h2 :id="titleId" :class="titleClass">壁纸详情</h2>
+      <button v-if="!store.applying" class="icon-button" aria-label="关闭壁纸详情" @click="close">
+        <X :size="18" />
+      </button>
+    </template>
     <div class="cover"><WallpaperCover :cell="cell" /></div>
     <h2>{{ cell.config.name }}</h2>
     <p class="meta">
@@ -69,9 +74,7 @@ async function apply() {
         <strong>{{ store.targetLabel }}</strong>
       </div>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <ElButton :disabled="store.applying" @click="emit('edit')">
-        <SvgIcon name="edit" />编辑
-      </ElButton>
+      <ElButton :disabled="store.applying" @click="emit('edit')"> <Pencil />编辑 </ElButton>
       <ElButton
         type="primary"
         :loading="store.applying"

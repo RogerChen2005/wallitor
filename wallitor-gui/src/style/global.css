@@ -72,6 +72,11 @@ button:disabled {
   cursor: default;
 }
 
+.lucide {
+  flex: none;
+  pointer-events: none;
+}
+
 button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -164,6 +169,11 @@ h2 {
 
 .el-drawer.wallitor-drawer .el-drawer__header {
   margin-bottom: 0;
+  justify-content: space-between;
+}
+
+.el-drawer.wallitor-drawer .el-drawer__title {
+  margin: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

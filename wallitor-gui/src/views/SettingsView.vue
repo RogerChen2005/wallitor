@@ -3,12 +3,13 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElOption, ElSelect, ElSwitch } from 'element-plus'
 import { useWallpaperStore } from '@/store'
-import SvgIcon from '@/components/SvgIcon.vue'
+import { ArrowLeft, ChevronDown } from '@lucide/vue'
 import type { Settings } from '@/ts/types'
 
 const router = useRouter()
 const store = useWallpaperStore()
 const saving = ref(false)
+const disabled = computed(() => saving.value || !store.settingsReady)
 const powerFailed = ref(false)
 let powerTimer: number | undefined
 const powerStatus = computed(() => {
@@ -58,7 +59,7 @@ async function save(change: Partial<Settings>) {
           aria-label="返回壁纸库"
           @click="router.push('/')"
         >
-          <SvgIcon name="direction-left" size="21px" />
+          <ArrowLeft :size="20" />
         </button>
         <h1>设置</h1>
       </header>
@@ -72,7 +73,7 @@ async function save(change: Partial<Settings>) {
           <ElSwitch
             aria-label="开机自启"
             :model-value="store.settings.auto_start"
-            :disabled="saving"
+            :disabled="disabled"
             @change="save({ auto_start: Boolean($event) })"
           />
         </section>
@@ -87,7 +88,7 @@ async function save(change: Partial<Settings>) {
           <ElSwitch
             aria-label="全屏时自动暂停"
             :model-value="store.settings.pause_fullscreen"
-            :disabled="saving"
+            :disabled="disabled"
             @change="save({ pause_fullscreen: Boolean($event) })"
           />
         </section>
@@ -99,7 +100,7 @@ async function save(change: Partial<Settings>) {
           <ElSwitch
             aria-label="最大化时自动暂停"
             :model-value="store.settings.auto_pause"
-            :disabled="saving"
+            :disabled="disabled"
             @change="save({ auto_pause: Boolean($event) })"
           />
         </section>
@@ -111,7 +112,7 @@ async function save(change: Partial<Settings>) {
           <ElSwitch
             aria-label="电池供电时暂停"
             :model-value="store.settings.pause_battery"
-            :disabled="saving"
+            :disabled="disabled"
             @change="save({ pause_battery: Boolean($event) })"
           />
         </section>
@@ -123,8 +124,9 @@ async function save(change: Partial<Settings>) {
           <ElSelect
             aria-label="帧率上限"
             class="title-style"
+            :suffix-icon="ChevronDown"
             :model-value="store.settings.fps_limit"
-            :disabled="saving"
+            :disabled="disabled"
             @change="save({ fps_limit: Number($event) })"
           >
             <ElOption label="不限" :value="0" />
@@ -147,8 +149,9 @@ async function save(change: Partial<Settings>) {
           <ElSelect
             aria-label="标题栏样式"
             class="title-style"
+            :suffix-icon="ChevronDown"
             :model-value="store.settings.title_bar"
-            :disabled="saving"
+            :disabled="disabled"
             @change="save({ title_bar: $event })"
           >
             <ElOption label="Windows" value="win" />
