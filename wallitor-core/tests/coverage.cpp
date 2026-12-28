@@ -17,6 +17,9 @@ struct Case {
 
 constexpr Case cases[] = {
     { "borderless game", primary, { screen, false, false }, Fullscreen },
+    { "invisible layered overlay within tolerance", primary, { { 0, 0, 1919, 1080 }, false, false, 0 }, Uncovered },
+    { "transparent maximized overlay", primary, { screen, true, false, 0 }, Uncovered },
+    { "visible layered fullscreen", primary, { screen, false, false, 230 }, Fullscreen },
     { "F11 with maximize bit and frame styles", primary, { screen, true, true }, Fullscreen },
     { "borderless video over hidden taskbar", autoHide, { screen, true, false }, Fullscreen },
     { "ordinary maximize", primary, { primary.work, true, true }, Maximized },
@@ -40,6 +43,13 @@ int main() {
                   "DLL bit assignments");
     static_assert((classify(primary, { screen, true, false }) |
                    classify(primary, { primary.work, true, true })) == 3, "both bits");
+    constexpr Window transparent{ { 0, 0, 1919, 1080 }, false, false, 0 };
+    static_assert((classify(primary, transparent) |
+                   classify(primary, { primary.work, true, true })) == Maximized,
+                  "an invisible overlay must not turn a maximized desktop into fullscreen");
+    static_assert((classify(primary, transparent) |
+                   classify(primary, { screen, false, false })) == Fullscreen,
+                  "an invisible overlay must not suppress real fullscreen playback");
     // Mixed applies only if all displays have coverage but no bit in common.
     Span span;
     if (span.result() != Uncovered) return 1;
