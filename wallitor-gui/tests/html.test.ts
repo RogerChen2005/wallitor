@@ -54,7 +54,7 @@ describe('HTML wallpaper', () => {
     const { surface, frame, message } = setup()
     const ready = surface.prepare()
     message('wallitor:failed')
-    await expect(ready).rejects.toThrow('脚本执行失败')
+    await expect(ready).rejects.toThrow('wallitor:scriptFailed')
     expect(frame.style.opacity).toBe('0')
     surface.dispose()
   })

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, errorMessage, locale } from '@/i18n'
 import { computed, ref } from 'vue'
 import { ElButton, ElDrawer, ElMessage, ElSwitch } from 'element-plus'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
@@ -25,7 +26,7 @@ async function apply() {
       config: { ...config, option: { ...config.option, mute: isHtml.value || mute.value } }
     })
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : String(reason)
+    error.value = errorMessage(reason)
     return
   }
 
@@ -33,7 +34,7 @@ async function apply() {
   try {
     await getCurrentWebviewWindow().minimize()
   } catch {
-    ElMessage.warning('已应用壁纸，窗口未能最小化。')
+    ElMessage.warning(t('minimizeFailed'))
   }
 }
 </script>
@@ -49,39 +50,48 @@ async function apply() {
     @closed="emit('close')"
   >
     <template #header="{ close, titleId, titleClass }">
-      <h2 :id="titleId" :class="titleClass">壁纸详情</h2>
-      <button v-if="!store.applying" class="icon-button" aria-label="关闭壁纸详情" @click="close">
+      <h2 :id="titleId" :class="titleClass">{{ t('details') }}</h2>
+      <button
+        v-if="!store.applying"
+        class="icon-button"
+        :aria-label="t('closeDetails')"
+        @click="close"
+      >
         <X :size="18" />
       </button>
     </template>
     <div class="cover"><WallpaperCover :cell="cell" /></div>
     <h2>{{ cell.config.name }}</h2>
     <p class="meta">
-      {{ isHtml ? 'HTML 网页' : '视频' }} ·
-      {{ new Date(cell.config.info.created * 1000).toLocaleDateString('zh-CN') }} 添加
+      {{ isHtml ? t('html') : t('video') }} ·
+      {{
+        t('addedOn', { date: new Date(cell.config.info.created * 1000).toLocaleDateString(locale) })
+      }}
     </p>
     <p v-if="cell.config.info.description" class="description">
       {{ cell.config.info.description }}
     </p>
     <p v-if="isHtml" class="meta">{{ cell.config.info.entry_point }}</p>
     <div v-else class="mute">
-      本次播放静音
-      <ElSwitch v-model="mute" :disabled="store.applying" aria-label="本次播放静音" />
+      {{ t('muteOnce') }}
+      <ElSwitch v-model="mute" :disabled="store.applying" :aria-label="t('muteOnce')" />
     </div>
     <template #footer>
       <div class="target">
-        <span>应用到</span>
+        <span>{{ t('applyTo') }}</span>
         <strong>{{ store.targetLabel }}</strong>
       </div>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <ElButton :disabled="store.applying" @click="emit('edit')"> <Pencil />编辑 </ElButton>
+      <ElButton :disabled="store.applying" @click="emit('edit')">
+        <Pencil />{{ t('edit') }}
+      </ElButton>
       <ElButton
         type="primary"
         :loading="store.applying"
         :disabled="store.queueBusy || !store.targetId"
         @click="apply"
       >
-        {{ store.applying ? '正在应用…' : '应用壁纸' }}
+        {{ store.applying ? t('applying') : t('apply') }}
       </ElButton>
     </template>
   </ElDrawer>

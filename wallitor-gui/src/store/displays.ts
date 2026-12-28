@@ -1,4 +1,5 @@
-import { computed, ref, shallowReactive } from 'vue'
+import { t, locale, LocalizedError } from '@/i18n'
+import { computed, ref, shallowReactive, shallowRef } from 'vue'
 import { emitTo } from '@tauri-apps/api/event'
 import type { Cell } from '@/ts/types'
 import { AUTO_PAUSE, type Display, type PausePolicy } from '@/ts/playback'
@@ -13,13 +14,13 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
   const active = shallowReactive(new Map<string, Cell>())
   const owners = new Map<string, symbol>()
   const targetId = ref('')
-  const displayError = ref('')
+  const displayError = shallowRef<unknown>('')
   let mirror: Cell | undefined
 
   const targets = computed(() => {
     const list = displays.value.map((display, i) => ({
       id: display.id,
-      label: '屏幕 ' + (i + 1) + (display.primary ? ' · 主屏' : ''),
+      label: t('display', { number: i + 1 }) + (display.primary ? ' · ' + t('primary') : ''),
       detail: display.width + ' × ' + display.height
     }))
     if (
@@ -30,14 +31,14 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
       isGroup(targetId.value)
     ) {
       list.push(
-        { id: 'all', label: '多屏同图', detail: '每块屏幕分别显示完整壁纸' },
-        { id: 'span', label: '跨屏铺满', detail: '合并屏幕显示一张壁纸' }
+        { id: 'all', label: t('mirror'), detail: t('mirrorHint') },
+        { id: 'span', label: t('span'), detail: t('spanHint') }
       )
     }
     return list
   })
   const targetLabel = computed(
-    () => targets.value.find((t) => t.id === targetId.value)?.label ?? '选择屏幕'
+    () => targets.value.find((t) => t.id === targetId.value)?.label ?? t('chooseScreen')
   )
   function selectTarget(id: string) {
     if (targets.value.some((t) => t.id === id)) targetId.value = id
@@ -59,7 +60,7 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
     return targets.value
       .filter((t) => active.get(t.id)?.path === cell.path)
       .map((t) => t.label.split(' · ')[0])
-      .join('、')
+      .join(locale.value === 'en' ? ', ' : '、')
   }
 
   async function setPolicy(value: PausePolicy) {
@@ -79,7 +80,7 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
       active.delete(id)
       owners.delete(id)
     })
-    if (owners.get(id) !== owner) throw new Error('播放器已关闭')
+    if (owners.get(id) !== owner) throw new Error(t('playerClosed'))
     active.set(id, cell)
   }
 
@@ -110,14 +111,13 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
         else await close(id)
       })
     )
-    if (rollback.some((r) => r.status === 'rejected'))
-      throw new Error('部分屏幕未能恢复原壁纸，请重新应用')
+    if (rollback.some((r) => r.status === 'rejected')) throw new Error(t('restoreFailed'))
     throw failed.reason
   }
 
   async function apply(id: string, cell: Cell) {
     if (!displays.value.length || (!isGroup(id) && !displays.value.some((d) => d.id === id)))
-      throw new Error('显示器不可用，请刷新后重试')
+      throw new Error(t('displayUnavailable'))
     if (id === 'all') await showAll(cell)
     else await show(id, cell)
     // Keep the old layout until the replacement is visible.
@@ -147,7 +147,7 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
   }
 
   async function update(next: Display[]) {
-    if (!next.length) throw new Error('未找到可用的显示器')
+    if (!next.length) throw new LocalizedError('noDisplays')
     if (!displayError.value && JSON.stringify(next) === JSON.stringify(displays.value)) return
     const previous = displays.value
     displays.value = next

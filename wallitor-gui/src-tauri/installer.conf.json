@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Wallitor",
+  "bundle": {
+    "resources": {
+      "target/release/wallitor-core.dll": "wallitor-core.dll",
+      "../../LICENSE": "LICENSE.txt",
+      "../../LICENSE-lucide.txt": "LICENSE-lucide.txt",
+      "../../wallitor-core/LICENSE.txt": "LICENSE-wallitor-core.txt"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "languages": ["English", "SimpChinese"],
+        "displayLanguageSelector": true
+      }
+    }
+  }
+}

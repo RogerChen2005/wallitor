@@ -1,3 +1,4 @@
+import { t, errorMessage, LocalizedError } from '@/i18n'
 import { computed, onScopeDispose, reactive, ref, type Ref } from 'vue'
 import { wallpaperId } from '@/ts/playback'
 import type { Cell, RotationQueue, Settings } from '@/ts/types'
@@ -31,7 +32,7 @@ interface RotationHost {
 export function createRotation(host: RotationHost) {
   const pending = new Map<string, ReturnType<typeof setTimeout>>()
   const due = reactive(new Map<string, number>())
-  const errors = reactive(new Map<string, string>())
+  const errors = reactive(new Map<string, () => string>())
   const queueBusy = ref(false)
   const cells = computed(
     () => new Map(host.library.value.map((cell) => [wallpaperId(cell.path), cell]))
@@ -44,7 +45,7 @@ export function createRotation(host: RotationHost) {
     return ids.flatMap((id) => cells.value.get(id) ?? [])
   }
   const queueItems = computed(() => resolve(queue.value.ids))
-  const queueError = computed(() => errors.get(host.target.value) ?? '')
+  const queueError = computed(() => errors.get(host.target.value)?.() ?? '')
   const queueNextAt = computed(() => due.get(host.target.value) ?? 0)
   let disposed = false
 
@@ -92,16 +93,15 @@ export function createRotation(host: RotationHost) {
       if (index === current) continue
       try {
         await host.apply(id, list[index])
-        if (failed) errors.set(id, '已跳过 ' + failed + ' 张无法播放的壁纸')
+        if (failed)
+          errors.set(id, () => t(failed === 1 ? 'skippedOne' : 'skipped', { count: failed }))
         else errors.delete(id)
         return
       } catch {
         failed++
       }
     }
-    throw new Error(
-      failed ? '队列中的其他壁纸均无法播放，已保留当前画面' : '队列中没有其他可用壁纸'
-    )
+    throw new LocalizedError(failed ? 'kept' : 'noNext')
   }
 
   async function tick(id: string) {
@@ -116,7 +116,7 @@ export function createRotation(host: RotationHost) {
         await playNext(id, queues.value[id])
       }
     } catch (error) {
-      errors.set(id, error instanceof Error ? error.message : String(error))
+      errors.set(id, () => errorMessage(error))
     } finally {
       queueBusy.value = false
       schedule(id, retry)
@@ -134,22 +134,22 @@ export function createRotation(host: RotationHost) {
       await host.persist(next)
     } catch {
       host.settings.value.queues = next
-      errors.set(target, '队列更改仅在本次运行中生效，请检查设置文件的写入权限')
+      errors.set(target, () => t('queueTemporary'))
     }
     cancelInactive(next)
   }
 
   function check(id: string) {
-    if (queueBusy.value || host.busy()) throw new Error('正在处理壁纸，请稍后再试')
-    if (!host.ready()) throw new Error('请先加载设置和壁纸库')
-    if (!id || !host.connected(id)) throw new Error('显示器不可用，请刷新后重试')
+    if (queueBusy.value || host.busy()) throw new Error(t('busy'))
+    if (!host.ready()) throw new Error(t('notReady'))
+    if (!id || !host.connected(id)) throw new Error(t('displayUnavailable'))
   }
 
   async function saveQueue(value: RotationQueue) {
     const id = host.target.value
     check(id)
     if (!Number.isInteger(value.interval) || value.interval < 1 || value.interval > 1440)
-      throw new Error('轮换间隔须为 1 到 1440 分钟的整数')
+      throw new Error(t('badInterval'))
     const ids = [...new Set(value.ids)].filter((key) => cells.value.has(key))
     const next = { ...value, ids, enabled: value.enabled && ids.length >= 2 }
     const starting = next.enabled && !queue.value.enabled
@@ -171,7 +171,7 @@ export function createRotation(host: RotationHost) {
           // or hotplug state. Keep the current item when adopting this layout.
           else if (id === 'all') await host.apply(id, current)
         } catch (error) {
-          errors.set(id, error instanceof Error ? error.message : String(error))
+          errors.set(id, () => errorMessage(error))
           // Failed starts must not take over the other screens' schedules.
           await reconcile({ ...previous, [id]: { ...next, enabled: false } }, id)
           deadlines?.forEach((at, key) => {

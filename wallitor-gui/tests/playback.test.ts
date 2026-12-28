@@ -373,7 +373,7 @@ describe('wallpaper replacement', () => {
     read.mockRejectedValueOnce(new Error('missing'))
     await expect(player.switchTo(request)).rejects.toThrow('missing')
     second.play.mockRejectedValueOnce(new Error('decode failed'))
-    await expect(player.switchTo(request)).rejects.toThrow('视频无法播放')
+    await expect(player.switchTo(request)).rejects.toThrow('wallitor:videoFailed')
     expect(revoke).toHaveBeenCalledWith(second.src)
     expect(first.remove).not.toHaveBeenCalled()
     await player.switchTo(request)
@@ -385,7 +385,7 @@ describe('wallpaper replacement', () => {
     const { first, second, player, request } = setup()
     await player.switchTo(request)
     second.videoWidth = second.videoHeight = 0
-    await expect(player.switchTo(request)).rejects.toThrow('视频画面')
+    await expect(player.switchTo(request)).rejects.toThrow('wallitor:noVideo')
     expect(first.remove).not.toHaveBeenCalled()
     player.dispose()
   })
@@ -394,7 +394,7 @@ describe('wallpaper replacement', () => {
     const { first, second, player, request, revoke } = setup()
     await player.switchTo(request)
     second.play.mockReturnValueOnce(new Promise(() => {}))
-    const rejected = expect(player.switchTo(request)).rejects.toThrow('超时')
+    const rejected = expect(player.switchTo(request)).rejects.toThrow('wallitor:loadTimeout')
     await vi.advanceTimersByTimeAsync(TIMEOUT)
     await rejected
     expect(revoke).toHaveBeenCalledWith(second.src)

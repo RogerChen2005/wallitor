@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, errorMessage } from '@/i18n'
 import { computed, onUnmounted, ref } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
@@ -14,27 +15,27 @@ import aurora from '@/assets/examples/aurora.jpg'
 const examples = [
   {
     file: 'gargantua.html',
-    title: '卡冈图雅',
+    title: t('gargantua'),
     cover: blackHole,
-    description: '黑洞的引力弯曲了星光，金色吸积盘在视界边缘流动。'
+    description: t('gargantuaHint')
   },
   {
     file: 'fishing-village.html',
-    title: '海风渔村',
+    title: t('harbor'),
     cover: village,
-    description: '海湾的红瓦小镇，灯塔下的渔船随波轻摇。'
+    description: t('harborHint')
   },
   {
     file: 'spring-creek.html',
-    title: '春溪垂钓',
+    title: t('stream'),
     cover: creek,
-    description: '樱花瓣随溪水漂流，钓鱼人静静等着鱼上钩。'
+    description: t('streamHint')
   },
   {
     file: 'aurora.html',
-    title: '极光湖畔',
+    title: t('aurora'),
     cover: aurora,
-    description: '雪山与小屋倒映在湖面，夜空中极光缓缓舒展。'
+    description: t('auroraHint')
   }
 ]
 const sample = ref<(typeof examples)[number]>()
@@ -52,9 +53,9 @@ const isHtml = computed(() =>
   props.cell ? props.cell.config.info.media_type === 'html' : /\.html?$/i.test(filename.value)
 )
 const title = computed(() => {
-  if (!props.cell && !media.value) return '添加壁纸'
-  const action = props.cell ? '编辑' : '添加'
-  return isHtml.value ? `${action} HTML 壁纸` : `${action}视频壁纸`
+  if (!props.cell && !media.value) return t('add')
+  if (isHtml.value) return props.cell ? t('editHtml') : t('addHtml')
+  return props.cell ? t('editVideo') : t('addVideo')
 })
 const preview = ref('')
 const previewUrl = ref('')
@@ -62,9 +63,9 @@ const cover = computed(() => previewUrl.value || sample.value?.cover || props.ce
 const submitting = ref(false)
 const choosing = ref(false)
 const busy = computed(() => choosing.value || submitting.value)
-const videoFilter = { name: '视频', extensions: ['mp4', 'webm', 'mkv', 'flv', 'ts'] }
-const htmlFilter = { name: '单文件 HTML 网页', extensions: ['html', 'htm'] }
-const imageFilter = { name: '封面图片', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp'] }
+const videoFilter = { name: t('video'), extensions: ['mp4', 'webm', 'mkv', 'flv', 'ts'] }
+const htmlFilter = { name: t('htmlFile'), extensions: ['html', 'htm'] }
+const imageFilter = { name: t('coverFiles'), extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp'] }
 let disposed = false
 
 function clearPreview() {
@@ -103,7 +104,7 @@ async function choose(kind: 'video' | 'html' | 'cover') {
     if (!path || disposed) return
     const ext = path.split('.').pop()?.toLowerCase()
     if (!ext || !filters.some((filter) => filter.extensions.includes(ext))) {
-      throw new Error('文件格式不受支持。')
+      throw new Error(t('badFormat'))
     }
     if (kind !== 'cover') {
       if (sample.value) chooseSample()
@@ -121,7 +122,7 @@ async function choose(kind: 'video' | 'html' | 'cover') {
       preview.value = path
     }
   } catch (error) {
-    if (!disposed) ElMessage.error(error instanceof Error ? error.message : String(error))
+    if (!disposed) ElMessage.error(errorMessage(error))
   } finally {
     choosing.value = false
   }
@@ -135,7 +136,7 @@ async function save() {
     preview: preview.value
   }
   if (!fields.name || (!props.cell && !media.value)) {
-    ElMessage.warning(!fields.name ? '请输入壁纸标题。' : '请选择视频或 HTML 文件。')
+    ElMessage.warning(!fields.name ? t('missingName') : t('chooseFile'))
     return
   }
   submitting.value = true
@@ -143,17 +144,17 @@ async function save() {
     if (props.cell) {
       const info: EditInfo = { ...fields, mute: isHtml.value || mute.value, path: props.cell.path }
       const saved = await invoke<boolean>('edit_wallpaper', { info })
-      if (!saved) throw new Error('保存失败，请检查封面文件和壁纸目录后重试。')
+      if (!saved) throw new Error(t('saveFailed'))
     } else {
       const info: AddInfo = { ...fields, media: media.value, sample: !!sample.value }
       const result = await invoke<string>('new_wallpaper', { info })
-      if (result !== 'Success') throw new Error(`未能添加壁纸，${result}`)
+      if (result !== 'Success') throw new Error(t('addFailed', { reason: errorMessage(result) }))
     }
-    ElMessage.success(props.cell ? '已保存修改' : '已添加壁纸')
+    ElMessage.success(props.cell ? t('saved') : t('added'))
     emit('saved')
     await store.loadWallpapers()
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error))
+    ElMessage.error(errorMessage(error))
   } finally {
     submitting.value = false
   }
@@ -174,13 +175,15 @@ async function save() {
   >
     <form id="wallpaper-form" @submit.prevent="save">
       <div v-if="!cell" class="media">
-        <ElButton :disabled="busy" @click="choose('video')">选择视频</ElButton>
-        <ElButton :disabled="busy" @click="choose('html')">选择 HTML</ElButton>
-        <span :title="media">{{ filename || '从本地导入视频或单文件网页' }}</span>
-        <ElButton v-if="media" text :disabled="busy" @click="chooseSample()">重选</ElButton>
+        <ElButton :disabled="busy" @click="choose('video')">{{ t('chooseVideo') }}</ElButton>
+        <ElButton :disabled="busy" @click="choose('html')">{{ t('chooseHtml') }}</ElButton>
+        <span :title="media">{{ filename || t('importHint') }}</span>
+        <ElButton v-if="media" text :disabled="busy" @click="chooseSample()">{{
+          t('reselect')
+        }}</ElButton>
       </div>
       <section v-if="!cell && !media">
-        <h3>内置示例</h3>
+        <h3>{{ t('samples') }}</h3>
         <div class="samples">
           <button
             v-for="item in examples"
@@ -195,30 +198,33 @@ async function save() {
         </div>
       </section>
       <p v-if="isHtml && !cell && !sample" class="html-tip" role="note">
-        仅导入可信的 UTF-8 单文件 HTML（不超过 20 MiB）。支持内嵌 CSS、JavaScript 和
-        Canvas，请将资源嵌入文件。
+        {{ t('htmlHint') }}
       </p>
       <div v-if="cell || media" class="fields">
         <div>
-          <div class="label">封面<span>可选</span></div>
+          <div class="label">
+            {{ t('cover') }}<span>{{ t('optional') }}</span>
+          </div>
           <button type="button" class="cover" :disabled="busy" @click="choose('cover')">
             <img v-if="cover" :src="cover" alt="" />
             <ImagePlus v-else :size="24" />
-            <span>{{ cover ? '更换封面' : '选择图片' }}</span>
+            <span>{{ cover ? t('replaceCover') : t('chooseImage') }}</span>
           </button>
-          <ElButton v-if="preview" text size="small" :disabled="busy" @click="clearPreview"
-            >撤销选择</ElButton
-          >
+          <ElButton v-if="preview" text size="small" :disabled="busy" @click="clearPreview">{{
+            t('undo')
+          }}</ElButton>
         </div>
         <div class="details">
-          <label for="wallpaper-name">标题</label>
+          <label for="wallpaper-name">{{ t('title') }}</label>
           <ElInput
             id="wallpaper-name"
             v-model="name"
             :disabled="busy"
-            placeholder="给壁纸起个名字"
+            :placeholder="t('nameHint')"
           />
-          <label for="description">描述<span>可选</span></label>
+          <label for="description"
+            >{{ t('description') }}<span>{{ t('optional') }}</span></label
+          >
           <ElInput
             id="description"
             v-model="description"
@@ -228,14 +234,14 @@ async function save() {
             :disabled="busy"
           />
           <div v-if="cell && !isHtml" class="mute">
-            默认静音
-            <ElSwitch v-model="mute" aria-label="默认静音" :disabled="busy" />
+            {{ t('muteDefault') }}
+            <ElSwitch v-model="mute" :aria-label="t('muteDefault')" :disabled="busy" />
           </div>
         </div>
       </div>
     </form>
     <template #footer>
-      <ElButton :disabled="busy" @click="visible = false">取消</ElButton>
+      <ElButton :disabled="busy" @click="visible = false">{{ t('cancel') }}</ElButton>
       <ElButton
         v-if="cell || media"
         type="primary"
@@ -244,7 +250,7 @@ async function save() {
         :disabled="busy"
         :loading="submitting"
       >
-        {{ cell ? '保存修改' : '添加到壁纸库' }}
+        {{ cell ? t('save') : t('addLibrary') }}
       </ElButton>
     </template>
   </ElDialog>

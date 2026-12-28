@@ -40,9 +40,9 @@ function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
     setFps: (fps) => frames.setFps(fps),
     async prepare() {
       await video.play().catch(() => {
-        throw new Error('视频无法播放，请检查文件或编码格式')
+        throw new Error('wallitor:videoFailed')
       })
-      if (!video.videoWidth || !video.videoHeight) throw new Error('文件中没有可播放的视频画面')
+      if (!video.videoWidth || !video.videoHeight) throw new Error('wallitor:noVideo')
     },
     show() {
       video.muted = request.mute
@@ -80,10 +80,10 @@ export class WallpaperPlayer {
 
   async switchTo(request: PlaybackRequest) {
     const { id, deadline } = request
-    const timeout = new Error('加载壁纸超时，请重试')
+    const timeout = new Error('wallitor:loadTimeout')
     const data = await this.readMedia(id)
     if (Date.now() >= deadline) throw timeout
-    if (!data.byteLength) throw new Error('壁纸文件为空')
+    if (!data.byteLength) throw new Error('wallitor:emptyFile')
     const next =
       request.kind === 'html'
         ? htmlSurface(data, request.autoPause.fps)

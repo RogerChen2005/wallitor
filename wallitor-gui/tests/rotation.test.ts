@@ -32,7 +32,8 @@ function setup(initial: Settings['queues'] = {}) {
     pause_battery: false,
     fps_limit: 0,
     title_bar: 'win',
-    version: '1.1.0'
+    language: 'zh-CN',
+    version: '1.2.0'
   })
   const library = ref(strings.map(entry))
   const target = ref('A')

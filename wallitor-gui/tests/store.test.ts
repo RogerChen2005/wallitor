@@ -1,6 +1,7 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWallpaperStore } from '@/store'
+import { locale } from '@/i18n'
 import {
   AUTO_PAUSE,
   REPOSITION,
@@ -73,6 +74,34 @@ beforeEach(async () => {
   api.invoke.mockResolvedValueOnce(JSON.stringify(store.settings))
   await store.loadSettings()
   api.invoke.mockClear()
+})
+
+describe('language preferences', () => {
+  it('switches only after saving, keeping the same queues and players', async () => {
+    const store = useWallpaperStore()
+    store.settings.queues.A = { ids: ['a', 'b'], interval: 20, enabled: false }
+    const settings = { ...store.settings, language: 'en' as const }
+    api.invoke.mockResolvedValueOnce(false)
+    await expect(store.saveSettings(settings)).rejects.toThrow('设置')
+    expect(locale.value).toBe('zh-CN')
+    expect(store.targetLabel).toBe('屏幕 1 · 主屏')
+    api.invoke.mockResolvedValueOnce(true)
+    await store.saveSettings(settings)
+    expect(api.invoke).toHaveBeenLastCalledWith('set_settings', { settings })
+    expect(store.targetLabel).toBe('Display 1 · Primary')
+    expect(store.settings.queues.A.ids).toEqual(['a', 'b'])
+    expect(api.emitTo).not.toHaveBeenCalled()
+  })
+
+  it('uses the saved language and falls back for a legacy configuration', async () => {
+    const store = useWallpaperStore()
+    api.invoke.mockResolvedValueOnce(JSON.stringify({ ...store.settings, language: 'en' }))
+    await store.loadSettings()
+    expect(locale.value).toBe('en')
+    api.invoke.mockResolvedValueOnce(JSON.stringify({ ...store.settings, language: undefined }))
+    await store.loadSettings()
+    expect(locale.value).toBe('zh-CN')
+  })
 })
 
 describe('wallpaper library', () => {

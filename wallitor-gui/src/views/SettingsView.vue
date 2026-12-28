@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, errorMessage } from '@/i18n'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElOption, ElSelect, ElSwitch } from 'element-plus'
@@ -14,10 +15,10 @@ const powerFailed = ref(false)
 let powerTimer: number | undefined
 const powerStatus = computed(() => {
   const { onBattery, percent } = store.power
-  if (powerFailed.value) return '暂时无法读取电源状态'
-  if (onBattery === null) return '电源状态未知'
-  const source = onBattery ? '正在使用电池' : '已接通电源'
-  return percent === null ? source : `${source} · 电量 ${percent}%`
+  if (powerFailed.value) return t('powerError')
+  if (onBattery === null) return t('powerUnknown')
+  const source = onBattery ? t('onBattery') : t('pluggedIn')
+  return percent === null ? source : t('powerLevel', { source, percent })
 })
 
 async function refreshPower() {
@@ -40,9 +41,9 @@ async function save(change: Partial<Settings>) {
   saving.value = true
   try {
     await store.saveSettings({ ...store.settings, ...change })
-    ElMessage.success('设置已保存')
+    ElMessage.success(t('settingsSaved'))
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error))
+    ElMessage.error(errorMessage(error))
   } finally {
     saving.value = false
   }
@@ -55,38 +56,52 @@ async function save(change: Partial<Settings>) {
       <header>
         <button
           class="icon-button"
-          title="返回壁纸库"
-          aria-label="返回壁纸库"
+          :title="t('back')"
+          :aria-label="t('back')"
           @click="router.push('/')"
         >
           <ArrowLeft :size="20" />
         </button>
-        <h1>设置</h1>
+        <h1>{{ t('settings') }}</h1>
       </header>
-      <h2>常规</h2>
+      <h2>{{ t('general') }}</h2>
       <div class="group">
         <section>
+          <h3>{{ t('language') }}</h3>
+          <ElSelect
+            :aria-label="t('language')"
+            class="title-style"
+            :suffix-icon="ChevronDown"
+            :model-value="store.settings.language"
+            :disabled="disabled"
+            @change="save({ language: $event })"
+          >
+            <ElOption label="简体中文" value="zh-CN" />
+            <ElOption label="English" value="en" />
+          </ElSelect>
+        </section>
+        <section>
           <div>
-            <h3>开机自启</h3>
-            <p>登录 Windows 后自动启动 Wallitor</p>
+            <h3>{{ t('startup') }}</h3>
+            <p>{{ t('startupHint') }}</p>
           </div>
           <ElSwitch
-            aria-label="开机自启"
+            :aria-label="t('startup')"
             :model-value="store.settings.auto_start"
             :disabled="disabled"
             @change="save({ auto_start: Boolean($event) })"
           />
         </section>
       </div>
-      <h2>性能</h2>
+      <h2>{{ t('performance') }}</h2>
       <div class="group">
         <section>
           <div>
-            <h3>全屏时自动暂停</h3>
-            <p>游戏或视频占满壁纸所在屏幕时，暂停壁纸以节省资源</p>
+            <h3>{{ t('fullscreen') }}</h3>
+            <p>{{ t('fullscreenHint') }}</p>
           </div>
           <ElSwitch
-            aria-label="全屏时自动暂停"
+            :aria-label="t('fullscreen')"
             :model-value="store.settings.pause_fullscreen"
             :disabled="disabled"
             @change="save({ pause_fullscreen: Boolean($event) })"
@@ -94,11 +109,11 @@ async function save(change: Partial<Settings>) {
         </section>
         <section>
           <div>
-            <h3>最大化时自动暂停</h3>
-            <p>当同一屏幕的普通窗口最大化时暂停壁纸</p>
+            <h3>{{ t('maximized') }}</h3>
+            <p>{{ t('maximizedHint') }}</p>
           </div>
           <ElSwitch
-            aria-label="最大化时自动暂停"
+            :aria-label="t('maximized')"
             :model-value="store.settings.auto_pause"
             :disabled="disabled"
             @change="save({ auto_pause: Boolean($event) })"
@@ -106,11 +121,11 @@ async function save(change: Partial<Settings>) {
         </section>
         <section>
           <div>
-            <h3>电池供电时暂停</h3>
+            <h3>{{ t('battery') }}</h3>
             <p role="status">{{ powerStatus }}</p>
           </div>
           <ElSwitch
-            aria-label="电池供电时暂停"
+            :aria-label="t('battery')"
             :model-value="store.settings.pause_battery"
             :disabled="disabled"
             @change="save({ pause_battery: Boolean($event) })"
@@ -118,18 +133,18 @@ async function save(change: Partial<Settings>) {
         </section>
         <section>
           <div>
-            <h3>帧率上限</h3>
-            <p>视频仅限制画面显示频率，网页限制 requestAnimationFrame 回调频率</p>
+            <h3>{{ t('fps') }}</h3>
+            <p>{{ t('fpsHint') }}</p>
           </div>
           <ElSelect
-            aria-label="帧率上限"
+            :aria-label="t('fps')"
             class="title-style"
             :suffix-icon="ChevronDown"
             :model-value="store.settings.fps_limit"
             :disabled="disabled"
             @change="save({ fps_limit: Number($event) })"
           >
-            <ElOption label="不限" :value="0" />
+            <ElOption :label="t('unlimited')" :value="0" />
             <ElOption
               v-for="fps in [15, 24, 30, 60]"
               :key="fps"
@@ -139,15 +154,15 @@ async function save(change: Partial<Settings>) {
           </ElSelect>
         </section>
       </div>
-      <h2>外观</h2>
+      <h2>{{ t('appearance') }}</h2>
       <div class="group">
         <section>
           <div>
-            <h3>标题栏样式</h3>
-            <p>更改窗口按钮的样式和位置</p>
+            <h3>{{ t('titleStyle') }}</h3>
+            <p>{{ t('titleHint') }}</p>
           </div>
           <ElSelect
-            aria-label="标题栏样式"
+            :aria-label="t('titleStyle')"
             class="title-style"
             :suffix-icon="ChevronDown"
             :model-value="store.settings.title_bar"

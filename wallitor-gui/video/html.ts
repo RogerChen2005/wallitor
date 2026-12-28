@@ -27,7 +27,7 @@ export function htmlSurface(data: ArrayBuffer, fps = 0) {
           (event) => {
             if (event.source !== frame.contentWindow || event.origin !== 'null') return
             if (event.data === 'wallitor:ready') resolve()
-            else if (event.data === 'wallitor:failed') reject(new Error('HTML 壁纸脚本执行失败'))
+            else if (event.data === 'wallitor:failed') reject(new Error('wallitor:scriptFailed'))
             else return
             controller.abort()
           },

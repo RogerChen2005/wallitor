@@ -4,19 +4,20 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::{fs, io, io::Write, path::Path};
 use tauri::ipc::Response;
+use tauri::{menu::MenuItem, State, Wry};
 
 #[tauri::command]
 pub async fn get_file(path: String) -> Result<Response, String> {
     fs::read(get_absolute_path(&path)?)
         .map(Response::new)
-        .map_err(|e| format!("无法读取文件：{e}"))
+        .map_err(|e| format!("wallitor:readFile|{e}"))
 }
 
 #[tauri::command]
 pub async fn read_resource_dir() -> Result<String, String> {
     let entries =
-        reader::FileMap::read(&resource_dir()?).map_err(|e| format!("无法读取资源库：{e}"))?;
-    serde_json::to_string(&entries).map_err(|e| format!("无法加载壁纸列表：{e}"))
+        reader::FileMap::read(&resource_dir()?).map_err(|e| format!("wallitor:readLibrary|{e}"))?;
+    serde_json::to_string(&entries).map_err(|e| format!("wallitor:loadList|{e}"))
 }
 
 #[tauri::command]
@@ -32,9 +33,30 @@ struct RotationQueue {
     enabled: bool,
 }
 
+#[derive(Copy, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+enum Language {
+    #[serde(rename = "en")]
+    English,
+    #[default]
+    #[serde(rename = "zh-CN", other)]
+    Chinese,
+}
+
+impl Language {
+    fn update_tray(self, quit: &MenuItem<Wry>) {
+        let label = match self {
+            Self::English => "Quit",
+            Self::Chinese => "退出",
+        };
+        // A tray refresh failure must not roll back a successful settings save.
+        let _ = quit.set_text(label);
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    language: Language,
     title_bar: String,
     auto_start: bool,
     auto_pause: bool,
@@ -48,6 +70,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            language: Language::default(),
             title_bar: String::from("win"),
             auto_start: false,
             auto_pause: true,
@@ -65,14 +88,14 @@ const SETTING_PATH: &str = "settings.json";
 impl Settings {
     fn validate(&self) -> Result<(), String> {
         if !matches!(self.fps_limit, 0 | 15 | 24 | 30 | 60) {
-            return Err("帧率上限无效".into());
+            return Err("wallitor:badFps".into());
         }
         if self
             .queues
             .values()
             .any(|queue| !(1..=1440).contains(&queue.interval))
         {
-            return Err("轮换间隔须在 1 到 1440 分钟之间".into());
+            return Err("wallitor:intervalRange".into());
         }
         Ok(())
     }
@@ -80,13 +103,13 @@ impl Settings {
 
 fn parse_settings(data: &[u8]) -> Result<Settings, String> {
     let mut fields: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_slice(data).map_err(|e| format!("设置文件格式有误，已保留原文件：{e}"))?;
+        serde_json::from_slice(data).map_err(|e| format!("wallitor:invalidSettings|{e}"))?;
     // Respect an existing opt-out when splitting the two pause rules.
     if let Some(legacy) = fields.get("auto_pause").cloned() {
         fields.entry("pause_fullscreen").or_insert(legacy);
     }
     let mut settings: Settings = serde_json::from_value(fields.into())
-        .map_err(|e| format!("设置文件格式有误，已保留原文件：{e}"))?;
+        .map_err(|e| format!("wallitor:invalidSettings|{e}"))?;
     settings.version = VERSION.into();
     settings.validate()?;
     Ok(settings)
@@ -97,17 +120,18 @@ fn load_settings(path: &Path) -> Result<Settings, String> {
         Ok(data) => parse_settings(&data),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let settings = Settings::default();
-            save_json(path, &settings).map_err(|e| format!("无法创建设置文件：{e}"))?;
+            save_json(path, &settings).map_err(|e| format!("wallitor:createSettings|{e}"))?;
             Ok(settings)
         }
-        Err(e) => Err(format!("无法读取设置文件：{e}")),
+        Err(e) => Err(format!("wallitor:readSettings|{e}")),
     }
 }
 
 #[tauri::command]
-pub async fn get_settings() -> Result<String, String> {
+pub async fn get_settings(quit: State<'_, MenuItem<Wry>>) -> Result<String, String> {
     let settings = load_settings(&get_absolute_path(SETTING_PATH)?)?;
-    serde_json::to_string(&settings).map_err(|e| format!("无法加载设置：{e}"))
+    settings.language.update_tray(&quit);
+    serde_json::to_string(&settings).map_err(|e| format!("wallitor:loadSettings|{e}"))
 }
 
 fn write_settings(path: &Path, settings: &Settings) -> Result<(), String> {
@@ -118,21 +142,25 @@ fn write_settings(path: &Path, settings: &Settings) -> Result<(), String> {
             parse_settings(&bytes)?;
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("无法读取设置文件：{e}")),
+        Err(e) => return Err(format!("wallitor:readSettings|{e}")),
     }
-    save_json(path, settings).map_err(|e| format!("无法写入设置文件：{e}"))
+    save_json(path, settings).map_err(|e| format!("wallitor:writeSettings|{e}"))
 }
 
 #[tauri::command]
-pub async fn set_settings(settings: Settings) -> Result<bool, String> {
+pub async fn set_settings(
+    settings: Settings,
+    quit: State<'_, MenuItem<Wry>>,
+) -> Result<bool, String> {
     write_settings(&get_absolute_path(SETTING_PATH)?, &settings)?;
+    settings.language.update_tray(&quit);
     Ok(true)
 }
 
 fn recover_settings(path: &Path) -> Result<String, String> {
-    let bytes = fs::read(path).map_err(|e| format!("无法读取原设置：{e}"))?;
+    let bytes = fs::read(path).map_err(|e| format!("wallitor:originalSettings|{e}"))?;
     if parse_settings(&bytes).is_ok() {
-        return Err("设置文件已可读取，请重试读取".into());
+        return Err("wallitor:readable".into());
     }
     let backup = (|| -> io::Result<_> {
         let mut file = tempfile::Builder::new()
@@ -143,8 +171,8 @@ fn recover_settings(path: &Path) -> Result<String, String> {
         file.as_file().sync_all()?;
         Ok(file.keep()?.1)
     })()
-    .map_err(|e| format!("备份失败，已保留原设置：{e}"))?;
-    save_json(path, &Settings::default()).map_err(|e| format!("无法重置设置：{e}"))?;
+    .map_err(|e| format!("wallitor:backupFailed|{e}"))?;
+    save_json(path, &Settings::default()).map_err(|e| format!("wallitor:resetFailed|{e}"))?;
     Ok(backup.display().to_string())
 }
 
@@ -156,6 +184,29 @@ pub async fn reset_invalid_settings() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_round_trips_and_legacy_or_unknown_values_fall_back_to_chinese() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTING_PATH);
+        for data in [
+            r#"{"auto_pause":false}"#,
+            r#"{"language":"xx","auto_pause":false}"#,
+        ] {
+            fs::write(&path, data).unwrap();
+            let mut settings = load_settings(&path).unwrap();
+            assert_eq!(settings.language, Language::Chinese);
+            assert_eq!(
+                serde_json::to_value(&settings).unwrap()["language"],
+                "zh-CN"
+            );
+            settings.language = Language::English;
+            write_settings(&path, &settings).unwrap();
+            let loaded = load_settings(&path).unwrap();
+            assert_eq!(loaded.language, Language::English);
+            assert!(!loaded.pause_fullscreen);
+        }
+    }
 
     #[test]
     fn only_explicit_recovery_can_replace_invalid_settings_and_keeps_original_bytes() {

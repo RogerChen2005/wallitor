@@ -3,7 +3,7 @@
     <button class="card-body" :title="cell.config.name" @click="emit('open')">
       <WallpaperCover :cell="cell" />
       <span class="badges">
-        <span v-if="playingOn" class="now-playing" :title="`正在播放 · ${playingOn}`">
+        <span v-if="playingOn" class="now-playing" :title="t('playingOn', { target: playingOn })">
           <i></i><span>{{ playingOn }}</span>
         </span>
         <span v-if="cell.config.info.media_type === 'html'" class="html-badge">HTML</span>
@@ -12,8 +12,8 @@
     </button>
     <button
       class="options"
-      :aria-label="`${cell.config.name} 的更多操作`"
-      title="更多操作"
+      :aria-label="t('actionsFor', { name: cell.config.name })"
+      :title="t('more')"
       @click="menu"
     >
       <Ellipsis :size="20" />
@@ -22,6 +22,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { Ellipsis } from '@lucide/vue'
 import WallpaperCover from './WallpaperCover.vue'
 import type { Cell } from '@/ts/types'
