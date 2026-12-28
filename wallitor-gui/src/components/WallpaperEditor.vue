@@ -3,58 +3,23 @@ import { t, errorMessage } from '@/i18n'
 import { computed, onUnmounted, ref } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
-import { ElButton, ElDialog, ElInput, ElMessage, ElSwitch } from 'element-plus'
+import { ElButton, ElDialog, ElInput, ElMessage, ElSwitch, ElSelect, ElOption } from 'element-plus'
+import { cleanTags, mediaName } from '@/ts/library'
 import { useWallpaperStore } from '@/store'
-import type { AddInfo, Cell, EditInfo } from '@/ts/types'
+import type { AddInfo, Cell, EditInfo, WallpaperSample } from '@/ts/types'
 import { ImagePlus, X } from '@lucide/vue'
-import blackHole from '@/assets/examples/gargantua.jpg'
-import village from '@/assets/examples/fishing-village.jpg'
-import creek from '@/assets/examples/spring-creek.jpg'
-import aurora from '@/assets/examples/aurora.jpg'
-import canal from '@/assets/examples/autumn-canal.jpg'
+import WallpaperSamples from './WallpaperSamples.vue'
 
-const examples = [
-  {
-    file: 'gargantua.html',
-    title: t('gargantua'),
-    cover: blackHole,
-    description: t('gargantuaHint')
-  },
-  {
-    file: 'fishing-village.html',
-    title: t('harbor'),
-    cover: village,
-    description: t('harborHint')
-  },
-  {
-    file: 'spring-creek.html',
-    title: t('stream'),
-    cover: creek,
-    description: t('streamHint')
-  },
-  {
-    file: 'aurora.html',
-    title: t('aurora'),
-    cover: aurora,
-    description: t('auroraHint')
-  },
-  {
-    file: 'autumn-canal.html',
-    title: t('canal'),
-    cover: canal,
-    description: t('canalHint')
-  }
-]
-const sample = ref<(typeof examples)[number]>()
-
-const props = defineProps<{ cell?: Cell }>()
+const sample = ref<WallpaperSample>()
+const props = defineProps<{ cell?: Cell; initialSample?: WallpaperSample; initialMedia?: string }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const store = useWallpaperStore()
 const visible = ref(true)
-const name = ref(props.cell?.config.name ?? '')
+const name = ref(props.cell?.config.name ?? mediaName(props.initialMedia ?? ''))
+const tags = ref([...(props.cell?.config.tags ?? [])])
 const description = ref(props.cell?.config.info.description ?? '')
 const mute = ref(props.cell?.config.option.mute ?? true)
-const media = ref('')
+const media = ref(props.initialMedia ?? '')
 const filename = computed(() => media.value.split(/[\\/]/).pop() ?? '')
 const isHtml = computed(() =>
   props.cell ? props.cell.config.info.media_type === 'html' : /\.html?$/i.test(filename.value)
@@ -86,7 +51,9 @@ onUnmounted(() => {
   clearPreview()
 })
 
-function chooseSample(item?: (typeof examples)[number]) {
+if (props.initialSample) chooseSample(props.initialSample)
+
+function chooseSample(item?: WallpaperSample) {
   clearPreview()
   sample.value = item
   name.value = item?.title ?? ''
@@ -138,6 +105,7 @@ async function choose(kind: 'video' | 'html' | 'cover') {
 async function save() {
   if (busy.value) return
   const fields = {
+    tags: cleanTags(tags.value),
     name: name.value.trim(),
     description: description.value.trim(),
     preview: preview.value
@@ -191,18 +159,7 @@ async function save() {
       </div>
       <section v-if="!cell && !media">
         <h3>{{ t('samples') }}</h3>
-        <div class="samples">
-          <button
-            v-for="item in examples"
-            :key="item.file"
-            type="button"
-            :disabled="busy"
-            @click="chooseSample(item)"
-          >
-            <img :src="item.cover" alt="" />
-            <span>{{ item.title }}</span>
-          </button>
-        </div>
+        <WallpaperSamples :disabled="busy" @select="chooseSample" />
       </section>
       <p v-if="isHtml && !cell && !sample" class="html-tip" role="note">
         {{ t('htmlHint') }}
@@ -246,6 +203,23 @@ async function save() {
           </div>
         </div>
       </div>
+      <div v-if="cell || media" class="tags">
+        <label>{{ t('tags') }}</label>
+        <ElSelect
+          v-model="tags"
+          placement="top-start"
+          :aria-label="t('tags')"
+          :placeholder="t('tagHint')"
+          :disabled="busy"
+          multiple
+          filterable
+          allow-create
+          default-first-option
+          :reserve-keyword="false"
+        >
+          <ElOption v-for="tag in store.tags" :key="tag" :label="tag" :value="tag" />
+        </ElSelect>
+      </div>
     </form>
     <template #footer>
       <ElButton :disabled="busy" @click="visible = false">{{ t('cancel') }}</ElButton>
@@ -269,47 +243,6 @@ h3 {
   font-size: 14px;
 }
 
-.samples {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-  max-height: min(440px, calc(100vh - 230px));
-  overflow-y: auto;
-  padding: 4px;
-  margin: -4px;
-}
-
-.samples button {
-  position: relative;
-  border-radius: 10px;
-  overflow: hidden;
-  aspect-ratio: 2;
-  box-shadow: var(--shadow);
-  background: #17335a;
-}
-
-.samples button:hover {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.samples img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.samples span {
-  position: absolute;
-  inset: auto 0 0;
-  padding: 24px 12px 9px;
-  color: white;
-  background: linear-gradient(transparent, rgb(7 16 37 / 84%));
-  font-size: 15px;
-  text-align: left;
-  font-weight: 600;
-}
-
 .media,
 .mute {
   display: flex;
@@ -318,6 +251,7 @@ h3 {
 }
 
 .media {
+  flex-wrap: wrap;
   margin-bottom: 18px;
 }
 
@@ -334,7 +268,8 @@ h3 {
   line-height: 1.6;
 }
 
-.media span {
+.media > span {
+  flex: 1 1 120px;
   color: var(--muted);
   font-size: 13px;
   overflow: hidden;
@@ -355,6 +290,9 @@ h3 {
 
 .details {
   min-width: 0;
+}
+.tags {
+  margin-top: 12px;
 }
 
 label,

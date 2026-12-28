@@ -159,6 +159,16 @@ h2 {
 .el-dialog.wallitor-dialog {
   --el-dialog-padding-primary: 22px;
   --el-dialog-width: 574px;
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+}
+
+.el-dialog.wallitor-dialog .el-dialog__body {
+  min-height: 0;
+  overflow: auto;
+  padding: 5px;
+  margin: -5px;
 }
 
 .el-dialog.wallitor-dialog .el-dialog__title,

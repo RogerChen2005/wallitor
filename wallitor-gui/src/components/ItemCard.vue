@@ -1,34 +1,115 @@
 <template>
   <article class="item-card" :class="{ current }" @contextmenu.prevent="menu">
-    <button class="card-body" :title="cell.config.name" @click="emit('open')">
+    <button
+      class="card-body"
+      :title="cell.config.name"
+      :aria-label="cell.config.name"
+      :disabled="disabled"
+      @click="emit('open')"
+    >
       <WallpaperCover :cell="cell" />
       <span class="badges">
-        <span v-if="playingOn" class="now-playing" :title="t('playingOn', { target: playingOn })">
+        <span
+          v-if="playingOn"
+          class="now-playing"
+          :class="{ paused: pauseLabel }"
+          :title="playbackLabel"
+        >
           <i></i><span>{{ playingOn }}</span>
         </span>
-        <span v-if="cell.config.info.media_type === 'html'" class="html-badge">HTML</span>
+        <span v-else-if="cell.config.info.media_type === 'html'" class="html-badge">HTML</span>
+        <span v-else class="html-badge">{{ t('video') }}</span>
       </span>
       <span class="item-card-title">{{ cell.config.name }}</span>
+    </button>
+    <button
+      class="favorite"
+      :class="{ marked: cell.config.favorite }"
+      :aria-pressed="!!cell.config.favorite"
+      :title="cell.config.favorite ? t('unfavorite') : t('favorite')"
+      :aria-label="t('favoriteName', { name: cell.config.name })"
+      :disabled="disabled"
+      @click="emit('favorite')"
+    >
+      <Star :size="16" :fill="cell.config.favorite ? 'currentColor' : 'none'" />
     </button>
     <button
       class="options"
       :aria-label="t('actionsFor', { name: cell.config.name })"
       :title="t('more')"
+      :disabled="disabled"
       @click="menu"
     >
       <Ellipsis :size="20" />
     </button>
+    <div class="actions">
+      <button
+        v-if="canQueue"
+        class="queue-button"
+        :class="{ queued }"
+        :disabled="disabled"
+        :title="queueLabel"
+        :aria-label="queueLabel"
+        @click="emit('queue')"
+      >
+        <ListChecks v-if="queued" :size="18" />
+        <ListPlus v-else :size="18" />
+      </button>
+      <button
+        v-if="target"
+        class="quick-apply"
+        :title="current ? playbackLabel : applyLabel"
+        :aria-label="current ? playbackLabel : applyLabel"
+        :disabled="disabled || current"
+        @click="emit('apply')"
+      >
+        <LoaderCircle v-if="pending" class="loading" />
+        <Check v-else-if="current" :size="18" />
+        <Play v-else :size="15" fill="currentColor" />
+      </button>
+    </div>
   </article>
 </template>
 
 <script setup lang="ts">
 import { t } from '@/i18n'
-import { Ellipsis } from '@lucide/vue'
+import { computed } from 'vue'
+import { Check, Ellipsis, ListChecks, ListPlus, LoaderCircle, Play, Star } from '@lucide/vue'
 import WallpaperCover from './WallpaperCover.vue'
 import type { Cell } from '@/ts/types'
 
-defineProps<{ cell: Cell; current: boolean; playingOn: string }>()
-const emit = defineEmits<{ open: []; menu: [x: number, y: number] }>()
+const props = defineProps<{
+  cell: Cell
+  current: boolean
+  playingOn: string
+  target: string
+  disabled: boolean
+  pending: boolean
+  canQueue: boolean
+  queued: boolean
+  pauseLabel?: string
+}>()
+const emit = defineEmits<{
+  open: []
+  apply: []
+  queue: []
+  favorite: []
+  menu: [x: number, y: number]
+}>()
+const playbackLabel = computed(() =>
+  props.pauseLabel
+    ? props.pauseLabel + ' · ' + props.playingOn
+    : t('playingOn', { target: props.playingOn })
+)
+const applyLabel = computed(() =>
+  t('quickApply', { name: props.cell.config.name, target: props.target })
+)
+const queueLabel = computed(() =>
+  t(props.queued ? 'removeFromTarget' : 'addToTarget', {
+    name: props.cell.config.name,
+    target: props.target
+  })
+)
 
 function menu(event: MouseEvent) {
   const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
@@ -75,16 +156,16 @@ function menu(event: MouseEvent) {
 
 .card-body::after {
   content: '';
-  background: linear-gradient(transparent 48%, rgb(0 12 35 / 73%));
+  background: linear-gradient(transparent 45%, rgb(0 12 35 / 83%));
   box-shadow: inset 0 0 0 1px rgb(35 60 92 / 12%);
 }
 
 .item-card-title {
   position: absolute;
   z-index: 1;
-  bottom: 12px;
+  bottom: 14px;
   left: 14px;
-  right: 14px;
+  right: 54px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -98,13 +179,15 @@ function menu(event: MouseEvent) {
   position: absolute;
   top: 10px;
   left: 10px;
-  right: 44px;
+  right: 80px;
   display: flex;
   gap: 5px;
   flex-wrap: wrap;
 }
 
+.favorite,
 .options,
+.actions button,
 .now-playing,
 .html-badge {
   display: flex;
@@ -116,6 +199,7 @@ function menu(event: MouseEvent) {
   border-radius: 20px;
 }
 
+.favorite,
 .options {
   position: absolute;
   top: 10px;
@@ -123,8 +207,79 @@ function menu(event: MouseEvent) {
   width: 28px;
   right: 10px;
 }
+.favorite {
+  right: 44px;
+}
+.favorite.marked,
+.favorite:hover {
+  color: #ffda65;
+}
+.now-playing.paused i {
+  background: #ffc073;
+}
 
-.options:hover {
+.actions {
+  display: flex;
+  gap: 6px;
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+}
+
+.actions button {
+  width: 32px;
+  height: 32px;
+  color: white;
+  background: rgb(14 25 48 / 70%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 22%);
+}
+
+.actions .quick-apply {
+  background: rgb(255 255 255 / 92%);
+  color: #192337;
+  padding-left: 2px;
+}
+
+.actions .queue-button.queued {
+  color: #9df2ce;
+}
+
+.current .quick-apply {
+  background: #196bc9;
+  color: #fff;
+  padding: 0;
+}
+
+.actions button:enabled:hover,
+.actions button:focus-visible {
+  background: #196bc9;
+  color: white;
+}
+
+.item-card:has(.actions button + button) .item-card-title {
+  right: 90px;
+}
+
+@media (hover: hover) {
+  .item-card:not(:hover, :focus-within) .queue-button:not(.queued) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .item-card:not(:hover, :focus-within):has(.queue-button:not(.queued)) .item-card-title {
+    right: 54px;
+  }
+}
+
+.loading {
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.options:enabled:hover {
   background: rgb(14 25 48 / 82%);
 }
 

@@ -8,6 +8,7 @@ commands.allow = [
     "read_resource_dir",
     "new_wallpaper",
     "edit_wallpaper",
+    "set_favorite",
     "del_folder",
     "get_settings",
     "set_settings",

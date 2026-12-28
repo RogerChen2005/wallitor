@@ -1,4 +1,4 @@
-import type { PausePolicy, PowerStatus, WindowCoverage } from '@/ts/playback'
+import type { PausePolicy, PauseState, PowerStatus, WindowCoverage } from '@/ts/playback'
 
 type Triggers = Omit<PausePolicy, 'fps'>
 
@@ -10,12 +10,21 @@ export class AutoPause {
   private checking = false
   private retrying = false
   private pausedByUs = false
+  private lastStatus = 'null'
 
   constructor(
     private readonly surface: Pick<HTMLVideoElement, 'paused' | 'play' | 'pause'>,
-    private readonly getCoverage: () => Promise<WindowCoverage>,
-    private readonly getPower: () => Promise<PowerStatus>
+    private readonly getCoverage: (policy: Triggers) => Promise<WindowCoverage>,
+    private readonly getPower: () => Promise<PowerStatus>,
+    private readonly notify?: (state: PauseState | null) => void
   ) {}
+
+  private report(state: PauseState | null) {
+    const serialized = JSON.stringify(state)
+    if (this.lastStatus === serialized) return
+    this.lastStatus = serialized
+    this.notify?.(state)
+  }
 
   setPolicy({ maximized, fullscreen, battery }: PausePolicy) {
     if (
@@ -47,7 +56,7 @@ export class AutoPause {
   private async check(policy: Triggers) {
     this.checking = true
     const [windows, power] = await Promise.allSettled([
-      policy.maximized || policy.fullscreen ? this.getCoverage() : null,
+      policy.maximized || policy.fullscreen ? this.getCoverage(policy) : null,
       policy.battery ? this.getPower() : null
     ])
     this.checking = false
@@ -64,10 +73,10 @@ export class AutoPause {
     this.retrying = !!failure
     const coverage = windows.status === 'fulfilled' ? windows.value : null
     const onBattery = power.status === 'fulfilled' && power.value?.onBattery === true
-    const covered =
-      (policy.maximized && coverage?.maximized) ||
-      (policy.fullscreen && coverage?.fullscreen) ||
-      (policy.maximized && policy.fullscreen && coverage?.mixed)
+    const mixed = policy.maximized && policy.fullscreen && !!coverage?.mixed
+    const maximized = mixed || (policy.maximized && !!coverage?.maximized)
+    const fullscreen = mixed || (policy.fullscreen && !!coverage?.fullscreen)
+    const covered = maximized || fullscreen
 
     if (!covered && !onBattery) {
       this.resume()
@@ -75,12 +84,19 @@ export class AutoPause {
       this.surface.pause()
       this.pausedByUs = true
     }
+    if (this.pausedByUs) {
+      const sources = covered
+        ? (coverage?.sources?.filter((source) => policy[source.kind]) ?? [])
+        : []
+      this.report({ battery: onBattery, maximized, fullscreen, sources })
+    }
     this.timer = setTimeout(() => this.check(policy), this.retrying ? 5000 : 1000)
   }
 
   private resume() {
     if (!this.pausedByUs) return
     this.pausedByUs = false
+    this.report(null)
     if (this.surface.paused) {
       void this.surface.play().catch((error) => console.error('Failed to resume playback', error))
     }

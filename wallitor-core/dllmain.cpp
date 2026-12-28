@@ -13,3 +13,8 @@ extern "C" __declspec(dllexport) DWORD wallpaper_coverage(HWND player) {
 extern "C" __declspec(dllexport) DWORD wallpaper_span_coverage(HWND player) {
     return detectWallpaperCoverage(player, true);
 }
+
+extern "C" __declspec(dllexport) DWORD wallpaper_coverage_details(
+    HWND player, BOOL span, CoverageSource* sources, DWORD capacity, DWORD enabled) {
+    return detectWallpaperCoverage(player, span != FALSE, sources, capacity, enabled);
+}

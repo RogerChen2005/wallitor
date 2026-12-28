@@ -44,12 +44,38 @@ namespace {
         return search.worker;
     }
 
+    struct Report {
+        CoverageSource* sources;
+        DWORD remaining;
+        DWORD enabled;
+    };
+
+    void describeWindow(CoverageSource& source, HWND window, DWORD kind, LPCWSTR display) {
+        source = {};
+        source.kind = kind;
+        source.pid = ownerProcess(window);
+        lstrcpynW(source.display, display, ARRAYSIZE(source.display));
+        GetWindowTextW(window, source.title, ARRAYSIZE(source.title));
+        GetClassNameW(window, source.windowClass, ARRAYSIZE(source.windowClass));
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, source.pid);
+        if (!process) return;
+        WCHAR path[1024]{};
+        DWORD length = ARRAYSIZE(path);
+        if (QueryFullProcessImageNameW(process, 0, path, &length)) {
+            const WCHAR* name = wcsrchr(path, L'\\');
+            lstrcpynW(source.program, name ? name + 1 : path, ARRAYSIZE(source.program));
+        }
+        CloseHandle(process);
+    }
+
     struct CoverageSearch {
         HMONITOR monitor;
         coverage::Display display;
         HWND shell;
         DWORD ownProcess;
         DWORD result;
+        Report& report;
+        LPCWSTR device;
     };
 
     coverage::Rect bounds(RECT r) {
@@ -114,25 +140,39 @@ namespace {
             const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
             candidate.framed = (style & WS_CAPTION) == WS_CAPTION || (style & WS_THICKFRAME) != 0;
         }
-        search.result |= coverage::classify(search.display, candidate);
+        const DWORD kind = coverage::classify(search.display, candidate);
+        auto& report = search.report;
+        // Preserve the first qualifying window in Z order for each enabled
+        // condition. Never attribute a pause to an ignored transparent overlay.
+        if ((kind & report.enabled) && !(search.result & kind) && report.remaining) {
+            describeWindow(*report.sources++, window, kind, search.device);
+            --report.remaining;
+        }
+        search.result |= kind;
         return search.result != (coverage::Maximized | coverage::Fullscreen);
     }
 
-    DWORD monitorCoverage(HMONITOR monitor) {
-        MONITORINFO info{};
+    DWORD monitorCoverage(HMONITOR monitor, Report& report) {
+        MONITORINFOEXW info{};
         info.cbSize = sizeof(info);
         if (!monitor || !GetMonitorInfoW(monitor, &info)) return coverage::Uncovered;
 
         CoverageSearch search{ monitor, { bounds(info.rcMonitor), bounds(info.rcWork) },
-                               GetShellWindow(), GetCurrentProcessId(), coverage::Uncovered };
+                               GetShellWindow(), GetCurrentProcessId(), coverage::Uncovered,
+                               report, info.szDevice };
         EnumWindows(checkCoverage, reinterpret_cast<LPARAM>(&search));
         return search.result;
     }
 
+    struct SpanSearch {
+        coverage::Span span;
+        Report& report;
+    };
+
     BOOL CALLBACK checkMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM context) {
-        auto& span = *reinterpret_cast<coverage::Span*>(context);
-        span.include(monitorCoverage(monitor));
-        return span.result() != coverage::Uncovered;
+        auto& search = *reinterpret_cast<SpanSearch*>(context);
+        search.span.include(monitorCoverage(monitor, search.report));
+        return search.span.result() != coverage::Uncovered;
     }
 
     bool positionPlayer(HWND player, HWND worker, const RECT& target) {
@@ -198,15 +238,22 @@ BOOL set_as_wallpaper(HWND player, const RECT& target) {
     return FALSE;
 }
 
-DWORD detectWallpaperCoverage(HWND player, bool span) {
+DWORD detectWallpaperCoverage(HWND player, bool span, CoverageSource* sources,
+                              DWORD capacity, DWORD enabled) {
+    Report report{ sources, sources ? capacity : 0, enabled };
+    if (report.remaining) sources[0].kind = 0;
     if (!IsWindow(player) || ownerProcess(player) != GetCurrentProcessId()) {
         return coverage::Uncovered;
     }
-    if (!span) return monitorCoverage(MonitorFromWindow(player, MONITOR_DEFAULTTONULL));
-
-    coverage::Span result;
-    if (!EnumDisplayMonitors(nullptr, nullptr, checkMonitor, reinterpret_cast<LPARAM>(&result))) {
-        return coverage::Uncovered;
+    DWORD result = coverage::Uncovered;
+    if (!span) {
+        result = monitorCoverage(MonitorFromWindow(player, MONITOR_DEFAULTTONULL), report);
+    } else {
+        SpanSearch search{ {}, report };
+        if (EnumDisplayMonitors(nullptr, nullptr, checkMonitor, reinterpret_cast<LPARAM>(&search))) {
+            result = search.span.result();
+        }
     }
-    return result.result();
+    if (report.remaining) report.sources->kind = 0;
+    return result;
 }

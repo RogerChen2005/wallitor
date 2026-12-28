@@ -3,6 +3,7 @@ import { emitTo, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   AUTO_PAUSE,
+  PAUSE_STATUS,
   REPOSITION,
   SWITCH,
   type PausePolicy,
@@ -17,8 +18,12 @@ const current = getCurrentWindow()
 const target = current.label
 const player = new WallpaperPlayer(
   (id) => invoke<ArrayBuffer>('get_media', { id }),
-  () => invoke<WindowCoverage>('wallpaper_coverage'),
-  () => invoke<PowerStatus>('power_status')
+  ({ maximized, fullscreen }) =>
+    invoke<WindowCoverage>('wallpaper_coverage', { maximized, fullscreen }),
+  () => invoke<PowerStatus>('power_status'),
+  (update) => {
+    void emitTo('main', PAUSE_STATUS, update).catch(() => {})
+  }
 )
 
 async function attach(displayId: string) {

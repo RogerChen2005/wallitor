@@ -67,13 +67,15 @@ export async function switchWallpaper(
   displayId: string,
   cell: Cell,
   autoPause: PausePolicy,
-  onClosed: () => void
+  onClosed: () => void,
+  onRequest: (reply: string) => void
 ) {
   const label = playerLabel(displayId)
   const existing = await WebviewWindow.getByLabel(label)
   let created: WebviewWindow | undefined
   try {
     await acknowledge(async (reply, fail) => {
+      onRequest(reply)
       const request: PlaybackRequest = {
         reply,
         displayId,

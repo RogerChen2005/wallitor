@@ -15,6 +15,7 @@ pub fn run() {
         handler::wallpaper::new_wallpaper,
         handler::apply::set_wallpaper,
         handler::wallpaper::edit_wallpaper,
+        handler::wallpaper::set_favorite,
         handler::apply::wallpaper_coverage,
         handler::file::get_settings,
         handler::file::set_settings,

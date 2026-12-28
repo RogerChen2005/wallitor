@@ -4,6 +4,8 @@ import { onBeforeMount, onUnmounted, ref, watchEffect } from 'vue'
 import en from 'element-plus/es/locale/lang/en'
 import zhCN from 'element-plus/es/locale/lang/zh-cn'
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { PAUSE_STATUS, type PauseUpdate } from '@/ts/playback'
 import { setLucideProps, X } from '@lucide/vue'
 import { RouterView } from 'vue-router'
 import { ElButton, ElConfigProvider, ElMessage, ElMessageBox } from 'element-plus'
@@ -13,6 +15,11 @@ import { useWallpaperStore } from '@/store'
 setLucideProps({ size: 16, strokeWidth: 1.6, nonScalingStroke: true })
 const theme = window.matchMedia('(prefers-color-scheme: dark)')
 const store = useWallpaperStore()
+const statusListener = listen<PauseUpdate>(
+  PAUSE_STATUS,
+  ({ payload }) => store.updatePause(payload),
+  { target: 'main' }
+)
 const settingsError = ref('')
 const restoring = ref(false)
 watchEffect(() => {
@@ -56,6 +63,7 @@ onBeforeMount(() => {
   void loadSettings()
 })
 onUnmounted(() => {
+  void statusListener.then((unlisten) => unlisten())
   theme.removeEventListener('change', updateTheme)
   window.removeEventListener('focus', store.refreshDisplays)
   clearInterval(refreshTimer)
@@ -74,7 +82,11 @@ onUnmounted(() => {
         t('reset')
       }}</ElButton>
     </section>
-    <RouterView v-if="store.settingsReady || settingsError" />
+    <RouterView v-if="store.settingsReady || settingsError" v-slot="{ Component }">
+      <KeepAlive include="HomeView">
+        <component :is="Component" />
+      </KeepAlive>
+    </RouterView>
   </ElConfigProvider>
 </template>
 

@@ -2,7 +2,13 @@ import { t, locale, LocalizedError } from '@/i18n'
 import { computed, ref, shallowReactive, shallowRef } from 'vue'
 import { emitTo } from '@tauri-apps/api/event'
 import type { Cell } from '@/ts/types'
-import { AUTO_PAUSE, type Display, type PausePolicy } from '@/ts/playback'
+import {
+  AUTO_PAUSE,
+  type Display,
+  type PausePolicy,
+  type PauseUpdate,
+  type PauseState
+} from '@/ts/playback'
 import { closePlayer, playerLabel, reposition, switchWallpaper } from './player'
 
 export function isGroup(id: string) {
@@ -12,10 +18,30 @@ export function isGroup(id: string) {
 export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => boolean) {
   const displays = ref<Display[]>([])
   const active = shallowReactive(new Map<string, Cell>())
+  const requests = new Map<string, string>()
+  const pending = new Map<string, { reply: string; state: PauseState | null }>()
+  const pauses = shallowReactive(new Map<string, PauseState>())
   const owners = new Map<string, symbol>()
   const targetId = ref('')
   const displayError = shallowRef<unknown>('')
   let mirror: Cell | undefined
+
+  function updatePause({ displayId, reply, state }: PauseUpdate) {
+    const loading = pending.get(displayId)
+    if (loading?.reply === reply) loading.state = state
+    else if (requests.get(displayId) === reply) {
+      if (state) pauses.set(displayId, state)
+      else pauses.delete(displayId)
+    }
+  }
+
+  function clear(id: string) {
+    active.delete(id)
+    owners.delete(id)
+    requests.delete(id)
+    pauses.delete(id)
+    pending.delete(id)
+  }
 
   const targets = computed(() => {
     const list = displays.value.map((display, i) => ({
@@ -74,21 +100,33 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
   async function show(id: string, cell: Cell) {
     const owner = owners.get(id) ?? Symbol()
     owners.set(id, owner)
-    await switchWallpaper(id, cell, policy(), () => {
-      // A late destruction event must not remove a newly recreated player.
-      if (owners.get(id) !== owner) return
-      active.delete(id)
-      owners.delete(id)
-    })
-    if (owners.get(id) !== owner) throw new Error(t('playerClosed'))
-    active.set(id, cell)
+    try {
+      await switchWallpaper(
+        id,
+        cell,
+        policy(),
+        () => {
+          // A late destruction event must not remove a newly recreated player.
+          if (owners.get(id) !== owner) return
+          clear(id)
+        },
+        (reply) => pending.set(id, { reply, state: null })
+      )
+      const next = pending.get(id)
+      if (owners.get(id) !== owner || !next) throw new Error(t('playerClosed'))
+      active.set(id, cell)
+      requests.set(id, next.reply)
+      if (next.state) pauses.set(id, next.state)
+      else pauses.delete(id)
+    } finally {
+      pending.delete(id)
+    }
   }
 
   async function close(id: string) {
     if (!active.has(id)) return
     await closePlayer(id)
-    active.delete(id)
-    owners.delete(id)
+    clear(id)
   }
 
   function copyFor(display: Display, cell: Cell): Cell {
@@ -174,6 +212,9 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
 
   return {
     displays,
+    updatePause,
+    pauseFor: (id: string) => pauses.get(id),
+    activeFor: (id: string) => active.get(id),
     targets,
     targetId,
     targetLabel,

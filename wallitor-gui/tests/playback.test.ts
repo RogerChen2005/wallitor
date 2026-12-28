@@ -46,6 +46,47 @@ afterEach(() => {
 })
 
 describe('automatic pause', () => {
+  it('reports only enabled causes and tracks window changes while already paused', async () => {
+    const video = mockVideo()
+    video.paused = false
+    const notify = vi.fn()
+    const source = {
+      kind: 'fullscreen' as const,
+      pid: 1,
+      display: 'A',
+      title: 'Movie',
+      program: 'screen.exe',
+      class: 'View'
+    }
+    const coverage = {
+      maximized: true,
+      fullscreen: true,
+      sources: [source, { ...source, kind: 'maximized' as const }]
+    }
+    const pause = new AutoPause(
+      video,
+      async () => coverage,
+      async () => unplugged,
+      notify
+    )
+    pause.setPolicy({ ...fullscreen, battery: true })
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(notify).toHaveBeenCalledTimes(1)
+    expect(notify).toHaveBeenCalledWith({
+      fullscreen: true,
+      maximized: false,
+      battery: true,
+      sources: [source]
+    })
+    source.title = 'Another movie'
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(notify).toHaveBeenCalledTimes(2)
+    expect(video.pause).toHaveBeenCalledOnce()
+    pause.setPolicy(none)
+    expect(notify).toHaveBeenLastCalledWith(null)
+    pause.dispose()
+  })
+
   function setup() {
     const video = mockVideo()
     video.paused = false

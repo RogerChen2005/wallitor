@@ -8,6 +8,8 @@ use tauri::ipc::Response;
 
 #[derive(Deserialize)]
 pub struct AddInfo {
+    #[serde(default)]
+    tags: Vec<String>,
     name: String,
     preview: String,
     media: String,
@@ -31,6 +33,10 @@ struct Opt {
 
 #[derive(Serialize, Deserialize)]
 struct Config {
+    #[serde(default)]
+    favorite: bool,
+    #[serde(default)]
+    tags: Vec<String>,
     name: String,
     info: Info,
     option: Opt,
@@ -192,6 +198,8 @@ fn import(root: &Path, info: AddInfo) -> io::Result<()> {
     }
     let now = Local::now();
     let config = Config {
+        favorite: false,
+        tags: info.tags,
         name: info.name,
         info: Info {
             media_type: kind.into(),
@@ -202,7 +210,12 @@ fn import(root: &Path, info: AddInfo) -> io::Result<()> {
         option: Opt { mute: true },
     };
     save_json(&folder.join("config.json"), &config)?;
-    fs::rename(folder, root.join(now.timestamp_millis().to_string()))
+    // Small files in one drop may finish within the same millisecond.
+    let mut id = now.timestamp_millis();
+    while root.join(id.to_string()).try_exists()? {
+        id += 1;
+    }
+    fs::rename(folder, root.join(id.to_string()))
 }
 
 #[tauri::command]
@@ -215,6 +228,7 @@ pub async fn new_wallpaper(info: AddInfo) -> String {
 
 #[derive(Deserialize)]
 pub struct EditInfo {
+    tags: Option<Vec<String>>,
     path: String,
     name: String,
     preview: String,
@@ -279,6 +293,9 @@ fn edit(root: &Path, info: EditInfo) -> Result<(), String> {
         .and_then(|s| s.to_str())
         .unwrap_or_default();
     let (dir, mut config) = open_entry(root, id)?;
+    if let Some(tags) = info.tags {
+        config.tags = tags;
+    }
     config.info.description = info.description;
     config.name = info.name;
     config.option.mute = info.mute;
@@ -288,6 +305,17 @@ fn edit(root: &Path, info: EditInfo) -> Result<(), String> {
 #[tauri::command]
 pub async fn edit_wallpaper(info: EditInfo) -> bool {
     resource_dir().and_then(|root| edit(&root, info)).is_ok()
+}
+
+fn favorite(root: &Path, id: &str, value: bool) -> Result<(), String> {
+    let (dir, mut config) = open_entry(root, id)?;
+    config.favorite = value;
+    save_edit(&dir, &config, "").map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_favorite(id: String, value: bool) -> Result<(), String> {
+    favorite(&resource_dir()?, &id, value)
 }
 
 #[cfg(test)]
@@ -312,12 +340,38 @@ mod tests {
 
     fn add_info(media: &Path) -> AddInfo {
         AddInfo {
+            tags: Vec::new(),
             name: "新壁纸".into(),
             preview: String::new(),
             sample: false,
             media: media.to_str().unwrap().into(),
             description: String::new(),
         }
+    }
+
+    #[test]
+    fn legacy_metadata_survives_favorite_and_tag_changes() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = entry(root.path(), "local");
+        let (_, config) = open_entry(root.path(), "local").unwrap();
+        assert!(!config.favorite && config.tags.is_empty());
+        favorite(root.path(), "local", true).unwrap();
+        edit(
+            root.path(),
+            EditInfo {
+                path: dir.to_str().unwrap().into(),
+                tags: Some(vec!["风景".into(), "Night".into()]),
+                name: "edited".into(),
+                description: String::new(),
+                preview: String::new(),
+                mute: false,
+            },
+        )
+        .unwrap();
+        let (_, config) = open_entry(root.path(), "local").unwrap();
+        assert!(config.favorite && !config.option.mute);
+        assert_eq!(config.tags, ["风景", "Night"]);
+        assert!(favorite(root.path(), "../outside", true).is_err());
     }
 
     #[test]
@@ -367,6 +421,7 @@ mod tests {
             edit(
                 root.path(),
                 EditInfo {
+                    tags: None,
                     path: folder.to_str().unwrap().into(),
                     name: "更新".into(),
                     description: String::new(),
@@ -486,6 +541,7 @@ mod tests {
         let result = import(
             root.path(),
             AddInfo {
+                tags: Vec::new(),
                 name: "missing".into(),
                 preview: String::new(),
                 sample: false,
@@ -556,6 +612,7 @@ mod tests {
         let outside = entry(tmp.path(), "outside");
         let image = tmp.path().join("封面.JPEG");
         let changes = |path: &Path| EditInfo {
+            tags: None,
             path: path.to_str().unwrap().into(),
             preview: image.to_str().unwrap().into(),
             name: "edited".into(),
