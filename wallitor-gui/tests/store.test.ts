@@ -144,6 +144,26 @@ describe('wallpaper library', () => {
 })
 
 describe('player acknowledgements', () => {
+  it('uses the chosen output and does not change the default mute setting on a one-time override', async () => {
+    const store = useWallpaperStore()
+    store.selectTarget('B')
+    api.getByLabel.mockResolvedValue({ destroy: api.destroy })
+    for (const override of [false, undefined]) {
+      const pending = store.applyWallpaper(cell, override)
+      await vi.waitFor(() => expect(api.emitTo).toHaveBeenCalled())
+      expect(api.emitTo).toHaveBeenCalledWith(
+        playerLabel('B'),
+        SWITCH,
+        expect.objectContaining({ displayId: 'B', mute: override ?? true })
+      )
+      api.listen.mock.calls[0][1]({ payload: {} })
+      await pending
+      api.listen.mockClear()
+      api.emitTo.mockClear()
+    }
+    expect(cell.config.option.mute).toBe(true)
+  })
+
   it('only selects a wallpaper after confirmation and rejects concurrent applies', async () => {
     const store = useWallpaperStore()
     const pending = store.applyWallpaper(cell)

@@ -197,12 +197,16 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     }
   }
 
-  async function applyWallpaper(cell: Cell) {
+  async function applyWallpaper(cell: Cell, mute = cell.config.option.mute) {
     checkIdle()
     const id = desktop.targetId.value
     applying.value = true
     try {
-      await desktop.apply(id, cell)
+      const { config } = cell
+      await desktop.apply(id, {
+        ...cell,
+        config: { ...config, option: { mute: config.info.media_type === 'html' || mute } }
+      })
       await rotation.stopConflicts(id)
     } finally {
       applying.value = false

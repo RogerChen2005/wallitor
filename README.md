@@ -25,6 +25,12 @@ Wallitor 是 Windows 动态壁纸工具，支持本地视频和单文件 HTML。
 3. 在 **设置 → 性能** 分别控制全屏、最大化和电池供电时的暂停行为。全透明且整体透明度为零的覆盖层会被忽略。
 4. 设置文件损坏时，**备份并重置** 会先保存原始文件，再恢复默认偏好并清空队列。壁纸库会保留。
 
+### 新版壁纸库操作（源码预览）
+
+- 首次打开时可直接点选内置示例。导入后，点卡片右下角的播放键即可切换壁纸并保持窗口打开。点击封面进入详情，可以更换目标屏幕、设置本次静音和选择应用后是否最小化。
+- 按 **Ctrl+F** 搜索，按 **Esc** 清空搜索词。从设置页返回时会恢复搜索、排序和滚动位置。刷新按钮同时更新壁纸库和显示器列表。
+- 将鼠标移到卡片上，用列表按钮加入或移出当前屏幕的队列。也可以打开 **轮换队列**，按顺序多选封面后一次加入。全选只作用于当前搜索结果。轮换时，主界面的 **下一张** 可直接跳过当前壁纸。
+
 ## Install and upgrade
 
 Choose the [Windows x64 installer](https://github.com/RogerChen2005/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64-setup.exe) for a per-user installation or extract the [portable ZIP](https://github.com/RogerChen2005/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64.zip) to a writable folder and run `wallitor-gui.exe`. Both require WebView2 and the x64 Microsoft Visual C++ runtime.
@@ -37,6 +43,14 @@ Before upgrading, choose **Quit** in the system tray and back up `resource` and 
 - Use **Stop** to stop the current wallpaper. Deleting a library entry removes its imported copy and cover, leaving the original source file intact.
 - If settings cannot be read, saving preferences and starting queues are disabled. Use **Reload settings** after repairing the file. For a corrupt file, **Back up and reset** saves the original bytes as `settings-*.json.bak` beside the executable before restoring default settings and empty queues. Your wallpaper library stays intact.
 
+## Library shortcuts (source preview)
+
+Choose a built-in sample directly from an empty library. After importing a wallpaper, use the play button on its card to apply it without minimizing Wallitor. Click the cover to choose a display, override mute for this session or change whether the window minimizes after applying.
+
+Press **Ctrl+F** to search and **Esc** to clear the query. Returning from Settings restores the search, sort order and scroll position. **Refresh** updates both the library and available displays.
+
+Hover over a card or focus it with the keyboard to add or remove it from the selected display's queue. In **Queue**, pick multiple covers in playback order and add them together. **Select all** affects only the visible search results. During rotation, use **Next** directly above the library cards.
+
 ## Displays and rotation
 
 Use the display selector above the library cards to choose where the next wallpaper will play. Selecting a display leaves the current layout alone until you apply a wallpaper or start a queue.
@@ -47,7 +61,7 @@ Use the display selector above the library cards to choose where the next wallpa
 | Mirror displays | Fit the same wallpaper to each display separately. Only the primary video player can produce sound. Playback clocks run independently. |
 | Span displays | Stretch one desktop surface across the bounding rectangle of all displays. Gaps between offset displays hide parts of the image. |
 
-Switching between a spanned wallpaper and individual screens replaces the previous layout. Wallitor checks for changes to the display layout every ten seconds and when the main window regains focus. Use **Refresh displays** to check immediately. Queues use Windows device names, which can change when you move a monitor to another port.
+Switching between a spanned wallpaper and individual screens replaces the previous layout. Wallitor checks for changes to the display layout every ten seconds and when the main window regains focus. Queues use Windows device names, which can change when you move a monitor to another port.
 
 Open **Queue** or use the menu on a card to add wallpapers. Each display and each group mode has its own ordered list. Add at least two items, set a 1–1440 minute interval, and choose **Start rotation**. **Next** skips ahead. **Pause rotation** keeps the current image. Enabled queues start again when Wallitor launches. A manual wallpaper choice or stop disables queues that control the same output. A missing or broken item is skipped. If all replacements fail, the player retains the current wallpaper.
 

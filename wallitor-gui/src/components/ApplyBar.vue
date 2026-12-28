@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { t, errorMessage, locale } from '@/i18n'
 import { computed, ref } from 'vue'
-import { ElButton, ElDrawer, ElMessage, ElSwitch } from 'element-plus'
+import { ElButton, ElCheckbox, ElDrawer, ElMessage, ElSwitch } from 'element-plus'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useWallpaperStore } from '@/store'
 import type { Cell } from '@/ts/types'
 import WallpaperCover from './WallpaperCover.vue'
+import DisplayPicker from './DisplayPicker.vue'
 import { Pencil, X } from '@lucide/vue'
 
 const props = defineProps<{ cell: Cell }>()
+const minimize = defineModel<boolean>('minimize', { required: true })
 const emit = defineEmits<{ close: []; edit: [] }>()
 const store = useWallpaperStore()
 const visible = ref(true)
@@ -19,17 +21,17 @@ const error = ref('')
 async function apply() {
   if (store.applying || store.queueBusy) return
   error.value = ''
-  const { config } = props.cell
   try {
-    await store.applyWallpaper({
-      ...props.cell,
-      config: { ...config, option: { ...config.option, mute: isHtml.value || mute.value } }
-    })
+    await store.applyWallpaper(props.cell, mute.value)
   } catch (reason) {
     error.value = errorMessage(reason)
     return
   }
 
+  if (!minimize.value) {
+    visible.value = false
+    return
+  }
   emit('close')
   try {
     await getCurrentWebviewWindow().minimize()
@@ -79,8 +81,11 @@ async function apply() {
     <template #footer>
       <div class="target">
         <span>{{ t('applyTo') }}</span>
-        <strong>{{ store.targetLabel }}</strong>
+        <DisplayPicker :disabled="store.applying || store.queueBusy" />
       </div>
+      <ElCheckbox v-model="minimize" :disabled="store.applying">{{
+        t('minimizeOnApply')
+      }}</ElCheckbox>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <ElButton :disabled="store.applying" @click="emit('edit')">
         <Pencil />{{ t('edit') }}
@@ -133,15 +138,16 @@ h2 {
 
 .target {
   display: flex;
+  align-items: center;
   gap: 10px;
   justify-content: space-between;
   color: var(--muted);
   margin-bottom: 12px;
 }
 
-.target strong {
-  color: var(--text-color);
-  overflow-wrap: anywhere;
+.el-checkbox {
+  display: flex;
+  margin-bottom: 12px;
 }
 
 .error {

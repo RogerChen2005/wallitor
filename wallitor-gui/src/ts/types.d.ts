@@ -30,6 +30,13 @@ export interface ResourceDir {
   }
 }
 
+export interface WallpaperSample {
+  file: string
+  title: string
+  description: string
+  cover: string
+}
+
 export interface AddInfo {
   name: string
   preview: string

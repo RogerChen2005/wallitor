@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { t, errorMessage, locale, wallpaperCount } from '@/i18n'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, ref } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { ElButton, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
+import DisplayPicker from '@/components/DisplayPicker.vue'
+import WallpaperSamples from '@/components/WallpaperSamples.vue'
 import ApplyBar from '@/components/ApplyBar.vue'
 import CRMenu from '@/components/CRMenu.vue'
 import CRMenuCell from '@/components/CRMenuCell.vue'
@@ -12,7 +15,7 @@ import {
   CircleStop,
   ListMinus,
   ListPlus,
-  Monitor,
+  SkipForward,
   Pencil,
   Plus,
   RefreshCw,
@@ -24,10 +27,18 @@ import {
 import WallpaperEditor from '@/components/WallpaperEditor.vue'
 import { useWallpaperStore } from '@/store'
 import { wallpaperId } from '@/ts/playback'
-import type { Cell } from '@/ts/types'
+import { filterWallpapers } from '@/ts/library'
+import type { Cell, WallpaperSample } from '@/ts/types'
 
 const store = useWallpaperStore()
 const query = ref('')
+const search = ref<InstanceType<typeof ElInput>>()
+const cards = ref<HTMLElement>()
+let scrollPosition = 0
+const minimize = ref(true)
+const initialSample = ref<WallpaperSample>()
+const pendingPath = ref('')
+const queued = computed(() => new Set(store.queue.ids))
 const sort = ref('newest')
 const selected = ref<Cell>()
 const menu = ref<{ x: number; y: number }>()
@@ -47,17 +58,9 @@ const busy = computed(
     refreshing.value
 )
 const current = computed(() => store.wpList.find((cell) => cell.path === store.currentPath))
-const inQueue = computed(
-  () => selected.value && store.queue.ids.includes(wallpaperId(selected.value.path))
-)
-const keyword = computed(() => query.value.trim().toLowerCase())
+const inQueue = computed(() => selected.value && queued.value.has(wallpaperId(selected.value.path)))
 const items = computed(() => {
-  const result = store.wpList.filter(({ config }) => {
-    const type = config.info.media_type === 'html' ? 'html 网页' : 'video 视频'
-    return [config.name, config.info.description, config.info.entry_point, type].some((value) =>
-      value.toLowerCase().includes(keyword.value)
-    )
-  })
+  const result = filterWallpapers(store.wpList, query.value)
   return result.sort((a, b) => {
     if (sort.value === 'name')
       return a.config.name.localeCompare(b.config.name, locale.value, { numeric: true })
@@ -68,10 +71,58 @@ const items = computed(() => {
 
 onMounted(() => store.loadWallpapers())
 
-async function refreshDisplays() {
+function focusSearch(event: KeyboardEvent) {
+  if (
+    event.key.toLowerCase() !== 'f' ||
+    !event.ctrlKey ||
+    event.altKey ||
+    event.shiftKey ||
+    !search.value ||
+    applying.value ||
+    editing.value ||
+    showQueue.value ||
+    menu.value ||
+    deleting.value ||
+    document.querySelector('.el-message-box, dialog[open]')
+  )
+    return
+  event.preventDefault()
+  search.value.select()
+}
+onBeforeRouteLeave(() => {
+  scrollPosition = cards.value?.scrollTop ?? 0
+})
+onActivated(() => {
+  if (cards.value) cards.value.scrollTop = scrollPosition
+  window.addEventListener('keydown', focusSearch)
+})
+onDeactivated(() => window.removeEventListener('keydown', focusSearch))
+
+async function quickApply(item: Cell) {
+  if (busy.value || !store.targetId) return
+  pendingPath.value = item.path
+  try {
+    await store.applyWallpaper(item)
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    pendingPath.value = ''
+  }
+}
+
+async function nextWallpaper() {
+  if (busy.value) return
+  try {
+    await store.advanceQueue()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
+}
+
+async function refresh(includeLibrary = false) {
   refreshing.value = true
   try {
-    await store.refreshDisplays()
+    await Promise.all([store.refreshDisplays(), includeLibrary && store.loadWallpapers()])
   } catch (error) {
     ElMessage.error(errorMessage(error))
   } finally {
@@ -79,12 +130,12 @@ async function refreshDisplays() {
   }
 }
 
-async function toggleQueued() {
+async function toggleQueued(item?: Cell) {
   menu.value = undefined
-  if (!selected.value || busy.value) return
-  const id = wallpaperId(selected.value.path)
+  if (!item || busy.value || !store.targetId || !store.settingsReady) return
+  const id = wallpaperId(item.path)
   const queue = store.queue
-  const removing = inQueue.value
+  const removing = queued.value.has(id)
   const ids = removing ? queue.ids.filter((item) => item !== id) : [...queue.ids, id]
   try {
     await store.saveQueue({ ...queue, ids, enabled: queue.enabled && ids.length >= 2 })
@@ -106,7 +157,8 @@ function openMenu(item: Cell, x: number, y: number) {
   menu.value = { x, y }
 }
 
-function openEditor(item?: Cell) {
+function openEditor(item?: Cell, sample?: WallpaperSample) {
+  initialSample.value = sample
   menu.value = undefined
   applying.value = false
   selected.value = item
@@ -115,7 +167,7 @@ function openEditor(item?: Cell) {
 
 function onSaved() {
   editing.value = false
-  query.value = ''
+  if (!selected.value) query.value = ''
 }
 
 async function stop() {
@@ -168,11 +220,15 @@ async function remove(item?: Cell) {
     <header class="toolbar">
       <h1>{{ t('library') }}</h1>
       <span class="count" aria-live="polite">
-        <template v-if="keyword">{{ items.length }} / </template
+        <template v-if="query.trim()">{{ items.length }} / </template
         >{{ wallpaperCount(store.wpList.length) }}
       </span>
       <ElInput
+        v-if="store.wpList.length"
+        ref="search"
         v-model="query"
+        aria-keyshortcuts="Control+f"
+        @keydown.esc="query = ''"
         clearable
         :placeholder="t('search')"
         :aria-label="t('search')"
@@ -183,19 +239,25 @@ async function remove(item?: Cell) {
           <Search />
         </template>
       </ElInput>
-      <ElSelect :suffix-icon="ChevronDown" v-model="sort" :aria-label="t('sort')" class="sort">
+      <ElSelect
+        v-if="store.wpList.length"
+        :suffix-icon="ChevronDown"
+        v-model="sort"
+        :aria-label="t('sort')"
+        class="sort"
+      >
         <ElOption value="newest" :label="t('newest')" />
         <ElOption value="oldest" :label="t('oldest')" />
         <ElOption value="name" :label="t('byName')" />
       </ElSelect>
       <button
         class="icon-button"
-        :title="t('refresh')"
+        :title="t('refreshAll')"
         :aria-label="t('refresh')"
         :disabled="busy"
-        @click="store.loadWallpapers()"
+        @click="refresh(true)"
       >
-        <RefreshCw />
+        <RefreshCw :class="{ spinning: refreshing }" />
       </button>
       <ElButton type="primary" :disabled="busy" @click="openEditor()">
         <Plus :size="18" />{{ t('add') }}
@@ -203,49 +265,29 @@ async function remove(item?: Cell) {
     </header>
 
     <section class="playback" :aria-label="t('controls')">
-      <ElSelect
-        class="target"
-        :suffix-icon="ChevronDown"
-        :aria-label="t('displayMode')"
-        :placeholder="t('chooseDisplay')"
-        :model-value="store.targetId"
-        :disabled="busy || !store.targets.length"
-        @change="store.selectTarget($event)"
-      >
-        <template #prefix>
-          <Monitor />
-        </template>
-        <ElOption
-          v-for="target in store.targets"
-          :key="target.id"
-          :value="target.id"
-          :label="target.label"
-        >
-          <span>{{ target.label }}</span>
-          <span class="target-detail">{{ target.detail }}</span>
-        </ElOption>
-      </ElSelect>
-      <button
-        class="icon-button"
-        :title="t('refreshDisplays')"
-        :aria-label="t('refreshDisplays')"
-        :disabled="busy"
-        @click="refreshDisplays"
-      >
-        <RefreshCw />
-      </button>
+      <DisplayPicker :disabled="busy" />
       <div class="active-name" role="status">
         <span v-if="current" :title="current.config.name">
           <span>{{ t('playing') }}</span> · {{ current.config.name }}
         </span>
         <span v-else>{{ store.canStop ? t('multiPlaying') : t('idle') }}</span>
       </div>
+      <button
+        v-if="store.queue.enabled && store.queueItems.length >= 2"
+        class="icon-button"
+        :aria-label="t('next')"
+        :title="t('next')"
+        :disabled="busy"
+        @click="nextWallpaper"
+      >
+        <SkipForward />
+      </button>
       <ElButton v-if="store.canStop" :disabled="busy" :loading="stopping" @click="stop">
         <CircleStop />{{ t('stop') }}
       </ElButton>
       <ElButton
         :aria-label="t('queue')"
-        :disabled="!store.settingsReady || store.loading || deleting || refreshing"
+        :disabled="!store.settingsReady || busy"
         :class="{ rotating: store.queue.enabled }"
         @click="showQueue = true"
       >
@@ -255,7 +297,7 @@ async function remove(item?: Cell) {
     </section>
     <div v-if="store.displayError" class="warning" role="alert">
       <span>{{ store.displayError }}</span>
-      <ElButton size="small" :disabled="busy" @click="refreshDisplays">{{ t('detect') }}</ElButton>
+      <ElButton size="small" :disabled="busy" @click="refresh()">{{ t('detect') }}</ElButton>
     </div>
     <div v-if="store.queueError && !showQueue" class="warning" role="alert">
       <span>{{ store.queueError }}</span>
@@ -271,7 +313,7 @@ async function remove(item?: Cell) {
         t('retry')
       }}</ElButton>
     </div>
-    <div v-if="store.loading || deleting" class="notice" role="status">
+    <div v-if="(store.loading && !store.wpList.length) || deleting" class="notice" role="status">
       <div class="spinner"></div>
       {{ deleting ? t('deleting') : t('loading') }}
     </div>
@@ -280,23 +322,29 @@ async function remove(item?: Cell) {
       <p>{{ store.loadError }}</p>
       <ElButton @click="store.loadWallpapers()">{{ t('retry') }}</ElButton>
     </div>
-    <div v-else-if="!store.wpList.length" class="notice">
-      <img src="@/assets/landscape.svg" alt="" class="empty-art" />
-      <h2>{{ t('welcome') }}</h2>
-      <p>{{ t('welcomeHint') }}</p>
-      <ElButton type="primary" @click="openEditor()">{{ t('first') }}</ElButton>
-    </div>
+    <section v-else-if="!store.wpList.length" class="welcome">
+      <h2>{{ t('samples') }}</h2>
+      <p>{{ t('sampleHint') }}</p>
+      <WallpaperSamples @select="openEditor(undefined, $event)" />
+    </section>
     <div v-else-if="!items.length" class="notice">
       <h2>{{ t('noResults') }}</h2>
       <ElButton @click="query = ''">{{ t('clearSearch') }}</ElButton>
     </div>
-    <section v-else class="cards" :aria-label="t('wallpapers')">
+    <section v-else ref="cards" class="cards" :aria-label="t('wallpapers')">
       <ItemCard
         v-for="item in items"
         :key="item.path"
         :cell="item"
         :current="item.path === store.currentPath"
         :playing-on="store.playingOn(item)"
+        :target="store.targetId ? store.targetLabel : ''"
+        :pending="pendingPath === item.path"
+        :disabled="busy"
+        :can-queue="!!store.targetId && store.settingsReady"
+        :queued="queued.has(wallpaperId(item.path))"
+        @queue="toggleQueued(item)"
+        @apply="quickApply(item)"
         @open="openDetails(item)"
         @menu="(x, y) => openMenu(item, x, y)"
       />
@@ -311,7 +359,7 @@ async function remove(item?: Cell) {
       <CRMenuCell
         v-if="store.targetId && store.settingsReady"
         :icon="inQueue ? ListMinus : ListPlus"
-        @click="toggleQueued"
+        @click="toggleQueued(selected)"
       >
         {{ inQueue ? t('fromQueue') : t('toQueue') }}
       </CRMenuCell>
@@ -322,17 +370,25 @@ async function remove(item?: Cell) {
     </CRMenu>
     <ApplyBar
       v-if="applying && selected"
+      v-model:minimize="minimize"
       :cell="selected"
       @close="applying = false"
       @edit="openEditor(selected)"
     />
-    <WallpaperEditor v-if="editing" :cell="selected" @close="editing = false" @saved="onSaved" />
+    <WallpaperEditor
+      v-if="editing"
+      :initial-sample="initialSample"
+      :cell="selected"
+      @close="editing = false"
+      @saved="onSaved"
+    />
     <RotationPanel v-if="showQueue" @close="showQueue = false" />
   </main>
 </template>
 
 <style scoped>
 .library {
+  overflow: auto;
   display: flex;
   flex-direction: column;
 }
@@ -364,21 +420,6 @@ async function remove(item?: Cell) {
   padding: 8px 10px;
   margin-bottom: 8px;
   box-shadow: var(--shadow-edge-glow);
-}
-
-.target {
-  width: 174px;
-}
-
-.target:lang(en) {
-  width: 208px;
-}
-
-.target-detail {
-  margin-left: 18px;
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 400;
 }
 
 .active-name {
@@ -438,6 +479,7 @@ async function remove(item?: Cell) {
 }
 
 .cards {
+  min-height: 135px;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
   align-content: start;
@@ -469,13 +511,21 @@ async function remove(item?: Cell) {
   margin-top: 8px;
 }
 
-.empty-art {
-  width: 174px;
-  border-radius: 15px;
-  box-shadow: var(--shadow);
-  margin: 12px 0;
-  border: 5px solid var(--surface);
-  transform: rotate(-5deg);
+.welcome {
+  overflow: auto;
+  padding: 6px 5px 20px;
+  margin: 0 -5px;
+}
+.welcome p {
+  color: var(--muted);
+  margin: 3px 0 13px;
+}
+.welcome :deep(.samples) {
+  max-width: 960px;
+}
+
+.spinning {
+  animation: spin 0.8s linear infinite;
 }
 
 .danger {

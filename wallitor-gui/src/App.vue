@@ -74,7 +74,11 @@ onUnmounted(() => {
         t('reset')
       }}</ElButton>
     </section>
-    <RouterView v-if="store.settingsReady || settingsError" />
+    <RouterView v-if="store.settingsReady || settingsError" v-slot="{ Component }">
+      <KeepAlive include="HomeView">
+        <component :is="Component" />
+      </KeepAlive>
+    </RouterView>
   </ElConfigProvider>
 </template>
 
