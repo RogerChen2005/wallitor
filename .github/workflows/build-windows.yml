@@ -1,14 +1,21 @@
 name: Build Windows packages
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
   contents: read
 
 jobs:
   package:
+    if: github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted)
     runs-on: windows-2022
     timeout-minutes: 60
+    outputs:
+      commit: ${{ steps.tag.outputs.commit }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     defaults:
       run:
         shell: pwsh
@@ -17,6 +24,17 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Check release tag against the app version
+        id: tag
+        if: github.event_name == 'push'
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -cne $version) {
+            throw "Tag $env:GITHUB_REF_NAME does not match package.json version $version."
+          }
+          $commit = git rev-parse --verify HEAD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "commit=$commit" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -47,8 +65,49 @@ jobs:
       - name: Verify installer and package portable ZIP with checksums
         run: ./scripts/package-windows.ps1 -WorkDirectory "$env:RUNNER_TEMP/wallitor"
       - uses: actions/upload-artifact@v7
+        id: upload
         with:
           name: Wallitor-windows-x64-${{ github.sha }}
           path: ${{ runner.temp }}/wallitor/assets/*
           if-no-files-found: error
           compression-level: 0
+
+  release:
+    needs: package
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          merge-multiple: true
+          path: assets
+      - name: Publish the verified Windows packages
+        working-directory: assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILT_COMMIT: ${{ needs.package.outputs.commit }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          installer="Wallitor_${tag}_amd64-setup.exe"
+          portable="Wallitor_${tag}_amd64.zip"
+          sha256sum "$installer" "$portable" | diff -u SHA256SUMS.txt -
+
+          # Resolve annotated and lightweight tags to the commit we actually built.
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq '.sha')
+          if [[ "$current" != "$BUILT_COMMIT" ]]; then
+            echo "::error::Tag $tag no longer points to the built commit."
+            exit 1
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Release $tag already exists. Leaving its assets unchanged."
+            exit 0
+          fi
+          gh release create "$tag" "$installer" "$portable" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Wallitor $tag"
