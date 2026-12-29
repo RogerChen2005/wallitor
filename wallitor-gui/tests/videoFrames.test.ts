@@ -10,7 +10,13 @@ function setup() {
   vi.useFakeTimers()
   let id = 0
   const callbacks = new Map<number, VideoFrameRequestCallback>()
-  const video = {
+  const viewport = Object.assign(new EventTarget(), {
+    innerWidth: 1920,
+    innerHeight: 1080,
+    devicePixelRatio: 1
+  })
+  vi.stubGlobal('window', viewport)
+  const video = Object.assign(new EventTarget(), {
     videoWidth: 1920,
     videoHeight: 1080,
     paused: false,
@@ -24,7 +30,7 @@ function setup() {
     cancelVideoFrameCallback(key: number) {
       callbacks.delete(key)
     }
-  }
+  })
   const draw = vi.fn()
   const canvas = {
     width: 0,
@@ -41,7 +47,7 @@ function setup() {
     for (const callback of pending)
       callback(time, { expectedDisplayTime: time } as VideoFrameCallbackMetadata)
   }
-  return { video, output, frame, callbacks, canvas, draw, append }
+  return { video, output, frame, callbacks, canvas, draw, append, viewport }
 }
 
 it.each([15, 24, 30, 60])(
@@ -60,6 +66,36 @@ it.each([15, 24, 30, 60])(
     expect(callbacks.size).toBe(0)
   }
 )
+
+it('fits the capped canvas to the physical display and releases it with the player', () => {
+  const { video, output, frame, callbacks, canvas, draw, viewport } = setup()
+  video.videoWidth = 3840
+  video.videoHeight = 2160
+  output.setFps(30)
+  expect(canvas.width * canvas.height).toBe(1920 * 1080)
+  frame(50)
+  expect(draw).toHaveBeenLastCalledWith(video, 0, 0, 1920, 1080)
+  output.stop()
+  video.paused = true
+  viewport.devicePixelRatio = 1.5
+  viewport.dispatchEvent(new Event('resize'))
+  expect(draw).toHaveBeenLastCalledWith(video, 0, 0, 2880, 1620)
+  viewport.dispatchEvent(new Event('resize'))
+  expect(draw).toHaveBeenCalledTimes(3)
+  expect(callbacks.size).toBe(0)
+  viewport.innerWidth = 3840
+  viewport.dispatchEvent(new Event('resize'))
+  expect(draw).toHaveBeenLastCalledWith(video, 0, 0, 3840, 2160)
+  video.videoWidth = 1280
+  video.videoHeight = 720
+  video.dispatchEvent(new Event('resize'))
+  expect(draw).toHaveBeenLastCalledWith(video, 0, 0, 1280, 720)
+  output.dispose()
+  viewport.dispatchEvent(new Event('resize'))
+  video.dispatchEvent(new Event('resize'))
+  expect(canvas.width * canvas.height).toBe(0)
+  expect(draw).toHaveBeenCalledTimes(5)
+})
 
 it('keeps native playback uncapped and stops all drawing on pause, disable and disposal', () => {
   const { video, output, frame, canvas, draw, callbacks, append } = setup()

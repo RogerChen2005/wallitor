@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   AUTO_PAUSE,
   PAUSE_STATUS,
+  PING,
   REPOSITION,
   SWITCH,
   type PausePolicy,
@@ -51,6 +52,7 @@ async function start() {
     { target }
   )
   await listen<PausePolicy>(AUTO_PAUSE, ({ payload }) => player.setAutoPause(payload), { target })
+  await listen<string>(PING, ({ payload }) => emitTo('main', payload, {}), { target })
   await listen<Pick<PlaybackRequest, 'displayId' | 'mute' | 'reply'>>(
     REPOSITION,
     ({ payload }) =>

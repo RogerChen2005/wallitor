@@ -29,6 +29,7 @@ function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
   const extension = request.filename.split('.').pop()!.toLowerCase()
   const video = document.createElement('video')
   const frames = new VideoFrames(video)
+  let fps = 0
   video.loop = true
   video.muted = true
   video.src = URL.createObjectURL(new Blob([data], { type: formats[extension] }))
@@ -38,13 +39,18 @@ function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
     },
     async play() {
       await video.play()
-      frames.start()
+      if (!video.paused) frames.setFps(fps)
     },
     pause() {
-      frames.stop()
       video.pause()
+      // The paused video already holds a still frame. Don't also retain a
+      // full-screen canvas on every covered monitor while the user is away.
+      frames.dispose()
     },
-    setFps: (fps) => frames.setFps(fps),
+    setFps(value) {
+      fps = value
+      if (!video.paused) frames.setFps(fps)
+    },
     async prepare() {
       await video.play().catch(() => {
         throw new Error('wallitor:videoFailed')
@@ -71,6 +77,7 @@ function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
 export class WallpaperPlayer {
   private current?: Surface
   private autoPause?: AutoPause
+  private cancelPending?: () => void
   private muted = true
   private muteAll = false
 
@@ -99,32 +106,43 @@ export class WallpaperPlayer {
 
   async switchTo(request: PlaybackRequest) {
     const { id, deadline } = request
+    this.cancelPending?.()
     const timeout = new Error('wallitor:loadTimeout')
-    const data = await this.readMedia(id)
-    if (Date.now() >= deadline) throw timeout
-    if (!data.byteLength) throw new Error('wallitor:emptyFile')
-    const next =
-      request.kind === 'html'
-        ? htmlSurface(data, request.autoPause.fps)
-        : videoSurface(data, request)
-    let timer: ReturnType<typeof setTimeout> | undefined
+    const closed = new Error('wallitor:playerClosed')
+    let reject!: (error: Error) => void
+    const interrupted = new Promise<never>((_, fail) => {
+      reject = fail
+    })
+    const cancel = () => reject(closed)
+    this.cancelPending = cancel
+    const timer = setTimeout(() => reject(timeout), Math.max(0, deadline - Date.now()))
+    const checkCurrent = () => {
+      // A read or decoder can finish in the same turn as cancellation.
+      if (this.cancelPending !== cancel) throw closed
+      if (Date.now() >= deadline) throw timeout
+    }
+    let next: Surface | undefined
     try {
+      checkCurrent()
+      const data = await Promise.race([this.readMedia(id), interrupted])
+      checkCurrent()
+      if (!data.byteLength) throw new Error('wallitor:emptyFile')
+      next =
+        request.kind === 'html'
+          ? htmlSurface(data, request.autoPause.fps)
+          : videoSurface(data, request)
       // Keep the current wallpaper and its pause policy alive until the
       // candidate has started playback or acknowledged its first frame.
-      await Promise.race([
-        next.prepare(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(timeout), Math.max(0, deadline - Date.now()))
-        })
-      ])
-      if (Date.now() >= deadline) throw timeout
+      await Promise.race([next.prepare(), interrupted])
+      checkCurrent()
       next.show()
       next.setFps(request.autoPause.fps)
     } catch (error) {
-      next.dispose()
+      next?.dispose()
       throw error
     } finally {
       clearTimeout(timer)
+      if (this.cancelPending === cancel) this.cancelPending = undefined
     }
 
     this.dispose()
@@ -138,6 +156,8 @@ export class WallpaperPlayer {
   }
 
   dispose() {
+    this.cancelPending?.()
+    this.cancelPending = undefined
     this.autoPause?.dispose()
     this.autoPause = undefined
     this.current?.dispose()

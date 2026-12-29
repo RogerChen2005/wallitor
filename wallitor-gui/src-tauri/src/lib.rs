@@ -1,8 +1,10 @@
+mod diagnostics;
 mod display_events;
 mod handler;
 mod reader;
 mod setup;
 mod tray;
+mod updates;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -24,6 +26,9 @@ pub fn run() {
         handler::file::reset_invalid_settings,
         tray::sync_tray,
         tray::restore_main,
+        diagnostics::export_diagnostics,
+        updates::check_for_updates,
+        updates::open_releases,
     ];
     tauri::Builder::default()
         .manage(handler::apply::PauseExceptions::default())

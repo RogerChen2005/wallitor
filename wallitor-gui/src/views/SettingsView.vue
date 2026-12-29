@@ -2,7 +2,10 @@
 import { t, errorMessage } from '@/i18n'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElOption, ElSelect, ElSwitch } from 'element-plus'
+import { ElButton, ElMessage, ElOption, ElSelect, ElSwitch } from 'element-plus'
+import { invoke } from '@tauri-apps/api/core'
+import { diagnosticReport } from '@/ts/diagnostics'
+import { checkForUpdates, checkingUpdates } from '@/ts/updates'
 import { useWallpaperStore } from '@/store'
 import PauseExceptions from '@/components/PauseExceptions.vue'
 import { ArrowLeft, ChevronDown } from '@lucide/vue'
@@ -11,6 +14,20 @@ import type { Settings } from '@/ts/types'
 const router = useRouter()
 const store = useWallpaperStore()
 const saving = ref(false)
+const exporting = ref(false)
+
+async function exportReport() {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    if (await invoke<boolean>('export_diagnostics', { report: diagnosticReport(store) }))
+      ElMessage.success(t('exportSuccess'))
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    exporting.value = false
+  }
+}
 const disabled = computed(() => saving.value || !store.settingsReady)
 const powerFailed = ref(false)
 let powerTimer: number | undefined
@@ -91,6 +108,18 @@ async function save(change: Partial<Settings>) {
             :model-value="store.settings.auto_start"
             :disabled="disabled"
             @change="save({ auto_start: Boolean($event) })"
+          />
+        </section>
+        <section>
+          <div>
+            <h3>{{ t('resumeLayout') }}</h3>
+            <p>{{ t('resumeHint') }}</p>
+          </div>
+          <ElSwitch
+            :aria-label="t('resumeLayout')"
+            :model-value="store.settings.restore_wallpapers"
+            :disabled="disabled"
+            @change="save({ restore_wallpapers: Boolean($event) })"
           />
         </section>
       </div>
@@ -178,7 +207,34 @@ async function save(change: Partial<Settings>) {
           </ElSelect>
         </section>
       </div>
-      <p class="version">Wallitor · v{{ store.settings.version }}</p>
+      <h2>{{ t('about') }}</h2>
+      <div class="group">
+        <section>
+          <h3>Wallitor · v{{ store.settings.version }}</h3>
+          <ElButton :loading="checkingUpdates" @click="checkForUpdates()">{{
+            t('checkNow')
+          }}</ElButton>
+        </section>
+        <section>
+          <div>
+            <h3>{{ t('checkStartup') }}</h3>
+            <p>{{ t('checkHint') }}</p>
+          </div>
+          <ElSwitch
+            :aria-label="t('checkStartup')"
+            :model-value="store.settings.check_updates"
+            :disabled="disabled"
+            @change="save({ check_updates: Boolean($event) })"
+          />
+        </section>
+        <section>
+          <div>
+            <h3>{{ t('diagnostics') }}</h3>
+            <p>{{ t('diagnosticHint') }}</p>
+          </div>
+          <ElButton :loading="exporting" @click="exportReport">{{ t('exportReport') }}</ElButton>
+        </section>
+      </div>
     </div>
   </main>
 </template>
@@ -251,8 +307,7 @@ p {
   width: 128px;
 }
 
-.version {
-  margin: 13px 0;
-  text-align: center;
+.group:last-child {
+  margin-bottom: 20px;
 }
 </style>

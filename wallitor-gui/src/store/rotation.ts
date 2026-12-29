@@ -3,6 +3,7 @@ import { computed, onScopeDispose, reactive, ref, type Ref } from 'vue'
 import { wallpaperId } from '@/ts/playback'
 import type { Cell, RotationQueue, Settings } from '@/ts/types'
 import { isGroup } from './displays'
+import { recordDiagnostic } from '@/ts/diagnostics'
 
 type Queues = Settings['queues']
 
@@ -122,12 +123,14 @@ export function createRotation(host: RotationHost) {
       if (index === current) continue
       try {
         await host.apply(id, list[index])
+        recordDiagnostic('queue', 'ok')
         if (failed)
           errors.set(id, () => t(failed === 1 ? 'skippedOne' : 'skipped', { count: failed }))
         else errors.delete(id)
         return
       } catch {
         failed++
+        recordDiagnostic('queue', 'failed')
       }
     }
     throw new LocalizedError(failed ? 'kept' : 'noNext')

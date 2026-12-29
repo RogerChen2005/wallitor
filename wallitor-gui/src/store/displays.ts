@@ -1,21 +1,34 @@
 import { t, locale, LocalizedError } from '@/i18n'
 import { computed, ref, shallowReactive, shallowRef } from 'vue'
 import { emitTo } from '@tauri-apps/api/event'
-import type { Cell } from '@/ts/types'
+import type { Cell, PlaybackLayout, Settings } from '@/ts/types'
+import { recordDiagnostic } from '@/ts/diagnostics'
 import {
   AUTO_PAUSE,
+  wallpaperId,
   type Display,
   type PausePolicy,
   type PauseUpdate,
   type PauseState
 } from '@/ts/playback'
-import { closePlayer, playerLabel, reposition, switchWallpaper } from './player'
+import {
+  closePlayer,
+  pingPlayer,
+  PlayerTimeout,
+  playerLabel,
+  reposition,
+  switchWallpaper
+} from './player'
 
 export function isGroup(id: string) {
   return id === 'all' || id === 'span'
 }
 
-export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => boolean) {
+export function createDesktop(
+  policy: () => PausePolicy,
+  hasGroupQueues: () => boolean,
+  onPlayerLost: () => void
+) {
   const displays = ref<Display[]>([])
   const active = shallowReactive(new Map<string, Cell>())
   const requests = new Map<string, string>()
@@ -25,9 +38,57 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
   const targetId = ref('')
   const displayError = shallowRef<unknown>('')
   const mirror = shallowRef<Cell>()
-  // Session-only assignments outlive a player destroyed by unplugging a screen.
+  // Desired assignments outlive a player destroyed by unplugging a screen.
   // Never infer a match from monitor order or resolution.
   const assigned = shallowReactive(new Map<string, Cell>())
+  const closing = new Set<string>()
+  const retries = new Map<string, { failures: number; after: number }>()
+  let lastProbe = Date.now()
+
+  function snapshot(): PlaybackLayout {
+    const entries: [string, Cell][] = mirror.value ? [['all', mirror.value]] : [...assigned]
+    return Object.fromEntries(
+      entries.map(([target, cell]) => [
+        target,
+        {
+          id: wallpaperId(cell.path),
+          mute: cell.config.option.mute
+        }
+      ])
+    )
+  }
+
+  // Resolve IDs from the scanned library only. Never load a path from settings.
+  function restore(settings: Settings, library: Cell[]) {
+    if (!settings.restore_wallpapers || assigned.size || mirror.value) return false
+    const cells = new Map(library.map((cell) => [wallpaperId(cell.path), cell]))
+    const queues = Object.entries(settings.queues).filter(([, queue]) => queue.enabled)
+    for (const [target, item] of Object.entries(settings.last_playback)) {
+      if (
+        queues.some(([id, queue]) =>
+          id === target ? !queue.ids.includes(item.id) : isGroup(id) || isGroup(target)
+        )
+      )
+        continue
+      const source = cells.get(item.id)
+      if (!source) {
+        recordDiagnostic('restore', 'missing')
+        continue
+      }
+      const cell = {
+        ...source,
+        config: {
+          ...source.config,
+          option: { mute: source.config.info.media_type === 'html' || item.mute }
+        }
+      }
+      if (isGroup(target)) assigned.clear()
+      if (target === 'all') mirror.value = cell
+      else assigned.set(target, cell)
+      if (isGroup(target)) break
+    }
+    return assigned.size > 0 || !!mirror.value
+  }
 
   function updatePause({ displayId, reply, state }: PauseUpdate) {
     const loading = pending.get(displayId)
@@ -104,8 +165,7 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
   }
 
   async function show(id: string, cell: Cell) {
-    const owner = owners.get(id) ?? Symbol()
-    owners.set(id, owner)
+    let owner = Symbol()
     try {
       await switchWallpaper(
         id,
@@ -114,9 +174,21 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
         () => {
           // A late destruction event must not remove a newly recreated player.
           if (owners.get(id) !== owner) return
+          const unexpected = active.has(id) && !closing.has(id)
           clear(id)
+          if (unexpected) {
+            recordDiagnostic('player', 'missing')
+            onPlayerLost()
+          }
         },
-        (reply) => pending.set(id, { reply, state: null })
+        (reply, existing) => {
+          // A switch on a live window keeps its destruction listener. A new
+          // window using the same label must never inherit the old listener.
+          if (existing) owner = owners.get(id) ?? owner
+          else clear(id)
+          owners.set(id, owner)
+          pending.set(id, { reply, state: null })
+        }
       )
       const next = pending.get(id)
       if (owners.get(id) !== owner || !next) throw new Error(t('playerClosed'))
@@ -125,14 +197,20 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
       if (next.state) pauses.set(id, next.state)
       else pauses.delete(id)
     } finally {
+      if (!active.has(id) && owners.get(id) === owner) owners.delete(id)
       pending.delete(id)
     }
   }
 
   async function close(id: string) {
     if (!active.has(id)) return
-    await closePlayer(id)
-    clear(id)
+    closing.add(id)
+    try {
+      await closePlayer(id)
+      clear(id)
+    } finally {
+      closing.delete(id)
+    }
   }
 
   function leaveMirror() {
@@ -187,6 +265,8 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
       assigned.delete('span')
     }
     if (id !== 'all') assigned.set(id, cell)
+    if (isGroup(id)) retries.clear()
+    else retries.delete(id)
   }
 
   async function applyQueued(id: string, cell: Cell) {
@@ -203,10 +283,12 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
 
   async function stop(id: string) {
     if (id === 'all') {
+      retries.clear()
       for (const key of [...active.keys()]) await close(key)
       assigned.clear()
       mirror.value = undefined
     } else {
+      retries.delete(id)
       await close(id)
       leaveMirror()
       assigned.delete(id)
@@ -219,13 +301,17 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
     const missing = mirror.value
       ? next.some((d) => !active.has(d.id))
       : [...assigned.keys()].some((id) => connected(id) && !active.has(id))
-    if (
+    const changed = JSON.stringify(next) !== JSON.stringify(displays.value)
+    const probe =
       !force &&
-      !missing &&
+      !changed &&
       !displayError.value &&
-      JSON.stringify(next) === JSON.stringify(displays.value)
-    )
-      return
+      active.size > 0 &&
+      Date.now() - lastProbe >= 60_000
+    if (!force && !changed && !missing && !displayError.value && !probe) return
+    if (force || changed || probe) lastProbe = Date.now()
+    if (changed) recordDiagnostic('displays', 'changed')
+    if (changed || force) retries.clear()
     displays.value = next
     if (!isGroup(targetId.value) && !next.some((d) => d.id === targetId.value))
       targetId.value = (next.find((d) => d.primary) ?? next[0]).id
@@ -238,13 +324,37 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
       const cell = expected.get(id)
       if (!cell) return close(id)
       if (active.has(id)) {
-        if (await reposition(id, cell.config.option.mute)) {
-          if (active.has(id)) active.set(id, cell)
-          return
+        try {
+          if (probe) return await pingPlayer(id)
+          if (await reposition(id, cell.config.option.mute)) {
+            if (active.has(id)) active.set(id, cell)
+            return
+          }
+          clear(id)
+        } catch (error) {
+          // A live player can legitimately fail to find Explorer during a
+          // restart. Only replace a window that stopped acknowledging IPC.
+          if (!(error instanceof PlayerTimeout)) throw error
+          recordDiagnostic('player', 'timeout')
+          await close(id)
         }
-        clear(id)
       }
-      await show(id, cell)
+      const prior = retries.get(id)
+      if (prior && Date.now() < prior.after)
+        throw displayError.value || new LocalizedError('restoreFailed')
+      try {
+        await show(id, cell)
+        retries.delete(id)
+        recordDiagnostic('player', 'ok')
+      } catch (error) {
+        const failures = (prior?.failures ?? 0) + 1
+        // Allow the first retry immediately, then bound repeated loads of a
+        // broken or unavailable media file to at most one every five minutes.
+        const delay = failures === 1 ? 0 : Math.min(300_000, 15_000 * 2 ** (failures - 2))
+        retries.set(id, { failures, after: Date.now() + delay })
+        recordDiagnostic('player', 'failed')
+        throw error
+      }
     }
 
     // Fit independent displays concurrently. Only the new audible mirror
@@ -270,6 +380,8 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
 
   return {
     displays,
+    snapshot,
+    restore,
     hasPlayers: computed(() => active.size > 0),
     hasVideo: computed(() =>
       [...active.values()].some((cell) => cell.config.info.media_type !== 'html')

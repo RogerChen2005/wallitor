@@ -1,6 +1,7 @@
 export const PLAYER = 'wallitor_video_playback'
 export const SWITCH = 'wallitor:switch'
 export const REPOSITION = 'wallitor:reposition'
+export const PING = 'wallitor:ping'
 export const AUTO_PAUSE = 'wallitor:auto-pause'
 export const PAUSE_STATUS = 'wallitor:pause-status'
 export const TIMEOUT = 30_000

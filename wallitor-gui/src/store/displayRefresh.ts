@@ -4,6 +4,8 @@
 export function createDisplayRefresh(check: (force: boolean) => Promise<boolean>) {
   let lastCheck = Date.now()
   let running = false
+  let lost = false
+  let lastRecovery = -Infinity
   let pending = false
   let disposed = false
   let retry: ReturnType<typeof setTimeout> | undefined
@@ -29,25 +31,40 @@ export function createDisplayRefresh(check: (force: boolean) => Promise<boolean>
     recheck()
   }
 
+  function playerLost() {
+    if (disposed) return
+    // Fall back to the normal poll if a fresh player immediately exits again.
+    if (Date.now() - lastRecovery < 5000) return
+    lost = true
+    schedule(500)
+  }
+
   async function refresh() {
-    if (disposed || running) return
+    if (disposed) return
     const now = Date.now()
     if (now - lastCheck > 30_000) {
       pending = true
       recheck()
     }
     lastCheck = now
+    // The 10s poll continues during a slow load. Count it as awake time even
+    // if another scan owns the players, so a media timeout cannot mimic sleep.
+    if (running) return
     clearTimeout(retry)
     const force = pending
+    const recovering = lost
+    lost = false
     pending = false
     running = true
     try {
       // A busy player can defer a refit but must not consume the notification.
       const checked = await check(force)
+      if (checked && recovering) lastRecovery = now
       if (!checked && force) pending = true
+      if (!checked && recovering) lost = true
     } finally {
       running = false
-      if (pending && !disposed) schedule(250)
+      if ((pending || lost) && !disposed) schedule(250)
     }
   }
 
@@ -56,5 +73,5 @@ export function createDisplayRefresh(check: (force: boolean) => Promise<boolean>
     clearTimeout(retry)
     clearTimeout(settle)
   }
-  return { refresh, notify, dispose }
+  return { refresh, notify, playerLost, dispose }
 }

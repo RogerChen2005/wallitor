@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { AUTO_PAUSE, REPOSITION, SWITCH, type PlaybackRequest } from '@/ts/playback'
+import { AUTO_PAUSE, PING, REPOSITION, SWITCH, type PlaybackRequest } from '@/ts/playback'
 
 const api = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -54,12 +54,14 @@ it('targets its own player and acknowledges display moves without reloading the 
   expect(api.invoke).toHaveBeenCalledWith('set_wallpaper', { displayId: 'second' })
   expect(api.show).toHaveBeenCalledOnce()
   expect(api.switchTo).toHaveBeenCalledWith(request)
-  for (const event of [SWITCH, REPOSITION, AUTO_PAUSE]) {
+  for (const event of [SWITCH, REPOSITION, AUTO_PAUSE, PING]) {
     expect(api.listen).toHaveBeenCalledWith(event, expect.any(Function), {
       target: 'wallitor_video_playback-m42'
     })
   }
 
+  await events.get(PING)!({ payload: 'ping-reply' })
+  expect(api.emitTo).toHaveBeenLastCalledWith('main', 'ping-reply', {})
   await events.get(REPOSITION)!({ payload: { displayId: 'moved', reply: 'move', mute: false } })
   expect(api.setMuted).toHaveBeenCalledWith(false)
   expect(api.invoke).toHaveBeenLastCalledWith('set_wallpaper', { displayId: 'moved' })

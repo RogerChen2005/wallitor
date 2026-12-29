@@ -3,6 +3,7 @@ import { emitTo, listen } from '@tauri-apps/api/event'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import {
   PLAYER,
+  PING,
   REPOSITION,
   SWITCH,
   TIMEOUT,
@@ -26,6 +27,8 @@ export function playerLabel(displayId: string) {
   return PLAYER + '-' + key
 }
 
+export class PlayerTimeout extends Error {}
+
 async function acknowledge(
   send: (reply: string, fail: (message: string) => void) => Promise<void>,
   timeout = TIMEOUT
@@ -39,15 +42,24 @@ async function acknowledge(
     target: 'main'
   })
   const fail = (error: string) => complete({ error })
-  const timer = setTimeout(() => fail(t('playerTimeout')), timeout + 1000)
+  let expired = false
+  const timer = setTimeout(() => {
+    expired = true
+    fail(t('playerTimeout'))
+  }, timeout + 1000)
   try {
     await send(reply, fail)
     const { error } = await response
+    if (expired) throw new PlayerTimeout(t('playerTimeout'))
     if (error) throw new Error(errorMessage(error))
   } finally {
     clearTimeout(timer)
     unlisten()
   }
+}
+
+export async function pingPlayer(displayId: string) {
+  await acknowledge((reply) => emitTo(playerLabel(displayId), PING, reply), 4000)
 }
 
 export async function reposition(displayId: string, mute: boolean) {
@@ -71,14 +83,14 @@ export async function switchWallpaper(
   cell: Cell,
   autoPause: PausePolicy,
   onClosed: () => void,
-  onRequest: (reply: string) => void
+  onRequest: (reply: string, existing: boolean) => void
 ) {
   const label = playerLabel(displayId)
   const existing = await WebviewWindow.getByLabel(label)
   let created: WebviewWindow | undefined
   try {
     await acknowledge(async (reply, fail) => {
-      onRequest(reply)
+      onRequest(reply, !!existing)
       const request: PlaybackRequest = {
         reply,
         displayId,

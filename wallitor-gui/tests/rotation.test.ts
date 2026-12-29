@@ -27,6 +27,9 @@ function setup(initial: Settings['queues'] = {}) {
   const settings = ref<Settings>({
     queues: initial,
     auto_start: false,
+    restore_wallpapers: true,
+    last_playback: {},
+    check_updates: true,
     auto_pause: true,
     pause_fullscreen: true,
     pause_battery: false,
@@ -34,7 +37,7 @@ function setup(initial: Settings['queues'] = {}) {
     fps_limit: 0,
     title_bar: 'win',
     language: 'zh-CN',
-    version: '1.2.1'
+    version: '1.2.2'
   })
   const library = ref(strings.map(entry))
   const target = ref('A')

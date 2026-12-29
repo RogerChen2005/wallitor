@@ -411,6 +411,45 @@ describe('wallpaper replacement', () => {
     player.dispose()
   })
 
+  it('releases capped presentation during a pause and restores it only after play', async () => {
+    const { player, request, first, append, read } = setup()
+    const video = Object.assign(new EventTarget(), first, {
+      hidden: false,
+      requestVideoFrameCallback: vi.fn(() => 1),
+      cancelVideoFrameCallback: vi.fn()
+    })
+    const canvas = {
+      width: 0,
+      height: 0,
+      remove: vi.fn(),
+      getContext: () => ({ canvas, drawImage: vi.fn() })
+    }
+    vi.stubGlobal(
+      'window',
+      Object.assign(new EventTarget(), { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1 })
+    )
+    vi.stubGlobal('document', {
+      createElement: (tag: string) => (tag === 'video' ? video : canvas),
+      body: { append }
+    })
+    await player.switchTo({ ...request, autoPause: { ...none, fps: 30 } })
+    expect(video.hidden).toBe(true)
+    player.setAutoPause({ ...none, fps: 30, manual: true })
+    expect(video.paused).toBe(true)
+    expect(video.hidden).toBe(false)
+    expect(video.cancelVideoFrameCallback).toHaveBeenCalledOnce()
+    expect(canvas.width).toBe(0)
+    player.setAutoPause({ ...none, fps: 15, manual: true })
+    expect(canvas.width).toBe(0)
+    player.setAutoPause({ ...none, fps: 15 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(canvas.width).toBe(1920)
+    expect(video.requestVideoFrameCallback).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenCalledOnce()
+    player.dispose()
+    expect(canvas.remove).toHaveBeenCalledTimes(2)
+  })
+
   it('uses the same coverage policy to pause and resume an HTML frame', async () => {
     const { player, request, read, check } = setup()
     const host = new EventTarget()
@@ -484,6 +523,42 @@ describe('wallpaper replacement', () => {
     await expect(player.switchTo(request)).rejects.toThrow('wallitor:noVideo')
     expect(first.remove).not.toHaveBeenCalled()
     player.dispose()
+  })
+
+  it('cancels an in-flight decode and its timer when a player closes', async () => {
+    const { first, player, request, revoke, append } = setup()
+    const decoding = deferred<void>()
+    first.play.mockReturnValueOnce(decoding.promise)
+    const loading = player.switchTo(request)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(first.play).toHaveBeenCalledOnce()
+    player.dispose()
+    await expect(loading).rejects.toThrow('wallitor:playerClosed')
+    expect(revoke).toHaveBeenCalledWith(first.src)
+    expect(vi.getTimerCount()).toBe(0)
+    decoding.resolve()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(append).not.toHaveBeenCalled()
+  })
+
+  it('discards old reads after another wallpaper wins and times out stalled reads', async () => {
+    const { player, request, read, first, append } = setup()
+    const slow = deferred<ArrayBuffer>()
+    read.mockReturnValueOnce(slow.promise)
+    const previous = player.switchTo(request)
+    const latest = player.switchTo(request)
+    await expect(previous).rejects.toThrow('wallitor:playerClosed')
+    await latest
+    slow.resolve(new ArrayBuffer(5))
+    await vi.advanceTimersByTimeAsync(5)
+    expect(append).toHaveBeenCalledOnce()
+    read.mockReturnValueOnce(new Promise(() => {}))
+    const rejected = expect(player.switchTo(request)).rejects.toThrow('wallitor:loadTimeout')
+    await vi.advanceTimersByTimeAsync(TIMEOUT)
+    await rejected
+    expect(first.remove).not.toHaveBeenCalled()
+    player.dispose()
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('cleans up stalled video without removing the active element', async () => {

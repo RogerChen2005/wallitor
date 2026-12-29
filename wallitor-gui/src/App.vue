@@ -10,8 +10,10 @@ import { setLucideProps, X } from '@lucide/vue'
 import { RouterView } from 'vue-router'
 import { ElButton, ElConfigProvider, ElMessage, ElMessageBox } from 'element-plus'
 import TitleBar from '@/components/TitleBar.vue'
+import UpdateNotice from '@/components/UpdateNotice.vue'
 import { useWallpaperStore } from '@/store'
 import { useTray } from '@/ts/tray'
+import { recordDiagnostic } from '@/ts/diagnostics'
 
 setLucideProps({ size: 16, strokeWidth: 1.6, nonScalingStroke: true })
 const theme = window.matchMedia('(prefers-color-scheme: dark)')
@@ -54,6 +56,7 @@ async function loadSettings(reset = false) {
     settingsError.value = ''
   } catch (error) {
     settingsError.value = errorMessage(error)
+    recordDiagnostic('settings', 'failed')
   } finally {
     restoring.value = false
   }
@@ -63,6 +66,7 @@ onBeforeMount(() => {
   updateTheme()
   theme.addEventListener('change', updateTheme)
   void store.refreshDisplays()
+  void store.loadWallpapers()
   window.addEventListener('focus', store.refreshDisplays)
   refreshTimer = window.setInterval(store.refreshDisplays, 10000)
   void loadSettings()
@@ -79,6 +83,7 @@ onUnmounted(() => {
 <template>
   <ElConfigProvider :locale="locale === 'en' ? en : zhCN">
     <TitleBar />
+    <UpdateNotice v-if="store.settingsReady" :automatic="store.settings.check_updates" />
     <section v-if="settingsError" class="settings-error" role="alert">
       <span>{{ t('settingsUnavailable') }} {{ settingsError }}</span>
       <ElButton size="small" :disabled="restoring" @click="loadSettings()">{{

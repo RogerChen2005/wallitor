@@ -1,0 +1,54 @@
+name: Build Windows packages
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: wallitor-gui
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: microsoft/setup-msbuild@v2
+      - name: Install pinned frontend tools
+        run: |
+          $pnpmVersion = (Get-Content -Raw package.json | ConvertFrom-Json).packageManager
+          npm install --global $pnpmVersion
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      - name: Test window classification
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror ../wallitor-core/tests/coverage.cpp -o coverage-test.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./coverage-test.exe
+      - name: Build x64 DLL
+        run: msbuild ..\wallitor-core\wallitor-core.sln /m /p:Configuration=Release /p:Platform=x64
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build Windows x64 desktop app
+        run: cargo build --locked --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
+      - name: Bundle bilingual installer
+        run: |
+          Copy-Item ..\wallitor-core\x64\Release\wallitor-core.dll src-tauri\target\release\
+          pnpm tauri bundle --bundles nsis --config src-tauri/installer.conf.json
+      - name: Verify installer and package portable ZIP with checksums
+        run: ./scripts/package-windows.ps1 -WorkDirectory "$env:RUNNER_TEMP/wallitor"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Wallitor-windows-x64-${{ github.sha }}
+          path: ${{ runner.temp }}/wallitor/assets/*
+          if-no-files-found: error
+          compression-level: 0

@@ -2,7 +2,7 @@
 
 Wallitor plays local videos and self-contained HTML wallpapers behind the desktop icons on Windows. Search by title, file name, type or description, then choose a wallpaper from a cover card. Wallitor can pause playback when a fullscreen or maximized window covers the wallpaper. Closing the main window hides it to the system tray.
 
-[English](#install-and-upgrade) · [简体中文](#中文指南) · [Release 1.2.0](https://github.com/RogerChen2005/wallitor/releases/tag/1.2.0) · [Native core and Rust migration assessment](docs/core-rust-assessment.md)
+[English](#install-and-upgrade) · [简体中文](#中文指南) · [Release 1.2.0](https://github.com/r3turNO/wallitor/releases/tag/1.2.0) · [Native core and Rust migration assessment](docs/core-rust-assessment.md)
 
 ## 中文指南
 
@@ -12,8 +12,8 @@ Wallitor 是 Windows 动态壁纸工具，支持本地视频和单文件 HTML。
 
 需要 WebView2 运行时和 x64 版 Microsoft Visual C++ 运行库。
 
-- [Windows x64 安装包](https://github.com/RogerChen2005/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64-setup.exe) 支持中文和英文安装向导，安装到当前用户目录。
-- [Windows x64 便携包](https://github.com/RogerChen2005/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64.zip) 解压到可写目录后运行 `wallitor-gui.exe`。请保留同目录的 `wallitor-core.dll`。
+- [Windows x64 安装包](https://github.com/r3turNO/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64-setup.exe) 支持中文和英文安装向导，安装到当前用户目录。
+- [Windows x64 便携包](https://github.com/r3turNO/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64.zip) 解压到可写目录后运行 `wallitor-gui.exe`。请保留同目录的 `wallitor-core.dll`。
 - 升级前，从系统托盘选择 **退出**，备份程序目录内的 `settings.json` 和 `resource` 文件夹。便携版请同时替换 EXE 和 DLL。若更换目录，请把配置和壁纸库一起复制到新程序旁。
 
 ### 切换语言与使用
@@ -25,7 +25,16 @@ Wallitor 是 Windows 动态壁纸工具，支持本地视频和单文件 HTML。
 3. 在 **设置 → 性能** 分别控制全屏、最大化和电池供电时的暂停行为。全透明且整体透明度为零的覆盖层会被忽略。
 4. 设置文件损坏时，**备份并重置** 会先保存原始文件，再恢复默认偏好并清空队列。壁纸库会保留。
 
-### 1.2.1 源码预览
+### 1.2.2 源码预览
+
+公开下载仍为 1.2.0。以下功能已包含在 1.2.2 开发版中。
+
+- **启动检查更新**。启动后在后台匿名检查 GitHub 正式版。有新版时，点 **查看新版** 打开官方发布页，自行选择安装包或便携包。不会自动下载或安装。可在 **设置 → 版本与诊断** 关闭启动检查，或点 **立即检查**。离线时不打断播放。
+- **启动恢复**。默认记住每个屏幕最后成功应用的壁纸库 ID 和静音选择，包括多屏同图、跨屏和正在轮换的壁纸。再次启动时从该项开始新的轮换间隔。**设置 → 常规 → 启动时恢复上次的壁纸** 与开机自启独立，关闭后清除布局记录，已启用的轮换队列仍会运行。
+- **播放器恢复**。资源管理器重启后重新挂载壁纸。播放器意外退出或多次没有响应时，自动重建受影响的播放器。反复加载失败时延长重试间隔，也可从托盘重新适配。
+- **限帧与诊断**。限帧视频按屏幕物理尺寸分配绘制画布，暂停时释放画布。遇到问题可在 **设置 → 版本与诊断 → 导出报告** 保存 JSON，包含屏幕和播放状态、本次运行最近 120 条事件，不包含文件路径、窗口标题或应用名单。报告只保存在本地。
+
+#### 托盘和多屏操作
 
 **右键单击托盘图标** 可以显示主窗口、暂停或恢复全部壁纸、将所有视频静音、切换下一张、重新适配屏幕、打开设置或退出。左键单击仍会显示主窗口。
 
@@ -33,10 +42,10 @@ Wallitor 是 Windows 动态壁纸工具，支持本地视频和单文件 HTML。
 - **下一张** 旁会显示目标。优先使用当前选中的轮换队列，若只有一条可用队列则使用该队列。手动暂停或无法确定目标时，此项不可用。
 
 - **休眠恢复**。收到 Windows 唤醒或显示变化通知后，Wallitor 会重新调整壁纸窗口，约 5 秒后再检查一次。屏幕布局未变时也能生效，正在播放的内容会继续播放。
-- **外接屏重连**。本次运行期间，拔掉屏幕后会关闭对应播放器。相同 Windows 设备名的屏幕重新连接时，恢复之前的壁纸和静音选择。换接口后设备名可能变化。停止所有播放、删除该壁纸或改用新的多屏布局会取消相应的恢复记录。
+- **外接屏重连**。拔掉屏幕后会关闭对应播放器。相同 Windows 设备名的屏幕重新连接时，恢复之前的壁纸和静音选择。换接口后设备名可能变化。停止所有播放、删除该壁纸或改用新的多屏布局会取消相应的恢复记录。
 - **暂停例外**。点击播放状态，再点触发窗口旁的 **忽略此应用**。也可在 **设置 → 性能 → 暂停例外** 选择程序、输入 `player.exe` 或移除条目。例外按完整文件名匹配，忽略大小写，对所有屏幕上的同名程序生效。其他窗口和电池暂停仍然有效。
 
-例外名单仅保存程序文件名。请将 1.2.1 主程序和配套的 `wallitor-core.dll` 一起更新，旧版 DLL 不支持例外过滤。
+例外名单仅保存程序文件名。请将 1.2.2 主程序和配套的 `wallitor-core.dll` 一起更新，旧版 DLL 不支持例外过滤。
 
 ### 壁纸库操作
 
@@ -54,7 +63,7 @@ Wallitor 是 Windows 动态壁纸工具，支持本地视频和单文件 HTML。
 
 ## Install and upgrade
 
-Choose the [Windows x64 installer](https://github.com/RogerChen2005/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64-setup.exe) for a per-user installation or extract the [portable ZIP](https://github.com/RogerChen2005/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64.zip) to a writable folder and run `wallitor-gui.exe`. Both require WebView2 and the x64 Microsoft Visual C++ runtime.
+Choose the [Windows x64 installer](https://github.com/r3turNO/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64-setup.exe) for a per-user installation or extract the [portable ZIP](https://github.com/r3turNO/wallitor/releases/download/1.2.0/Wallitor_1.2.0_amd64.zip) to a writable folder and run `wallitor-gui.exe`. Both require WebView2 and the x64 Microsoft Visual C++ runtime.
 
 **Switch to English** using the gear in the top right, then **设置 → 常规 → 语言 / Language → English**. To switch back, go to **Settings → General → Language / 语言 → 简体中文**. Changes apply immediately, including the tray menu. The installer language applies to the wizard only. Wallitor defaults to Simplified Chinese when no supported preference is saved. Switching languages preserves wallpaper names, descriptions and queues.
 
@@ -64,7 +73,16 @@ Before upgrading, choose **Quit** in the system tray and back up `resource` and 
 - Use **Stop** to stop the current wallpaper. Deleting a library entry removes its imported copy and cover, leaving the original source file intact.
 - If settings cannot be read, saving preferences and starting queues are disabled. Use **Reload settings** after repairing the file. For a corrupt file, **Back up and reset** saves the original bytes as `settings-*.json.bak` beside the executable before restoring default settings and empty queues. Your wallpaper library stays intact.
 
-## 1.2.1 source preview
+## 1.2.2 source preview
+
+Public downloads still point to 1.2.0. The following features are in the 1.2.2 development build.
+
+- **Update checks.** At startup Wallitor checks stable GitHub releases anonymously in the background. **View release** opens the official download page. No update is downloaded or installed automatically. Turn off startup checks or choose **Check now** in **Settings → Version and diagnostics**. Offline startup stays quiet.
+- **Restore wallpapers on startup.** This default-on option saves library IDs, display assignments and mute choices, including mirror, span and the current rotation item. A restored queue starts a fresh interval. Disabling restoration under **Settings → General** clears the saved layout. Windows startup and enabled rotation queues are independent.
+- **Player recovery.** Wallitor refits after Explorer restarts and recreates missing or unresponsive players. It backs off repeated load failures. Use **Refit to displays** in the tray to retry immediately.
+- **Frame limiting and diagnostics.** Capped video uses a canvas sized for the physical viewport and releases it while paused. Choose **Settings → Version and diagnostics → Export report** to save a local JSON report with display and playback status and up to 120 recent session events. It excludes paths, window titles and app names. No report is uploaded.
+
+### Tray and display controls
 
 **Right-click the tray icon** to show Wallitor, pause or resume all wallpapers, mute videos, skip to the next wallpaper, refit players to displays, open Settings or quit. Left-click still shows the main window.
 
@@ -72,10 +90,10 @@ Before upgrading, choose **Quit** in the system tray and back up `resource` and 
 - **Next** names the selected running queue or the only eligible queue. It is disabled during manual pause or when the target is ambiguous.
 
 - **Wake and reconnect.** Wallitor refits existing players after Windows reports a resume or display change, even if display bounds match the last scan. It checks again about five seconds later while drivers settle.
-- **External displays.** Unplugging a display closes its player. Reconnecting the same Windows display device during this session restores its wallpaper and mute choice. Stopping all playback, deleting that wallpaper or replacing the layout with a new mirror or span clears the corresponding assignments.
+- **External displays.** Unplugging a display closes its player. Reconnecting the same Windows display device restores its wallpaper and mute choice. Stopping all playback, deleting that wallpaper or replacing the layout with a new mirror or span clears the corresponding assignments.
 - **Pause exceptions.** Click the playback status and choose **Ignore app** beside the window. In **Settings → Performance → Pause exceptions**, pick a program, enter a name such as `player.exe`, or remove an entry. Only executable file names are saved. Matches are exact, case-insensitive and apply to all displays. Other covering windows and battery power can still pause playback.
 
-Update both the executable and the matching 1.2.1 `wallitor-core.dll`. Older cores do not support exception filtering.
+Update both the executable and the matching 1.2.2 `wallitor-core.dll`. Older cores do not support exception filtering.
 
 ## Library shortcuts
 
@@ -155,6 +173,16 @@ To package that build with a bilingual NSIS wizard, run `pnpm tauri bundle --bun
 The [message catalogs](wallitor-gui/src/i18n) share keys and named placeholders. Native commands and the player send error codes to the main window for translation. The language setting uses `zh-CN` or `en`.
 
 The title bar and favicon use [the SVG logo](wallitor-gui/src/assets/logo.svg). After editing the SVG, run `pnpm icons` from `wallitor-gui` to regenerate icons for the executable, main window and system tray. Interface controls use [Lucide](https://lucide.dev/). Include [its license](LICENSE-lucide.txt) with the portable files.
+
+### Windows packages
+
+Run **Actions → Build Windows packages → Run workflow** to build the x64 installer and portable ZIP, verify the bundled application, DLL and licenses, and generate `SHA256SUMS.txt`. The workflow uploads build artifacts only. It does not tag, sign or publish a release.
+
+To verify locally after creating the NSIS installer, run the following in PowerShell 7.2+ from `wallitor-gui`, with 7-Zip installed in Program Files. The script requires a new working directory and places the three files under `assets`.
+
+```powershell
+./scripts/package-windows.ps1 -WorkDirectory (Join-Path $env:TEMP ("Wallitor-" + [guid]::NewGuid()))
+```
 
 ## Checks
 

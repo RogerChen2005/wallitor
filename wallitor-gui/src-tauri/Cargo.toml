@@ -1,6 +1,6 @@
 [package]
 name = "wallitor-gui"
-version = "1.2.1"
+version = "1.2.2"
 description = "Dynamic video and HTML wallpapers for Windows"
 edition = "2021"
 
@@ -9,12 +9,13 @@ name = "wallitor_gui_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = "2.8.1"
+tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 tauri = { version = "2.13.1", features = ["tray-icon"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+semver = "1.0.28"
 tauri-plugin-dialog = "2.9.0"
 chrono = "0.4.46"
 tempfile = "3.27.0"
@@ -23,6 +24,7 @@ tempfile = "3.27.0"
 libloading = "0.9.1"
 windows-sys = { version = "0.101.0", features = [
     "Win32_Graphics_Gdi",
+    "Win32_Networking_WinHttp",
     "Win32_System_Power",
     "Win32_UI_HiDpi",
     "Win32_UI_Shell",
