@@ -15,7 +15,7 @@ Open **Assets** on the [release page](https://github.com/r3turNO/wallitor/releas
 | Installer · `Wallitor_*_amd64-setup.exe` | Run the English or Chinese wizard to install for the current user. |
 | Portable · `Wallitor_*_amd64.zip` | Extract the whole archive to a writable folder. Keep `wallitor-core.dll` next to `wallitor-gui.exe` and run the EXE. |
 
-1. **Switch to English** using the gear in the upper right, then **设置 → 常规 → 语言 / Language → English**. Wallitor defaults to Simplified Chinese independently of the installer language. Changes under **Settings → General** apply immediately to the window and tray, preserving wallpaper names, descriptions and queues.
+1. **Switch to English** using the gear at the bottom of the sidebar, then **设置 → 常规 → 语言 / Language → English**. Wallitor defaults to Simplified Chinese independently of the installer language. Changes under **Settings → General** apply immediately to the window and tray, preserving wallpaper names, descriptions and queues.
 2. Choose **Add wallpaper** and pick a sample, video or trusted single-file HTML page. Click its cover, select a display and choose **Apply wallpaper**. The play button on a card keeps the window open. The details view also offers a mute override and a minimize-after-apply option.
 3. Close the window to keep Wallitor running in the tray. Left-click the tray icon to reopen it. Right-click to pause, resume, mute, skip, refit displays, open Settings or quit.
 
@@ -35,6 +35,9 @@ Choose **Add to library** to copy a sample and its cover. You can also open the 
 
 ### Library
 
+- Use the sidebar to browse favorites and folders, manage displays or open Settings. At 1160 logical pixels or wider, the selected wallpaper and its controls stay visible on the right.
+- In **Settings → Appearance**, choose Large, Compact or List and a default sort order. Changing the sort order in the library only affects the current session.
+- Under **Interface font**, search and preview fonts installed in Windows. Choose **System default** to reset. Only the family name is stored in `settings.json`. The app falls back to its default font if the family is missing, and HTML wallpapers keep their own typography.
 - Drop videos or standalone HTML files into the library. Edit a single item before import, or confirm a batch and retry only failed items. Video formats include MP4, WebM, MKV, TS and FLV. Playback depends on WebView2 codecs.
 - Use **Choose HTML** for a UTF-8 `.html` or `.htm` file up to 20 MiB. Inline scripts and CSS, embed images as data URLs or draw with Canvas or WebGL. Only the chosen file is copied. Sandboxed pages still run JavaScript and can consume CPU and memory. Use trusted content.
 - Press **Ctrl+F** to search titles, filenames, descriptions, types and tags. Press **Esc** to clear. Star favorites and confirm tags with **Enter**. Combine search with type, favorite and tag filters. Returning from Settings restores your search, sort and scroll position. Refresh updates both the library and displays.
@@ -42,7 +45,7 @@ Choose **Add to library** to copy a sample and its cover. You can also open the 
 
 ### Displays and rotation
 
-Choose a target above the library or click a screen in **Displays and playback**. Changing the selection leaves playback alone until you apply a wallpaper or start a queue.
+Choose a target below the library or click a screen in **Displays and playback**. Changing the selection leaves playback alone until you apply a wallpaper or start a queue.
 
 | Target | Playback |
 | --- | --- |

@@ -92,6 +92,8 @@ struct SavedWallpaper {
 pub struct Settings {
     language: Language,
     title_bar: String,
+    #[serde(deserialize_with = "super::fonts::deserialize_family")]
+    ui_font: String,
     library_layout: LibraryLayout,
     library_sort: LibrarySort,
     auto_start: bool,
@@ -114,6 +116,7 @@ impl Default for Settings {
         Settings {
             language: Language::default(),
             title_bar: String::from("win"),
+            ui_font: String::new(),
             library_layout: LibraryLayout::default(),
             library_sort: LibrarySort::default(),
             auto_start: false,
@@ -286,6 +289,28 @@ pub async fn reset_invalid_settings() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ui_font_round_trips_and_invalid_names_do_not_reset_other_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTING_PATH);
+        assert_eq!(parse_settings(b"{}").unwrap().ui_font, "");
+        let settings = parse_settings(r#"{"ui_font":"思源黑体 CN"}"#.as_bytes()).unwrap();
+        write_settings(&path, &settings).unwrap();
+        assert_eq!(load_settings(&path).unwrap().ui_font, "思源黑体 CN");
+        for invalid in [
+            serde_json::Value::Null,
+            123.into(),
+            "@SimSun".into(),
+            "Bad\nFont".into(),
+            "字".repeat(129).into(),
+        ] {
+            let data = serde_json::json!({"ui_font": invalid, "auto_start": true});
+            let fallback = parse_settings(data.to_string().as_bytes()).unwrap();
+            assert!(fallback.ui_font.is_empty());
+            assert!(fallback.auto_start);
+        }
+    }
 
     #[test]
     fn library_preferences_round_trip_and_default_on_legacy_or_unknown_values() {

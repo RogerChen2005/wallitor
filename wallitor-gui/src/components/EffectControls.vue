@@ -3,7 +3,9 @@ import { t } from '@/i18n'
 import type { wpConfig } from '@/ts/types'
 import type { Personalization } from '@/ts/personalization'
 import { editableStyle } from '@/ts/properties'
-import { RotateCcw, ChevronRight } from '@lucide/vue'
+import { RotateCcw, ChevronDown, ChevronRight } from '@lucide/vue'
+import RangeControl from './RangeControl.vue'
+
 defineProps<{ config: wpConfig }>()
 const style = defineModel<Required<Personalization>>({ required: true })
 const dimensions = [
@@ -32,59 +34,73 @@ const trail = [
       </button>
     </div>
     <template v-if="config.info.media_type !== 'html'">
-      <label
-        >{{ t('videoVolume')
-        }}<input type="range" min="0" max="100" v-model.number="style.volume" /><output
-          >{{ style.volume }}%</output
-        ></label
-      >
-      <label
-        >{{ t('videoSpeed')
-        }}<input type="range" min=".25" max="4" step=".05" v-model.number="style.speed" /><output
-          >{{ style.speed }}×</output
-        ></label
-      >
-      <label
-        >{{ t('fitMode')
-        }}<select v-model="style.fit">
+      <RangeControl v-model="style.volume" :label="t('videoVolume')" unit="%" />
+      <RangeControl
+        v-model="style.speed"
+        :label="t('videoSpeed')"
+        :min="0.25"
+        :max="4"
+        :step="0.05"
+        unit="×"
+      />
+      <label>
+        {{ t('fitMode') }}
+        <select v-model="style.fit">
           <option value="cover">{{ t('fitCover') }}</option>
           <option value="contain">{{ t('fitContain') }}</option>
           <option value="fill">{{ t('fitFill') }}</option>
           <option value="none">{{ t('fitNone') }}</option>
-        </select></label
-      >
+        </select>
+        <ChevronDown />
+      </label>
     </template>
     <template v-if="config.properties && Object.keys(config.properties).length">
       <h3>{{ t('customParams') }}</h3>
-      <label v-for="(property, key) in config.properties" :key="key">
-        <span>{{ property.label }}</span>
-        <template v-if="property.type === 'range'">
+      <template v-for="(property, key) in config.properties" :key="key">
+        <RangeControl
+          v-if="property.type === 'range'"
+          :model-value="Number(style.params[key])"
+          :label="property.label"
+          :min="property.min"
+          :max="property.max"
+          :step="property.step"
+          @update:model-value="style.params[key] = $event"
+        />
+        <label v-else>
+          <span>{{ property.label }}</span>
+          <input v-if="property.type === 'color'" v-model="style.params[key]" type="color" />
           <input
-            v-model.number="style.params[key]"
-            type="range"
-            :min="property.min"
-            :max="property.max"
-            :step="property.step || 1"
+            v-else-if="property.type === 'toggle'"
+            v-model="style.params[key]"
+            type="checkbox"
+            role="switch"
           />
-          <output>{{ style.params[key] }}</output>
-        </template>
-        <input v-else-if="property.type === 'color'" v-model="style.params[key]" type="color" />
-        <input v-else-if="property.type === 'toggle'" v-model="style.params[key]" type="checkbox" />
-        <select v-else-if="property.type === 'select'" v-model="style.params[key]">
-          <option v-for="value in property.options" :key="value" :value="value">{{ value }}</option>
-        </select>
-      </label>
+          <template v-else-if="property.type === 'select'">
+            <select v-model="style.params[key]">
+              <option v-for="value in property.options" :key="value" :value="value">
+                {{ value }}
+              </option>
+            </select>
+            <ChevronDown />
+          </template>
+        </label>
+      </template>
     </template>
     <details>
       <summary><ChevronRight />{{ t('framing') }}</summary>
-      <label v-for="[key, name, lo, hi, step] in dimensions" :key="key"
-        >{{ t(name) }}
-        <input type="range" :min="lo" :max="hi" :step="step" v-model.number="style[key]" />
-        <output>{{ style[key] }}{{ key === 'zoom' ? '×' : '%' }}</output>
-      </label>
+      <RangeControl
+        v-for="[key, name, lo, hi, step] in dimensions"
+        :key="key"
+        v-model="style[key]"
+        :label="t(name)"
+        :min="lo"
+        :max="hi"
+        :step="step"
+        :unit="key === 'zoom' ? '×' : '%'"
+      />
     </details>
-    <label
-      >{{ t('cursorTrail') }}
+    <label>
+      {{ t('cursorTrail') }}
       <select v-model="style.trail.kind">
         <option value="off">{{ t('off') }}</option>
         <option value="light">{{ t('lightTrail') }}</option>
@@ -94,14 +110,20 @@ const trail = [
           {{ t('trailCustom') }}
         </option>
       </select>
+      <ChevronDown />
     </label>
     <template v-if="style.trail.kind !== 'off'">
       <label>{{ t('trailColor') }}<input v-model="style.trail.color" type="color" /></label>
-      <label v-for="[key, name, lo, hi, step, unit] in trail" :key="key"
-        >{{ t(name) }}
-        <input type="range" :min="lo" :max="hi" :step="step" v-model.number="style.trail[key]" />
-        <output>{{ style.trail[key] }}{{ unit }}</output>
-      </label>
+      <RangeControl
+        v-for="[key, name, lo, hi, step, unit] in trail"
+        :key="key"
+        v-model="style.trail[key]"
+        :label="t(name)"
+        :min="lo"
+        :max="hi"
+        :step="step"
+        :unit="unit"
+      />
     </template>
   </div>
 </template>
@@ -140,7 +162,7 @@ summary:hover,
 details[open] summary svg {
   transform: rotate(90deg);
 }
-details label {
+details > .range-control {
   margin-top: 6px;
 }
 h3 {
@@ -151,24 +173,39 @@ h3 {
 strong {
   font-size: 16px;
 }
+label {
+  position: relative;
+}
 label span {
   max-width: 48%;
   overflow-wrap: anywhere;
 }
 input,
 select {
+  margin: 0;
   accent-color: var(--accent);
+  transition:
+    background-color 150ms,
+    border-color 150ms;
 }
 input:enabled,
 select:enabled {
   cursor: pointer;
 }
-input[type='range'] {
-  min-width: 44px;
-  max-width: 48%;
-  height: 24px;
-  flex: 1;
-  margin: 0 0 0 auto;
+input:disabled,
+select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+select:enabled:hover,
+input:enabled:hover {
+  border-color: var(--accent);
 }
 input[type='color'] {
   width: 32px;
@@ -176,7 +213,8 @@ input[type='color'] {
   padding: 3px;
   border: 1px solid var(--bd-color);
   border-radius: 50%;
-  background: none;
+  background: var(--surface);
+  box-shadow: var(--shadow-edge-glow);
 }
 input[type='color']::-webkit-color-swatch-wrapper {
   padding: 0;
@@ -185,26 +223,58 @@ input[type='color']::-webkit-color-swatch {
   border-radius: 50%;
   border-color: var(--bd-color);
 }
-input[type='checkbox'] {
-  width: 18px;
-  height: 18px;
-}
-output {
-  min-width: 43px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  color: var(--muted);
-}
 select {
   color: var(--text-color);
   font: inherit;
   border: 1px solid var(--bd-color);
   border-radius: 9px;
   background: var(--surface);
-  padding: 7px 8px;
+  padding: 6px 10px;
   min-width: 0;
   width: 53%;
   text-overflow: ellipsis;
+}
+select + svg {
+  display: none;
+}
+@media (forced-colors: none) {
+  select {
+    appearance: none;
+    padding-right: 30px;
+    box-shadow: var(--shadow-edge-glow);
+  }
+  select + svg {
+    display: block;
+    position: absolute;
+    right: 9px;
+    color: var(--muted);
+  }
+  input[type='checkbox'] {
+    appearance: none;
+    width: 40px;
+    height: 20px;
+    border-radius: 10px;
+    border: 1px solid var(--muted);
+    padding: 3px;
+    background: var(--surface);
+  }
+  input[type='checkbox']::before {
+    content: '';
+    display: block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: transform 150ms ease-out;
+  }
+  input[type='checkbox']:checked {
+    background: var(--el-color-primary);
+    border-color: var(--el-color-primary);
+  }
+  input[type='checkbox']:checked::before {
+    background: white;
+    transform: translateX(20px);
+  }
 }
 .section {
   border-top: 1px solid var(--bd-color);

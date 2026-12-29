@@ -94,6 +94,22 @@ describe('library preferences', () => {
     expect(store.settings).toMatchObject({ library_layout: 'comfortable', library_sort: 'newest' })
   })
 
+  it('uses the default font for legacy settings and keeps the previous font on failed writes', async () => {
+    const store = useWallpaperStore()
+    api.invoke.mockResolvedValueOnce(JSON.stringify({ ...store.settings, ui_font: undefined }))
+    await store.loadSettings()
+    expect(store.settings.ui_font).toBe('')
+    await store.saveSettings({ ...store.settings, ui_font: '思源黑体 SC' })
+    expect(api.invoke).toHaveBeenLastCalledWith('set_settings', {
+      settings: expect.objectContaining({ ui_font: '思源黑体 SC' })
+    })
+    api.invoke.mockResolvedValueOnce(false)
+    await expect(store.saveSettings({ ...store.settings, ui_font: '' })).rejects.toThrow()
+    expect(store.settings.ui_font).toBe('思源黑体 SC')
+    await store.saveSettings({ ...store.settings, ui_font: '' })
+    expect(store.settings.ui_font).toBe('')
+  })
+
   it('commits layout and sort together only after a successful settings write', async () => {
     const store = useWallpaperStore()
     const preferences = { library_layout: 'list', library_sort: 'name' } as const

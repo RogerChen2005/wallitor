@@ -6,6 +6,7 @@ import { ElButton, ElMessage, ElOption, ElSegmented, ElSelect, ElSwitch } from '
 import { invoke } from '@tauri-apps/api/core'
 import { diagnosticReport } from '@/ts/diagnostics'
 import { checkForUpdates, checkingUpdates, openGitHub, silentUpdateAvailable } from '@/ts/updates'
+import FontPicker from '@/components/FontPicker.vue'
 import Shortcuts from '@/components/GlobalShortcuts.vue'
 import { useWallpaperStore } from '@/store'
 import PauseExceptions from '@/components/PauseExceptions.vue'
@@ -202,6 +203,13 @@ async function save(change: Partial<Settings>) {
       </div>
       <h2>{{ t('appearance') }}</h2>
       <div class="group">
+        <section class="font-setting">
+          <FontPicker
+            :model-value="store.settings.ui_font"
+            :disabled="disabled"
+            @change="save({ ui_font: $event })"
+          />
+        </section>
         <section>
           <h3>{{ t('libraryViews') }}</h3>
           <ElSegmented
@@ -312,14 +320,6 @@ async function save(change: Partial<Settings>) {
 <style scoped>
 .settings {
   overflow-y: auto;
-}
-
-.settings .el-switch {
-  --el-switch-off-color: #8995a6;
-}
-
-html.dark .settings .el-switch {
-  --el-switch-off-color: #526073;
 }
 
 .container {

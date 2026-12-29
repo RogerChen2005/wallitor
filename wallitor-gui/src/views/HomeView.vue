@@ -700,6 +700,7 @@ async function remove(item?: Cell) {
   border-radius: 20px;
   box-shadow: var(--shadow-edge-glow);
   scrollbar-width: thin;
+  scroll-padding-bottom: 96px;
 }
 .empty-hint {
   color: var(--muted);
@@ -757,7 +758,7 @@ async function remove(item?: Cell) {
 
 .toolbar .add {
   background: var(--accent-fill);
-  border-color: transparent;
+  border-color: color-mix(in srgb, var(--accent) 10%, transparent);
   color: var(--accent);
   border-radius: 11px;
   height: 38px;
@@ -794,11 +795,14 @@ async function remove(item?: Cell) {
 }
 .types {
   gap: 2px;
+  padding: 2px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--muted) 8%, transparent);
 }
 .types button,
 .select-mode,
 .folder-chip {
-  padding: 6px clamp(8px, 0.78vw, 14px);
+  padding: 5px clamp(8px, 0.78vw, 14px);
   border-radius: 9px;
   font-weight: 600;
 }
@@ -810,6 +814,10 @@ async function remove(item?: Cell) {
 .folder-chip {
   color: var(--accent);
   background: var(--accent-fill);
+}
+.types button[aria-pressed='true'] {
+  background: var(--panel);
+  box-shadow: var(--control-shadow);
 }
 .select-mode,
 .folder-chip {

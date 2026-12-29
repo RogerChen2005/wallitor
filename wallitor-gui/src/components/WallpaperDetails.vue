@@ -2,7 +2,7 @@
 import { t, errorMessage } from '@/i18n'
 import { computed, ref, toRefs } from 'vue'
 import { ElButton, ElMessage, ElSwitch, ElCheckbox } from 'element-plus'
-import { Pencil, Ellipsis, Star } from '@lucide/vue'
+import { Pencil, Ellipsis, Star, MonitorCheck } from '@lucide/vue'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { Cell } from '@/ts/types'
 import { useWallpaperStore } from '@/store'
@@ -124,13 +124,16 @@ async function submit(apply: boolean) {
         <ElButton v-if="dirty" :disabled="pending" @click="submit(false)">{{
           t('saveStyle')
         }}</ElButton>
-        <ElButton type="primary" :disabled="pending || !store.targetId" @click="submit(true)">{{
-          store.applying
-            ? t('applying')
-            : docked && store.targetId
-              ? t('applyHere', { target: store.targetLabel })
-              : t('apply')
-        }}</ElButton>
+        <ElButton type="primary" :disabled="pending || !store.targetId" @click="submit(true)">
+          <MonitorCheck v-if="!dirty" :size="18" aria-hidden="true" />
+          {{
+            store.applying
+              ? t('applying')
+              : docked && store.targetId
+                ? t('applyHere', { target: store.targetLabel })
+                : t('apply')
+          }}</ElButton
+        >
       </div>
     </footer>
   </section>
@@ -185,7 +188,7 @@ async function submit(apply: boolean) {
   padding-top: 14px;
 }
 .docked h2 {
-  font-size: 20px;
+  font-size: clamp(20px, 1.6vw, 23px);
   line-height: 1.35;
   overflow: hidden;
   white-space: nowrap;
@@ -231,11 +234,12 @@ footer {
   padding: 14px 0 16px;
 }
 .actions {
-  flex-wrap: wrap;
+  align-items: stretch;
 }
 .actions .el-button {
   margin: 0;
-  flex: auto;
+  flex: 1 1 0;
+  min-width: 0;
   padding-inline: 9px;
   white-space: normal;
   height: auto;
@@ -244,7 +248,7 @@ footer {
 }
 .docked .actions .el-button {
   border-radius: 11px;
-  min-height: 44px;
+  min-height: 46px;
   font-weight: 600;
 }
 .docked .actions .el-button--primary {

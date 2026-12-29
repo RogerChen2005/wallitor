@@ -118,9 +118,6 @@ async function browse(action: 'library' | 'favorites' | 'folder' | 'displays', f
   height: var(--button-size);
   border-radius: 13px;
   color: var(--muted);
-  transition:
-    background-color 140ms,
-    color 140ms;
 }
 .rail :deep(svg) {
   width: clamp(21px, 1.8vw, 26px);

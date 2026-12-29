@@ -14,6 +14,7 @@ import TitleBar from '@/components/TitleBar.vue'
 import UpdateNotice from '@/components/UpdateNotice.vue'
 import { useWallpaperStore } from '@/store'
 import { useTray } from '@/ts/tray'
+import { uiFontStack } from '@/ts/uiFont'
 import { recordDiagnostic } from '@/ts/diagnostics'
 
 setLucideProps({ size: 16, strokeWidth: 1.6, nonScalingStroke: true })
@@ -36,6 +37,9 @@ const settingsError = ref('')
 const restoring = ref(false)
 watchEffect(() => {
   document.documentElement.lang = locale.value
+})
+watchEffect(() => {
+  document.documentElement.style.setProperty('--ui-font', uiFontStack(store.settings.ui_font))
 })
 let refreshTimer: number | undefined
 function updateTheme() {

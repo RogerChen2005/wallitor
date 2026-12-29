@@ -93,6 +93,7 @@ export interface Settings {
   shortcuts?: Partial<Record<'pause' | 'mute' | 'next' | 'open', string>>
   language: Language
   title_bar: 'win' | 'mac'
+  ui_font: string
   library_layout: LibraryLayout
   library_sort: LibrarySort
   auto_start: boolean

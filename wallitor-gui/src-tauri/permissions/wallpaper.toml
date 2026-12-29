@@ -3,6 +3,7 @@ identifier = "manage-wallpapers"
 description = "Manage the wallpaper library, read previews and change preferences."
 commands.allow = [
     "list_displays",
+    "list_font_families",
     "power_status",
     "get_file",
     "get_media",

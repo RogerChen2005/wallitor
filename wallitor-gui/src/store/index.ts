@@ -8,6 +8,7 @@ import type { Resource, ResourceDir, wpConfig, Cell, Settings } from '@/ts/types
 import { createDesktop, isGroup } from './displays'
 import { createDisplayRefresh } from './displayRefresh'
 import { createRotation } from './rotation'
+import { normalizeUiFont } from '@/ts/uiFont'
 import { cleanTags, projectFolder } from '@/ts/library'
 import { recordDiagnostic } from '@/ts/diagnostics'
 
@@ -75,6 +76,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   })
   const settings = ref<Settings>({
     title_bar: 'win',
+    ui_font: '',
     library_layout: 'comfortable',
     library_sort: 'newest',
     auto_pause: true,
@@ -491,6 +493,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       })
     }
     if (loaded.language !== 'en') loaded.language = 'zh-CN'
+    loaded.ui_font = normalizeUiFont(loaded.ui_font)
     if (loaded.library_layout !== 'compact' && loaded.library_layout !== 'list')
       loaded.library_layout = 'comfortable'
     if (loaded.library_sort !== 'oldest' && loaded.library_sort !== 'name')

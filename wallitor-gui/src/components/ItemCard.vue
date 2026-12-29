@@ -384,9 +384,9 @@ function menu(event: MouseEvent | KeyboardEvent) {
 .media-badge {
   background: rgb(25 40 82 / 76%);
   padding: 4px 9px;
-  font:
-    600 11px/18px 'Segoe UI',
-    sans-serif;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 600;
   letter-spacing: 0.5px;
 }
 
