@@ -22,13 +22,28 @@ fn parse(values: &Bindings) -> Result<Vec<(Shortcut, String)>, String> {
     Ok(parsed)
 }
 
+// Keep the working shortcuts at startup even if Windows reserves one key.
+// A failed settings edit still rebinds the previous set in the main window.
+fn bind_all(
+    keys: Vec<(Shortcut, String)>,
+    mut register: impl FnMut(Shortcut, String) -> bool,
+) -> Result<(), String> {
+    let mut complete = true;
+    for (key, action) in keys {
+        if !register(key, action) {
+            complete = false;
+        }
+    }
+    complete.then_some(()).ok_or_else(|| ERROR.into())
+}
+
 #[tauri::command]
 pub async fn bind_shortcuts(app: AppHandle, shortcuts: Bindings) -> Result<(), String> {
     let keys = parse(&shortcuts)?;
     let registry = app.global_shortcut();
     registry.unregister_all().map_err(|_| ERROR)?;
-    for (key, action) in keys {
-        if registry
+    bind_all(keys, |key, action| {
+        registry
             .on_shortcut(key, move |app, _, event| {
                 if event.state != ShortcutState::Pressed {
                     return;
@@ -39,18 +54,32 @@ pub async fn bind_shortcuts(app: AppHandle, shortcuts: Bindings) -> Result<(), S
                     let _ = app.emit_to("main", "tray-action", &action);
                 }
             })
-            .is_err()
-        {
-            let _ = registry.unregister_all();
-            return Err(ERROR.into());
-        }
-    }
-    Ok(())
+            .is_ok()
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reserved_key_does_not_cancel_the_other_bindings() {
+        let shortcuts = Bindings::from([
+            ("mute".into(), "Ctrl+KeyM".into()),
+            ("next".into(), "Ctrl+KeyN".into()),
+            ("pause".into(), "Ctrl+KeyP".into()),
+        ]);
+        let mut working = Vec::new();
+        let result = bind_all(parse(&shortcuts).unwrap(), |_, action| {
+            if action == "next" {
+                return false;
+            }
+            working.push(action);
+            true
+        });
+        assert!(result.is_err());
+        assert_eq!(working, ["mute", "pause"]);
+    }
 
     #[test]
     fn reject_unmodified_unknown_and_duplicate_bindings() {

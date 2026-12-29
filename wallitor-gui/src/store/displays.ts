@@ -4,7 +4,6 @@ import { emitTo } from '@tauri-apps/api/event'
 import type { Cell, PlaybackLayout, Settings } from '@/ts/types'
 import { recordDiagnostic } from '@/ts/diagnostics'
 import {
-  AUTO_PAUSE,
   OPTIONS,
   wallpaperId,
   type Display,
@@ -14,8 +13,10 @@ import {
 } from '@/ts/playback'
 import {
   closePlayer,
+  deliverPolicy,
   pingPlayer,
   PlayerTimeout,
+  PlayerUnhealthy,
   playerLabel,
   reposition,
   switchWallpaper
@@ -42,56 +43,88 @@ export function createDesktop(
   // Desired assignments outlive a player destroyed by unplugging a screen.
   // Never infer a match from monitor order or resolution.
   const assigned = shallowReactive(new Map<string, Cell>())
+  const unresolved = shallowReactive(new Map<string, PlaybackLayout[string]>())
+  // Changes made while settings are unreadable take precedence on retry.
+  let overrides: Set<string> | undefined = new Set()
+  let library = new Map<string, Cell>()
   const closing = new Set<string>()
   const retries = new Map<string, { failures: number; after: number }>()
   let lastProbe = Date.now()
 
   function snapshot(): PlaybackLayout {
     const entries: [string, Cell][] = mirror.value ? [['all', mirror.value]] : [...assigned]
-    return Object.fromEntries(
-      entries.map(([target, cell]) => [
-        target,
-        {
-          id: wallpaperId(cell.path),
-          mute: cell.config.option.mute
-        }
-      ])
-    )
+    const saved = new Map(unresolved)
+    for (const [target, cell] of entries) {
+      saved.set(target, { id: wallpaperId(cell.path), mute: cell.config.option.mute })
+    }
+    return Object.fromEntries(saved)
+  }
+
+  function withMute(source: Cell, mute: boolean): Cell {
+    return {
+      ...source,
+      config: {
+        ...source.config,
+        option: { ...source.config.option, mute: source.config.info.media_type === 'html' || mute }
+      }
+    }
+  }
+
+  function latest(cell: Cell) {
+    const source = library.get(wallpaperId(cell.path))
+    return source ? withMute(source, cell.config.option.mute) : cell
+  }
+
+  // A running HTML page keeps its in-memory snapshot. Recreating the player
+  // must use the current entry point, properties and options from the library.
+  function syncLibrary(items: Cell[]) {
+    library = new Map(items.map((item) => [wallpaperId(item.path), item]))
+    if (mirror.value) mirror.value = latest(mirror.value)
+    for (const [id, cell] of assigned) assigned.set(id, latest(cell))
+  }
+
+  function supersede(id: string) {
+    overrides?.add(id)
+    for (const target of unresolved.keys()) {
+      if (target === id || isGroup(id) || isGroup(target)) unresolved.delete(target)
+    }
+  }
+
+  function seedRestore(settings: Settings) {
+    const manual = [...(overrides ?? [])]
+    overrides = undefined
+    if (settings.restore_wallpapers) {
+      const queues = Object.entries(settings.queues).filter(([, queue]) => queue.enabled)
+      for (const [target, item] of Object.entries(settings.last_playback)) {
+        if (
+          manual.some((id) => id === target || isGroup(id) || isGroup(target)) ||
+          queues.some(([id, queue]) =>
+            id === target ? !queue.ids.includes(item.id) : isGroup(id) || isGroup(target)
+          )
+        )
+          continue
+        if (isGroup(target)) unresolved.clear()
+        unresolved.set(target, item)
+        if (!library.has(item.id)) recordDiagnostic('restore', 'missing')
+        if (isGroup(target)) break
+      }
+    }
+    return manual
   }
 
   // Resolve IDs from the scanned library only. Never load a path from settings.
-  function restore(settings: Settings, library: Cell[]) {
-    if (!settings.restore_wallpapers || assigned.size || mirror.value) return false
-    const cells = new Map(library.map((cell) => [wallpaperId(cell.path), cell]))
-    const queues = Object.entries(settings.queues).filter(([, queue]) => queue.enabled)
-    for (const [target, item] of Object.entries(settings.last_playback)) {
-      if (
-        queues.some(([id, queue]) =>
-          id === target ? !queue.ids.includes(item.id) : isGroup(id) || isGroup(target)
-        )
-      )
-        continue
-      const source = cells.get(item.id)
-      if (!source) {
-        recordDiagnostic('restore', 'missing')
-        continue
-      }
-      const cell = {
-        ...source,
-        config: {
-          ...source.config,
-          option: {
-            ...source.config.option,
-            mute: source.config.info.media_type === 'html' || item.mute
-          }
-        }
-      }
-      if (isGroup(target)) assigned.clear()
+  function restore() {
+    let changed = false
+    for (const [target, item] of unresolved) {
+      const source = library.get(item.id)
+      if (!source) continue
+      const cell = withMute(source, item.mute)
       if (target === 'all') mirror.value = cell
       else assigned.set(target, cell)
-      if (isGroup(target)) break
+      unresolved.delete(target)
+      changed = true
     }
-    return assigned.size > 0 || !!mirror.value
+    return changed
   }
 
   function updatePause({ displayId, reply, state }: PauseUpdate) {
@@ -121,6 +154,7 @@ export function createDesktop(
       list.length > 1 ||
       hasGroupQueues() ||
       mirror.value ||
+      unresolved.size ||
       assigned.size > active.size ||
       active.has('span') ||
       isGroup(targetId.value)
@@ -147,8 +181,8 @@ export function createDesktop(
   const currentPath = computed(() => pathFor(targetId.value))
   const canStop = computed(() =>
     targetId.value === 'all'
-      ? active.size > 0 || assigned.size > 0 || !!mirror.value
-      : active.has(targetId.value) || assigned.has(targetId.value)
+      ? active.size > 0 || assigned.size > 0 || !!mirror.value || unresolved.size > 0
+      : active.has(targetId.value) || assigned.has(targetId.value) || unresolved.has(targetId.value)
   )
   function isPlaying(cell: Cell) {
     return [...active.values()].some((item) => item.path === cell.path)
@@ -178,7 +212,7 @@ export function createDesktop(
 
   async function setPolicy(value: PausePolicy) {
     const results = await Promise.allSettled(
-      [...active.keys()].map((id) => emitTo(playerLabel(id), AUTO_PAUSE, value))
+      [...active.keys()].map((id) => deliverPolicy(id, value))
     )
     const failed = results.find((r) => r.status === 'rejected')
     if (failed) throw failed.reason
@@ -236,82 +270,94 @@ export function createDesktop(
   function leaveMirror() {
     if (!mirror.value) return
     mirror.value = undefined
-    for (const [id, cell] of active) assigned.set(id, cell)
+    for (const [id, cell] of active) assigned.set(id, latest(cell))
   }
 
   function forget(path: string) {
+    const key = wallpaperId(path)
+    for (const [id, item] of unresolved) if (item.id === key) unresolved.delete(id)
     for (const [id, cell] of assigned) if (cell.path === path) assigned.delete(id)
     if (mirror.value?.path === path) mirror.value = undefined
   }
 
   function copyFor(display: Display, cell: Cell): Cell {
     // Avoid multiple audio tracks when showing the same video on several screens.
-    return display.primary
-      ? cell
-      : { ...cell, config: { ...cell.config, option: { ...cell.config.option, mute: true } } }
+    return display.primary ? cell : withMute(cell, true)
   }
 
-  async function showAll(cell: Cell) {
+  // Delay changes to the desired layout until every switch and close succeeds.
+  // Keep the actual acknowledged media in active even if rollback itself fails.
+  async function changePlayers(change: () => Promise<void>) {
     const before = new Map(active)
-    const screens = displays.value
-    const results = await Promise.allSettled(screens.map((d) => show(d.id, copyFor(d, cell))))
-    const failed = results.find((r) => r.status === 'rejected')
-    if (!failed) return
-    // If one monitor rejects the new wallpaper, restore the others.
-    const rollback = await Promise.allSettled(
-      screens.map(async ({ id }, i) => {
-        if (results[i].status === 'rejected') return
-        const previous = before.get(id)
-        if (previous) await show(id, previous)
-        else await close(id)
-      })
-    )
-    if (rollback.some((r) => r.status === 'rejected')) throw new Error(t('restoreFailed'))
-    throw failed.reason
+    try {
+      await change()
+    } catch (error) {
+      const removed = await Promise.allSettled(
+        [...active.keys()].filter((id) => !before.has(id)).map(close)
+      )
+      const restored = await Promise.allSettled(
+        [...before]
+          .filter(([id, prior]) => active.get(id) !== prior)
+          .map(([id, prior]) => show(id, latest(prior)))
+      )
+      if ([...removed, ...restored].some((r) => r.status === 'rejected')) {
+        const failure = new LocalizedError('restoreFailed')
+        displayError.value = failure
+        onPlayerLost()
+        throw failure
+      }
+      throw error
+    }
   }
 
   async function apply(id: string, cell: Cell) {
     if (!displays.value.length || (!isGroup(id) && !displays.value.some((d) => d.id === id)))
       throw new Error(t('displayUnavailable'))
-    if (id === 'all') await showAll(cell)
-    else await show(id, cell)
-    // Keep the old layout until the replacement is visible.
-    if (id === 'span') {
-      for (const key of [...active.keys()]) if (key !== 'span') await close(key)
-    } else await close('span')
+    await changePlayers(async () => {
+      if (id === 'all') {
+        const results = await Promise.allSettled(
+          displays.value.map((d) => show(d.id, copyFor(d, cell)))
+        )
+        const failed = results.find((r) => r.status === 'rejected')
+        if (failed) throw failed.reason
+      } else await show(id, cell)
+      // Keep the old layout until the replacement is visible.
+      if (id === 'span') {
+        for (const key of [...active.keys()]) if (key !== 'span') await close(key)
+      } else await close('span')
+    })
+    supersede(id)
     if (isGroup(id)) {
       assigned.clear()
-      mirror.value = id === 'all' ? cell : undefined
+      mirror.value = id === 'all' ? latest(cell) : undefined
     } else {
       leaveMirror()
       assigned.delete('span')
     }
-    if (id !== 'all') assigned.set(id, cell)
+    if (id !== 'all') assigned.set(id, latest(cell))
     if (isGroup(id)) retries.clear()
     else retries.delete(id)
   }
 
   async function applyQueued(id: string, cell: Cell) {
     // Resuming an existing mirror must not restart its video playback.
-    if (
-      id === 'all' &&
-      mirror.value?.path === cell.path &&
-      mirror.value.config.option.mute === cell.config.option.mute &&
-      pathFor(id) === cell.path
-    )
-      return
+    if (id === 'all' && mirror.value?.path === cell.path && pathFor(id) === cell.path) return
     await apply(id, cell)
   }
 
   async function stop(id: string) {
+    await changePlayers(async () => {
+      if (id === 'all') {
+        for (const key of [...active.keys()]) await close(key)
+      } else await close(id)
+    })
+    supersede(id)
     if (id === 'all') {
       retries.clear()
-      for (const key of [...active.keys()]) await close(key)
       assigned.clear()
       mirror.value = undefined
     } else {
       retries.delete(id)
-      await close(id)
       leaveMirror()
       assigned.delete(id)
     }
@@ -320,32 +366,35 @@ export function createDesktop(
   async function update(next: Display[], force = false) {
     if (!next.length) throw new LocalizedError('noDisplays')
     const connected = (id: string) => id === 'span' || next.some((d) => d.id === id)
-    const missing = mirror.value
-      ? next.some((d) => !active.has(d.id))
-      : [...assigned.keys()].some((id) => connected(id) && !active.has(id))
+    const shared = mirror.value
+    const expected = shared
+      ? new Map(next.map((d) => [d.id, copyFor(d, shared)]))
+      : new Map([...assigned].filter(([id]) => connected(id)))
+    const mismatch =
+      expected.size !== active.size ||
+      [...expected].some(([id, cell]) => active.get(id)?.path !== cell.path)
     const changed = JSON.stringify(next) !== JSON.stringify(displays.value)
     const probe =
       !force &&
       !changed &&
+      !mismatch &&
       !displayError.value &&
       active.size > 0 &&
       Date.now() - lastProbe >= 60_000
-    if (!force && !changed && !missing && !displayError.value && !probe) return
+    if (!force && !changed && !mismatch && !displayError.value && !probe) return
     if (force || changed || probe) lastProbe = Date.now()
     if (changed) recordDiagnostic('displays', 'changed')
     if (changed || force) retries.clear()
     displays.value = next
     if (!isGroup(targetId.value) && !next.some((d) => d.id === targetId.value))
       targetId.value = (next.find((d) => d.primary) ?? next[0]).id
-    const shared = mirror.value
-    const expected = shared
-      ? new Map(next.map((d) => [d.id, copyFor(d, shared)]))
-      : new Map([...assigned].filter(([id]) => connected(id)))
 
     async function refit(id: string) {
       const cell = expected.get(id)
       if (!cell) return close(id)
-      if (active.has(id)) {
+      // A reposition only changes geometry and mute. A wrong file left by a
+      // failed rollback requires a real switch before we report it as playing.
+      if (active.get(id)?.path === cell.path) {
         try {
           if (probe) return await pingPlayer(id)
           if (await reposition(id, cell.config.option.mute)) {
@@ -355,9 +404,9 @@ export function createDesktop(
           clear(id)
         } catch (error) {
           // A live player can legitimately fail to find Explorer during a
-          // restart. Only replace a window that stopped acknowledging IPC.
-          if (!(error instanceof PlayerTimeout)) throw error
-          recordDiagnostic('player', 'timeout')
+          // restart. Replace only unresponsive players and failed media.
+          if (!(error instanceof PlayerTimeout || error instanceof PlayerUnhealthy)) throw error
+          recordDiagnostic('player', error instanceof PlayerTimeout ? 'timeout' : 'failed')
           await close(id)
         }
       }
@@ -403,7 +452,10 @@ export function createDesktop(
   return {
     displays,
     snapshot,
+    seedRestore,
     restore,
+    syncLibrary,
+    discardPending: () => unresolved.clear(),
     hasPlayers: computed(() => active.size > 0),
     hasVideo: computed(() =>
       [...active.values()].some((cell) => cell.config.info.media_type !== 'html')

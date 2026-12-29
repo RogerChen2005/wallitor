@@ -83,8 +83,6 @@ pub(super) fn from_html(bytes: &[u8]) -> io::Result<Properties> {
     static TYPE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?i)(?:^|\s)type\s*=\s*["']application/json["']"#).unwrap());
     static END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)</script\s*>").unwrap());
-    static KEY: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^[a-zA-Z][a-zA-Z0-9_-]{0,63}$").unwrap());
     let invalid = || io::Error::new(io::ErrorKind::InvalidData, "wallitor:badProperties");
     let html = std::str::from_utf8(bytes).map_err(|_| invalid())?;
     let mut declarations = SCRIPT.captures_iter(html).filter(|c| ID.is_match(&c[1]));
@@ -100,16 +98,21 @@ pub(super) fn from_html(bytes: &[u8]) -> io::Result<Properties> {
         return Err(invalid());
     }
     let props: Properties = serde_json::from_str(&body[..length]).map_err(|_| invalid())?;
-    if props.len() > 64
-        || props.iter().any(|(name, prop)| {
-            !KEY.is_match(name)
-                || matches!(name.as_str(), "constructor" | "prototype")
-                || !prop.valid()
-        })
-    {
+    if !valid(&props) {
         return Err(invalid());
     }
     Ok(props)
+}
+
+pub(super) fn valid(props: &Properties) -> bool {
+    static KEY: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[a-zA-Z][a-zA-Z0-9_-]{0,63}$").unwrap());
+    props.len() <= 64
+        && props.iter().all(|(name, prop)| {
+            KEY.is_match(name)
+                && !matches!(name.as_str(), "constructor" | "prototype")
+                && prop.valid()
+        })
 }
 
 pub(super) fn check_options(

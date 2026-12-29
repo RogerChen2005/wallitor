@@ -20,6 +20,7 @@ const formats: Record<string, string> = {
 }
 
 interface Surface extends Pick<HTMLVideoElement, 'paused' | 'play' | 'pause'> {
+  readonly failed?: boolean
   prepare(): Promise<void>
   show(): void
   setMuted?(mute: boolean): void
@@ -34,6 +35,7 @@ function videoSurface(data: ArrayBuffer | string, request: PlaybackRequest): Sur
   const extension = request.filename.split('.').pop()!.toLowerCase()
   const video = document.createElement('video')
   const frames = new VideoFrames(video)
+  let disposed = false
   let fps = 0
   video.loop = true
   video.muted = true
@@ -44,12 +46,16 @@ function videoSurface(data: ArrayBuffer | string, request: PlaybackRequest): Sur
     video.src = URL.createObjectURL(new Blob([data], { type: formats[extension] }))
   }
   return {
+    get failed() {
+      // A later Range read or decode can fail after play() has resolved.
+      return !!video.error
+    },
     get paused() {
       return video.paused
     },
     async play() {
       await video.play()
-      if (!video.paused) frames.setFps(fps)
+      if (!disposed && !video.paused) frames.setFps(fps)
     },
     pause() {
       video.pause()
@@ -79,6 +85,7 @@ function videoSurface(data: ArrayBuffer | string, request: PlaybackRequest): Sur
       video.muted = mute
     },
     dispose() {
+      disposed = true
       frames.dispose()
       video.pause()
       if (typeof data !== 'string') URL.revokeObjectURL(video.src)
@@ -102,6 +109,7 @@ export class WallpaperPlayer {
   private cancelPending?: () => void
   private muted = true
   private muteAll = false
+  private awaitingDecision = false
 
   constructor(
     private readonly readMedia: (
@@ -113,6 +121,10 @@ export class WallpaperPlayer {
     private readonly notify?: (update: PauseUpdate) => void,
     private readonly sampleCursor?: (fps: number) => void
   ) {}
+
+  get healthy() {
+    return !!this.current && !this.current.failed && !!this.autoPause?.healthy
+  }
 
   setOptions(id: string, option: Personalization) {
     const options = normalizePersonalization(option)
@@ -154,10 +166,10 @@ export class WallpaperPlayer {
 
   setAutoPause(policy: PausePolicy) {
     this.fps = policy.fps
+    this.muteAll = !!policy.muteAll
     this.current?.setFps(policy.fps)
     this.autoPause?.setPolicy(policy)
-    this.muteAll = !!policy.muteAll
-    this.current?.setMuted?.(this.muted || this.muteAll)
+    this.syncMute()
     this.configureTrail()
   }
 
@@ -168,7 +180,11 @@ export class WallpaperPlayer {
 
   setMuted(mute: boolean) {
     this.muted = mute
-    this.current?.setMuted?.(mute || this.muteAll)
+    this.syncMute()
+  }
+
+  private syncMute() {
+    this.current?.setMuted?.(this.awaitingDecision || this.muted || this.muteAll)
   }
 
   async switchTo(request: PlaybackRequest) {
@@ -206,6 +222,7 @@ export class WallpaperPlayer {
       // candidate has started playback or acknowledged its first frame.
       await Promise.race([next.prepare(), interrupted])
       checkCurrent()
+      if (next.failed) throw new Error('wallitor:videoFailed')
       next.setOptions(pending.options)
       next.show()
       next.setFps(request.autoPause.fps)
@@ -223,15 +240,27 @@ export class WallpaperPlayer {
     this.currentId = id
     this.options = pending.options
     this.fps = request.autoPause.fps
-    this.autoPause = new AutoPause(next, this.getCoverage, this.getPower, (state) => {
-      this.paused = !!state
-      this.configureTrail()
-      this.notify?.({ displayId: request.displayId, reply: request.reply, state })
-    })
+    this.muteAll = !!request.autoPause.muteAll
+    this.muted = request.mute
+    // Preserve the muted preload through the first coverage/power sample.
+    // A mirror hand-off or global unmute may also arrive while it is pending.
+    this.awaitingDecision = true
+    this.autoPause = new AutoPause(
+      next,
+      this.getCoverage,
+      this.getPower,
+      (state) => {
+        this.paused = !!state
+        this.configureTrail()
+        this.notify?.({ displayId: request.displayId, reply: request.reply, state })
+      },
+      () => {
+        this.awaitingDecision = false
+        this.syncMute()
+      }
+    )
     this.autoPause.setPolicy(request.autoPause)
     this.configureTrail()
-    this.muteAll = !!request.autoPause.muteAll
-    this.setMuted(request.mute)
   }
 
   dispose() {

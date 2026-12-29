@@ -4,7 +4,7 @@ Wallitor 在 Windows 桌面图标后播放本地视频和 HTML 动态壁纸。�
 
 [English](README.md) · [下载 Windows x64 版](https://github.com/r3turNO/wallitor/releases/latest) · [从源码构建](#在-windows-x64-上构建)
 
-**当前正式版为 [1.2.2](https://github.com/r3turNO/wallitor/releases/tag/1.2.2)。** 下文的 [1.3.0 功能](#130-开发中)仍在开发，尚未发布。
+**当前正式版为 [1.3.0](https://github.com/r3turNO/wallitor/releases/tag/1.3.0)。** 下文的 [1.3.1 稳定性改进](#131-稳定性改进)尚未发布。
 
 ## 安装与首次使用
 
@@ -31,7 +31,7 @@ Wallitor 在 Windows 桌面图标后播放本地视频和 HTML 动态壁纸。�
 | [暮秋灯舟 · 黄昏水乡](examples/autumn-canal.html) | |
 | ![秋日运河上的灯舟](wallitor-gui/src/assets/examples/autumn-canal.jpg) | |
 
-## 1.2.2 使用指南
+## 使用指南
 
 ### 壁纸库
 
@@ -77,7 +77,7 @@ Wallitor 每 10 秒及主窗口重新获得焦点时检查屏幕布局。休眠�
 
 ### 更新与本地文件
 
-1.2.2 会在启动时匿名检查 GitHub 正式版，离线时静默跳过。在 **设置 → 版本与诊断** 可关闭启动检查，或点 **立即检查**。选择 **查看新版** 打开 GitHub，手动下载并安装。
+Wallitor 会在启动时匿名检查 GitHub 正式版，离线时静默跳过。在 **设置 → 版本与诊断** 可关闭启动检查，或点 **立即检查**。选择 **查看新版** 打开 GitHub，手动下载并安装。
 
 升级前请从托盘 **退出**，备份 `wallitor-gui.exe` 旁的以下两项。若更换目录，请一并复制到新位置。升级便携版时请替换完整程序包，确保 EXE 与 DLL 匹配。旧版 DLL 缺少暂停例外和窗口详情支持。
 
@@ -88,7 +88,14 @@ Wallitor 每 10 秒及主窗口重新获得焦点时检查屏幕布局。休眠�
 
 设置文件无法读取时，保存和启动轮换会暂停。修复文件后点 **重试读取**。也可选择 **备份并重置**，将原始文件另存为 `settings-*.json.bak`，恢复默认偏好并清空队列。壁纸库会保留。
 
-## 1.3.0 开发中
+## 1.3.1 稳定性改进
+
+- 壁纸 ID 取自 `resource/<id>/` 的目录名。分类请使用壁纸库内的文件夹功能。手动移动后，恢复原目录名和相对路径，再刷新壁纸库。暂时不可用的条目会保留原来的屏幕关联和轮换时间。
+- GUI 和 CLI 共用同一套扫描逻辑。个别条目损坏时跳过并计数，整库读取失败时显示上次结果和警告。删除前请先移出无关文件。程序先在同一磁盘上暂存待删除目录，清理中断后会在后续扫描时重试。
+- Windows 确认没有显示器或连续查询失败时，会暂停播放和轮换。重新接入后保留手动暂停、静音状态。桌面挂载失效时会尝试修复，遇到其他壁纸软件遮挡时不会强行置顶。
+- 在 **设置 → 版本与诊断** 底部点击 **GitHub 仓库**，可用默认浏览器打开项目主页。
+
+## 壁纸项目与个性化
 
 ### 动态预览与个性化
 
@@ -122,7 +129,7 @@ $exe = (Resolve-Path .\wallitor-gui.exe).Path
 
 ### 下载进度与自动更新
 
-从 1.2.2 升级需先手动安装一次。带更新验证公钥的当前用户安装版支持应用内下载和安装。**后台自动更新** 默认关闭，可在 **设置 → 版本与诊断** 中与启动检查一起开启。
+已发布的 1.3.0 安装包及更早版本需要先手动升级到内置更新公钥的版本。带更新验证公钥的当前用户安装版支持应用内下载和安装。**后台自动更新** 默认关闭，可在 **设置 → 版本与诊断** 中与启动检查一起开启。
 
 - 悬停标题栏进度环，可查看已接收的字节数和验证状态。关闭新版提示后保留下载按钮。**暂不更新** 会取消传输或丢弃已验证的安装包。再次单击下载按钮可重新下载，仅授权本次更新，原偏好保持不变。
 - 签名和版本验证通过后，自动更新会等到空闲 30 秒且进行中的操作结束。手动授权的更新只需等当前操作结束。程序随后退出、安装并重启。原先隐藏或最小化的窗口会回到托盘。
@@ -143,7 +150,7 @@ Copy-Item ..\wallitor-core\x64\Release\wallitor-core.dll src-tauri\target\releas
 
 在 `wallitor-gui` 目录运行 `.\src-tauri\target\release\wallitor-gui.exe`。开发时创建 `src-tauri\target\debug`，将 DLL 复制到该目录，再运行 `pnpm tauri dev`。
 
-[语言文件](wallitor-gui/src/i18n)中的 `zh-CN` 和 `en` 使用相同的键名和命名占位符。原生命令和播放器返回错误码，由主窗口翻译。修改标题栏和网站图标使用的 [SVG 标识](wallitor-gui/src/assets/logo.svg) 后，运行 `pnpm icons` 重新生成程序、主窗口和托盘图标。界面控件使用 [Lucide](https://lucide.dev/)，便携包中需保留[许可证](LICENSE-lucide.txt)。
+[语言文件](wallitor-gui/src/i18n)中的 `zh-CN` 和 `en` 使用相同的键名和命名占位符。原生命令和播放器返回错误码，由主窗口翻译。修改标题栏和网站图标使用的 [SVG 标识](wallitor-gui/src/assets/logo.svg) 后，运行 `pnpm icons` 重新生成程序、主窗口和托盘图标。界面控件使用 [Lucide](https://lucide.dev/)，便携包中需保留[许可证](LICENSE-lucide.txt)。 [GitHub 图标](wallitor-gui/src/assets/github.svg)取自 [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/github.svg)，随应用本地加载。
 
 ### 检查与打包
 
@@ -173,14 +180,14 @@ pnpm tauri bundle --bundles nsis --config src-tauri/installer.conf.json
 
 只有推送**新建的 `X.Y.Z` 标签**才会发布，标签不带 `v` 前缀。推送分支、合并 PR 或手动打包均不会触发发布。标签版本须与 `wallitor-gui/package.json`、`wallitor-gui/src-tauri` 中的 `tauri.conf.json` 和 `Cargo.toml` 一致。检查通过后，[工作流](.github/workflows/build-windows.yml)会上传安装包、便携 ZIP 和校验文件，自动生成发行说明。已有 Release 保持不变。
 
-如需应用内更新，请在构建前设置 `TAURI_UPDATER_PUBLIC_KEY`，将私钥和密码存入受保护的 `wallitor-updater` 环境。标签所指提交已合入 `main` 且通过[签名验证](docs/automatic-updates.md)后，发布页会额外提供 `latest.json` 和安装包的 `.sig`。缺少密钥时仅保留三个常规附件，签名失败会中止发布。Windows 发布者签名单独处理。
+标签构建前设置 `TAURI_UPDATER_PUBLIC_KEY`，将私钥和密码存入受保护的 `wallitor-updater` 环境。标签所指提交已合入 `main` 且通过[签名验证](docs/automatic-updates.md)后，发布页会额外提供 `latest.json` 和安装包的 `.sig`。缺少密钥、公钥变更或签名失败会中止发布。更改公钥后需要重新运行包括打包在内的所有任务。Windows 发布者签名单独处理。
 
-例如，待 1.3.0 准备发布且合并完成后，确认 `origin/main` 指向预期提交，在仓库根目录执行以下命令。
+例如，待 1.3.1 准备发布且合并完成后，确认 `origin/main` 指向预期提交，在仓库根目录执行以下命令。
 
 ```sh
 git fetch origin main
-git tag -a 1.3.0 origin/main -m "Wallitor 1.3.0"
-git push origin refs/tags/1.3.0
+git tag -a 1.3.1 origin/main -m "Wallitor 1.3.1"
+git push origin refs/tags/1.3.1
 ```
 
 ## 贡献与许可

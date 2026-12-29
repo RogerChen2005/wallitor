@@ -182,14 +182,19 @@ pub(crate) fn inspect(base: &Path) -> io::Result<Vec<(String, u64)>> {
     scan(base, None)
 }
 
-pub(super) fn copy(root: &Path, base: &Path, target: &Path) -> io::Result<Properties> {
+pub(super) fn copy(
+    root: &Path,
+    base: &Path,
+    target: &Path,
+) -> io::Result<(Properties, Vec<String>)> {
     let library = root.canonicalize()?;
     let source = base.canonicalize()?;
     if source.starts_with(&library) || library.starts_with(&source) {
         return Err(invalid());
     }
-    scan(base, Some(target))?;
-    properties::from_html(&read_html(&target.join("index.html"))?)
+    let files = scan(base, Some(target))?;
+    let props = properties::from_html(&read_html(&target.join("index.html"))?)?;
+    Ok((props, files.into_iter().map(|(name, _)| name).collect()))
 }
 
 fn check_and_copy(

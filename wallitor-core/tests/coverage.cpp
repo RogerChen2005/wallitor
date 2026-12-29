@@ -39,6 +39,10 @@ constexpr Case cases[] = {
 };
 
 int main() {
+    static_assert(matches({ -2562, -358, 2, 1078 }, left.monitor), "DPI rounding");
+    static_assert(!matches({ -2560, -360, 1920, 1080 }, left.monitor), "old span");
+    static_assert(!matches({ 3, 0, 1923, 1080 }, screen), "shifted player");
+    static_assert(!matches({}, screen), "missing client bounds");
     static_assert(Uncovered == 0 && Maximized == 1 && Fullscreen == 2 && Mixed == 4,
                   "DLL bit assignments");
     static_assert((classify(primary, { screen, true, false }) |

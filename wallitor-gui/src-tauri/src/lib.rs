@@ -4,6 +4,7 @@ mod diagnostics;
 mod display_events;
 mod handler;
 mod reader;
+mod sandbox;
 mod setup;
 mod shortcuts;
 mod tray;
@@ -68,7 +69,7 @@ pub fn run() -> ExitCode {
         tray::restore_main,
         diagnostics::export_diagnostics,
         updates::check_for_updates,
-        updates::open_releases,
+        updates::open_github,
         updates::prepare_silent_update,
         updates::defer_update,
         updates::install_silent_update,

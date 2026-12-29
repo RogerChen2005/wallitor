@@ -17,7 +17,14 @@ type Store = ReturnType<typeof useWallpaperStore>
 
 async function waitForStartup(store: Store, updating = false) {
   const deadline = Date.now() + 15000
-  while (!store.displays.length || !store.settingsReady || store.applying || store.loading) {
+  while (
+    (!updating && !store.displays.length) ||
+    !store.settingsReady ||
+    store.applying ||
+    store.loading
+  ) {
+    if (!updating && !store.displays.length && store.displayError)
+      throw new Error(store.displayError)
     // Existing or restoring players must be checked under the store lock.
     // An in-progress switch fails immediately instead of silently waiting it out.
     if (updating && store.applying) return
@@ -33,8 +40,9 @@ async function runLibraryCommand(store: Store, request: Request) {
   if (request.action === 'export') return saved
   // Never report a failed import merely because the UI could not refresh.
   try {
-    await store.loadWallpapers()
-    if (store.wpList.some((item) => wallpaperId(item.path) === saved.id)) return saved
+    const refreshed = await store.loadWallpapers()
+    if (refreshed !== false && store.wpList.some((item) => wallpaperId(item.path) === saved.id))
+      return saved
   } catch {
     // The file is already committed under saved.id.
   }
@@ -55,8 +63,15 @@ export async function executeAgentRequest(store: Store, request: Request) {
   if (request.action === 'import' || request.action === 'export')
     return runLibraryCommand(store, request)
 
-  if (request.action === 'apply') await store.loadWallpapers()
-  await store.refreshDisplays()
+  if (request.action === 'apply' && (await store.loadWallpapers()) === false)
+    throw new Error(store.loadError || 'Library scan did not complete')
+  // The cold-start poll can still own the display lock when the first CLI
+  // request arrives. Wait for a fresh scan instead of returning cached IDs.
+  const deadline = Date.now() + 15000
+  while ((await store.refreshDisplays()) === false) {
+    if (Date.now() >= deadline) throw new Error('Display refresh in progress. Try again.')
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
   await waitForStartup(store)
   if (request.action === 'displays') {
     return { displays: store.displays, targets: store.targets, selected: store.targetId }

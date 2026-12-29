@@ -125,6 +125,9 @@ it('suspends custom sampling when paused and never allocates a built-in canvas',
   player.moveCursor([0.7, 0.8])
   expect(points).toEqual([{ x: 0.5, y: 0.25 }, null])
   player.setAutoPause(policy)
+  // The iframe's play promise must settle before sampling is re-enabled.
+  expect(sample).toHaveBeenLastCalledWith(0)
+  await vi.waitFor(() => expect(sample).toHaveBeenLastCalledWith(24))
   player.moveCursor([1, 0])
   player.setOptions('7', { trail: { ...custom, opacity: 0 } })
   player.moveCursor([0.7, 0.8])

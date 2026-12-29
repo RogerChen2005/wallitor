@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { AUTO_PAUSE, PING, REPOSITION, SWITCH, type PlaybackRequest } from '@/ts/playback'
 
 const api = vi.hoisted(() => ({
+  healthy: true,
   invoke: vi.fn(),
   listen: vi.fn(),
   emitTo: vi.fn(),
@@ -19,6 +20,9 @@ vi.mock('@tauri-apps/api/window', () => ({
 }))
 vi.mock('../video/player', () => ({
   WallpaperPlayer: class {
+    get healthy() {
+      return api.healthy
+    }
     switchTo = api.switchTo
     setAutoPause = api.setAutoPause
     refreshCoverage = api.refreshCoverage
@@ -62,6 +66,30 @@ it('targets its own player and acknowledges display moves without reloading the 
 
   await events.get(PING)!({ payload: 'ping-reply' })
   expect(api.emitTo).toHaveBeenLastCalledWith('main', 'ping-reply', {})
+  expect(api.invoke).toHaveBeenLastCalledWith('set_wallpaper', { displayId: 'second', probe: true })
+  expect(api.invoke).toHaveBeenCalledTimes(2)
+  expect(api.refreshCoverage).not.toHaveBeenCalled()
+
+  api.invoke.mockResolvedValueOnce(false)
+  await events.get(PING)!({ payload: 'detached' })
+  expect(api.invoke).toHaveBeenCalledTimes(4)
+  expect(api.invoke).toHaveBeenLastCalledWith('set_wallpaper', { displayId: 'second' })
+  expect(api.emitTo).toHaveBeenLastCalledWith('main', 'detached', {})
+  expect(api.refreshCoverage).toHaveBeenCalledOnce()
+  api.refreshCoverage.mockClear()
+  api.invoke.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('Explorer unavailable'))
+  await events.get(PING)!({ payload: 'not-ready' })
+  expect(api.emitTo).toHaveBeenLastCalledWith('main', 'not-ready', {
+    error: 'Explorer unavailable'
+  })
+  expect(api.refreshCoverage).not.toHaveBeenCalled()
+  api.healthy = false
+  await events.get(PING)!({ payload: 'decoder-error' })
+  expect(api.emitTo).toHaveBeenLastCalledWith('main', 'decoder-error', { unhealthy: true })
+  await events.get(REPOSITION)!({ payload: { displayId: 'second', reply: 'refit-error' } })
+  expect(api.emitTo).toHaveBeenLastCalledWith('main', 'refit-error', { unhealthy: true })
+  expect(api.invoke).toHaveBeenCalledTimes(6)
+  api.healthy = true
   await events.get(REPOSITION)!({ payload: { displayId: 'moved', reply: 'move', mute: false } })
   expect(api.setMuted).toHaveBeenCalledWith(false)
   expect(api.invoke).toHaveBeenLastCalledWith('set_wallpaper', { displayId: 'moved' })

@@ -13,6 +13,7 @@ function setup(entry = '', data?: ArrayBuffer) {
   const frame = {
     contentWindow: { postMessage: vi.fn() },
     sandbox: { add: vi.fn() },
+    allow: '',
     srcdoc: '',
     remove: vi.fn(),
     style: { opacity: '' }
@@ -70,6 +71,17 @@ describe('HTML wallpaper', () => {
     const { surface, frame, message } = setup()
     const ready = surface.prepare()
     expect(frame.sandbox.add.mock.calls).toEqual([['allow-scripts']])
+    for (const feature of [
+      'camera',
+      'microphone',
+      'geolocation',
+      'display-capture',
+      'clipboard-read',
+      'clipboard-write',
+      'usb'
+    ]) {
+      expect(frame.allow).toContain(`${feature} 'none'`)
+    }
     expect(frame.srcdoc).toMatch(/default-src 'none'[\s\S]*runWallpaper\(\)/)
     expect(frame.style.opacity).toBe('0')
     message('wallitor:failed', {})

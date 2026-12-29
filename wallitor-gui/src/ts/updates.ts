@@ -43,11 +43,11 @@ export function checkForUpdates(manual = true) {
   return request
 }
 
-export async function openReleases() {
+export async function openGitHub(page: 'repository' | 'releases') {
   try {
-    await invoke('open_releases')
+    await invoke('open_github', { page })
   } catch {
-    ElMessage.error(t('openReleaseFailed'))
+    ElMessage.error(t(page === 'repository' ? 'openRepositoryFailed' : 'openReleaseFailed'))
   }
 }
 
@@ -55,7 +55,7 @@ export async function openReleases() {
 // attempt, regardless of the user's automatic update preferences.
 export async function startManualUpdate() {
   if (!availableUpdate.value || attempt || checkingUpdates.value) return
-  if (!silentUpdateAvailable.value) return openReleases()
+  if (!silentUpdateAvailable.value) return openGitHub('releases')
   await download(availableUpdate.value, true, () => true)
 }
 

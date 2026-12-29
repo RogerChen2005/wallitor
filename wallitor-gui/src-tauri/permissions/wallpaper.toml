@@ -32,7 +32,7 @@ commands.allow = [
     "restore_main",
     "export_diagnostics",
     "check_for_updates",
-    "open_releases",
+    "open_github",
 ]
 
 [[permission]]

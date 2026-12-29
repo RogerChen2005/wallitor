@@ -253,7 +253,8 @@ describe('player acknowledgements', () => {
     const store = useWallpaperStore()
     const state = { maximized: true, fullscreen: false, battery: false, sources: [] }
     const pending = store.applyWallpaper(cell)
-    await vi.waitFor(() => expect(api.listen).toHaveBeenCalled())
+    // A player can report a pause after creation but before its acknowledgement.
+    await vi.waitFor(() => expect(api.create).toHaveBeenCalled())
     const reply = api.listen.mock.calls[0][0]
     store.updatePause({ displayId: 'A', reply, state })
     expect(store.pauseFor('A')).toBeUndefined()
@@ -262,7 +263,9 @@ describe('player acknowledgements', () => {
     expect(store.pauseFor('A')).toEqual(state)
     api.getByLabel.mockResolvedValue({ destroy: api.destroy })
     const switched = store.applyWallpaper(other)
-    await vi.waitFor(() => expect(api.listen).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() =>
+      expect(api.emitTo).toHaveBeenCalledWith(label, SWITCH, expect.any(Object))
+    )
     const second = api.listen.mock.calls[1][0]
     api.listen.mock.calls[1][1]({ payload: {} })
     await switched
@@ -408,13 +411,17 @@ describe('multi-display playback', () => {
     const replies = new Map<string, (event: { payload: PlaybackResult }) => void>()
     const requests: PlaybackRequest[] = []
     const fail = new Set<string>()
+    const failSwitch = new Map<string, string>()
+    const failClose = new Set<string>()
+    const unhealthy = new Set<string>()
     api.listen.mockImplementation(async (event, callback) => {
       replies.set(event, callback)
       return () => replies.delete(event)
     })
     function accept(request: PlaybackRequest) {
       requests.push(request)
-      const invalid = fail.has(request.displayId)
+      const invalid =
+        fail.has(request.displayId) || failSwitch.get(request.displayId) === request.id
       replies.get(request.reply)!({ payload: invalid ? { error: 'unavailable' } : {} })
     }
     api.create.mockImplementation((label, { url }) => {
@@ -425,6 +432,7 @@ describe('multi-display playback', () => {
       opened.has(label)
         ? {
             destroy: async () => {
+              if (failClose.has(label)) throw new Error('close failed')
               opened.delete(label)
             }
           }
@@ -437,8 +445,10 @@ describe('multi-display playback', () => {
         accept(data)
       }
       if (event === REPOSITION) replies.get(data.reply)!({ payload: {} })
+      if (event === PING && unhealthy.has(label))
+        replies.get(data)!({ payload: { unhealthy: true } })
     })
-    return { opened, requests, fail, store: useWallpaperStore() }
+    return { opened, requests, fail, failSwitch, failClose, unhealthy, store: useWallpaperStore() }
   }
 
   it.each(['A', 'all', 'span'])(
@@ -484,6 +494,132 @@ describe('multi-display playback', () => {
     expect(store.settings.last_playback.A.id).toBe(playlist.ids[0])
     store.$dispose()
   })
+
+  it('restores unrelated screens after a settings retry without replacing a manual choice', async () => {
+    setActivePinia(createPinia())
+    const { store, requests } = simulatePlayers()
+    await loadLibrary(store)
+    await store.refreshDisplays()
+    await expect(store.loadSettings()).rejects.toThrow()
+    await store.applyWallpaper(store.wpList[0], false)
+    const saved = { id: playlist.ids[1], mute: true }
+    api.invoke.mockResolvedValueOnce(
+      JSON.stringify({
+        ...store.settings,
+        queues: { A: playlist },
+        last_playback: { A: saved, B: saved }
+      })
+    )
+    await store.loadSettings()
+    expect(store.queue.enabled).toBe(false)
+    expect(store.settings.last_playback).toEqual({
+      A: { id: playlist.ids[0], mute: false },
+      B: saved
+    })
+    expect(requests.map((r) => [r.displayId, r.id])).toEqual([
+      ['A', playlist.ids[0]],
+      ['B', playlist.ids[1]]
+    ])
+    await store.applyWallpaper(store.wpList[0], true)
+    expect(store.settings.last_playback.B).toEqual(saved)
+  })
+
+  it('keeps unrelated saved assignments during library cleanup before any screen is found', async () => {
+    setActivePinia(createPinia())
+    const { store, requests } = simulatePlayers()
+    const last_playback = {
+      A: { id: playlist.ids[0], mute: false },
+      B: { id: playlist.ids[1], mute: true }
+    }
+    api.invoke.mockResolvedValueOnce(JSON.stringify({ ...store.settings, last_playback }))
+    await store.loadSettings()
+    await loadLibrary(store)
+    api.invoke.mockResolvedValueOnce(true)
+    await store.deleteWallpaper(store.wpList[0])
+    expect(store.settings.last_playback).toEqual({ B: last_playback.B })
+    expect(requests).toHaveLength(0)
+    await store.refreshDisplays()
+    expect(requests).toMatchObject([{ displayId: 'B', id: playlist.ids[1], mute: true }])
+  })
+
+  it.each(['retry', 'stop', 'opt-out', 'replace'])(
+    'retains unreadable assignments until a successful scan or explicit change (%s)',
+    async (action) => {
+      const { store, requests } = simulatePlayers()
+      const saved = { id: playlist.ids[1], mute: true }
+      api.invoke.mockResolvedValueOnce(
+        JSON.stringify({ ...store.settings, last_playback: { B: saved } })
+      )
+      await store.loadSettings()
+      api.invoke
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            files: { [cell.path]: { 'config.json': 'a' }, [other.path]: { 'config.json': 'b' } }
+          })
+        )
+        .mockResolvedValueOnce(new TextEncoder().encode(JSON.stringify(cell.config)).buffer)
+        .mockRejectedValueOnce(new Error('temporary read failure'))
+      await store.loadWallpapers()
+      expect(store.wpList).toHaveLength(1)
+      await store.applyWallpaper(store.wpList[0], false)
+      expect(store.settings.last_playback.B).toEqual(saved)
+      if (action === 'stop') {
+        store.selectTarget('B')
+        expect(store.canStop).toBe(true)
+        await store.stopWallpaper()
+      } else if (action === 'opt-out') {
+        await store.saveSettings({ ...store.settings, restore_wallpapers: false })
+        await store.saveSettings({ ...store.settings, restore_wallpapers: true })
+      } else if (action === 'replace') {
+        store.selectTarget('span')
+        await store.applyWallpaper(store.wpList[0])
+      }
+      await loadLibrary(store)
+      await loadLibrary(store)
+      const attempts = requests.filter((r) => r.displayId === 'B')
+      if (action === 'retry') {
+        expect(attempts).toHaveLength(1)
+        expect(attempts[0]).toMatchObject(saved)
+      } else {
+        expect(attempts).toHaveLength(0)
+        expect(store.settings.last_playback.B).toBeUndefined()
+      }
+    }
+  )
+
+  it.each(['A', 'all', 'span'])(
+    'uses rescanned project metadata only on the next player creation for %s',
+    async (target) => {
+      const { store, requests, opened } = simulatePlayers()
+      const scan = async (entry: string, volume: number) => {
+        const config = {
+          ...cell.config,
+          info: { ...cell.config.info, media_type: 'html', entry_point: entry },
+          option: { mute: true, volume }
+        }
+        api.invoke
+          .mockResolvedValueOnce(JSON.stringify({ files: { [cell.path]: { 'config.json': 'a' } } }))
+          .mockResolvedValueOnce(new TextEncoder().encode(JSON.stringify(config)).buffer)
+        await store.loadWallpapers()
+      }
+      await scan('old.html', 50)
+      store.selectTarget(target)
+      await store.applyWallpaper(store.wpList[0])
+      const count = requests.length
+      await scan('project-M2/index.html', 70)
+      expect(requests).toHaveLength(count)
+      const id = target === 'span' ? target : 'A'
+      opened.delete(playerLabel(id))
+      api.invoke.mockResolvedValueOnce([monitors[0]])
+      await store.refreshDisplays()
+      expect(requests.at(-1)).toMatchObject({
+        displayId: id,
+        filename: 'project-M2/index.html',
+        option: { volume: 70 },
+        mute: true
+      })
+    }
+  )
 
   it('keeps disconnected targets, skips unknown IDs and clears records on opt-out', async () => {
     const { store, requests } = simulatePlayers()
@@ -618,6 +754,22 @@ describe('multi-display playback', () => {
     expect(store.activeFor('A')?.path).toBe(cell.path)
   })
 
+  it('recreates a responsive player reporting failed media with the saved mute override', async () => {
+    vi.useFakeTimers()
+    const { store, requests, unhealthy } = simulatePlayers()
+    await loadLibrary(store)
+    await store.applyWallpaper(store.wpList[0], true)
+    await loadLibrary(store)
+    unhealthy.add(label)
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(10_000)
+      await store.refreshDisplays()
+    }
+    expect(requests).toHaveLength(2)
+    expect(requests[1]).toMatchObject({ id: playlist.ids[0], mute: true })
+    expect(store.displayError).toBe('')
+  })
+
   it('limits exported events and omits media paths, titles and program names', async () => {
     const { store, requests } = simulatePlayers()
     await store.applyWallpaper(cell)
@@ -690,6 +842,46 @@ describe('multi-display playback', () => {
     await store.saveQueue({ ...playlist, enabled: false })
   })
 
+  it.each(['manual', 'battery'])(
+    'adopts a delayed scheduled mirror after a %s pause without restarting it twice',
+    async (pause) => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date(2026, 3, 7, 9))
+      const { store, requests } = simulatePlayers()
+      await loadLibrary(store)
+      await store.applyWallpaper(store.wpList[0], false)
+      store.selectTarget('B')
+      await store.applyWallpaper(store.wpList[0], false)
+      store.selectTarget('all')
+      if (pause === 'manual') await store.togglePlayback('pause')
+      else {
+        await store.saveSettings({ ...store.settings, pause_battery: true })
+        api.invoke.mockResolvedValueOnce(true).mockResolvedValueOnce({ onBattery: true })
+      }
+      await store.saveQueue({
+        ...playlist,
+        mode: 'schedule',
+        times: { [playlist.ids[0]]: '00:00', [playlist.ids[1]]: '12:00' }
+      })
+      expect(requests).toHaveLength(2)
+      if (pause === 'manual') await store.togglePlayback('pause')
+      else api.invoke.mockResolvedValueOnce({ onBattery: false })
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(store.activeFor('B')?.config.option.mute).toBe(true)
+      expect(store.settings.last_playback).toEqual({ all: { id: playlist.ids[0], mute: false } })
+      api.invoke.mockResolvedValueOnce([...monitors, { ...monitors[1], id: 'C', x: 1920 }])
+      await store.refreshDisplays()
+      expect(requests.at(-1)).toMatchObject({ displayId: 'C', id: playlist.ids[0], mute: true })
+      const count = requests.length
+      await store.togglePlayback('pause')
+      await store.togglePlayback('pause')
+      if (pause === 'battery') api.invoke.mockResolvedValueOnce({ onBattery: false })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(requests).toHaveLength(count)
+      store.$dispose()
+    }
+  )
+
   it('switches independently, updates both policies and protects the other screen from deletion', async () => {
     const { store, opened, requests } = simulatePlayers()
     await store.applyWallpaper(cell)
@@ -731,6 +923,62 @@ describe('multi-display playback', () => {
     store.selectTarget('A')
     await store.applyWallpaper(cell)
     expect(opened).toEqual(new Set([label]))
+  })
+
+  it('keeps the real video protected after rollback fails until a confirmed switch restores it', async () => {
+    vi.useFakeTimers()
+    const { store, requests, failSwitch } = simulatePlayers()
+    await loadLibrary(store)
+    store.selectTarget('all')
+    await store.applyWallpaper(store.wpList[0])
+    failSwitch.set('B', playlist.ids[1])
+    failSwitch.set('A', playlist.ids[0])
+    await expect(store.applyWallpaper(store.wpList[1])).rejects.toThrow()
+    await store.refreshDisplays()
+    expect(store.displayError).not.toBe('')
+    expect(store.activeFor('A')?.path).toBe(other.path)
+    const update = vi.fn()
+    await expect(store.guardedWallpaperUpdate(playlist.ids[1], update)).rejects.toThrow('停止')
+    await expect(store.deleteWallpaper(store.wpList[1])).rejects.toThrow('停止')
+    expect(update).not.toHaveBeenCalled()
+    expect(api.invoke.mock.calls.map(([cmd]) => cmd)).not.toContain('del_folder')
+    const count = requests.length
+    failSwitch.clear()
+    await store.refreshDisplays()
+    expect(requests.slice(count)).toMatchObject([{ displayId: 'A', id: playlist.ids[0] }])
+    expect(store.currentPath).toBe(cell.path)
+    expect(store.displayError).toBe('')
+    store.$dispose()
+  })
+
+  it.each(['A', 'B'])('rolls back a new span after failing to close screen %s', async (id) => {
+    const { store, opened, failClose } = simulatePlayers()
+    await loadLibrary(store)
+    store.selectTarget('all')
+    await store.applyWallpaper(store.wpList[0])
+    store.selectTarget('span')
+    failClose.add(playerLabel(id))
+    await expect(store.applyWallpaper(store.wpList[1])).rejects.toThrow('close failed')
+    expect(opened).toEqual(new Set([label, playerLabel('B')]))
+    expect(store.activeFor('span')).toBeUndefined()
+    expect(store.activeFor('A')?.path).toBe(cell.path)
+    expect(store.activeFor('B')?.config.option.mute).toBe(true)
+    expect(store.settings.last_playback).toEqual({ all: { id: playlist.ids[0], mute: false } })
+  })
+
+  it('retains the queue and deadline when closing a player fails', async () => {
+    vi.useFakeTimers()
+    const { store, failClose } = simulatePlayers()
+    await loadLibrary(store)
+    await store.saveQueue(playlist)
+    const deadline = store.queueNextAt
+    failClose.add(label)
+    await expect(store.stopWallpaper()).rejects.toThrow('close failed')
+    expect(store.queue.enabled).toBe(true)
+    expect(store.queueNextAt).toBe(deadline)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(store.currentPath).toBe(other.path)
+    store.$dispose()
   })
 
   it.each(['B', 'all', 'span'])(

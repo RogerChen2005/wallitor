@@ -5,11 +5,11 @@ import { useRouter } from 'vue-router'
 import { ElButton, ElMessage, ElOption, ElSelect, ElSwitch } from 'element-plus'
 import { invoke } from '@tauri-apps/api/core'
 import { diagnosticReport } from '@/ts/diagnostics'
-import { checkForUpdates, checkingUpdates, silentUpdateAvailable } from '@/ts/updates'
+import { checkForUpdates, checkingUpdates, openGitHub, silentUpdateAvailable } from '@/ts/updates'
 import Shortcuts from '@/components/GlobalShortcuts.vue'
 import { useWallpaperStore } from '@/store'
 import PauseExceptions from '@/components/PauseExceptions.vue'
-import { ArrowLeft, ChevronDown } from '@lucide/vue'
+import { ArrowLeft, ArrowUpRight, ChevronDown } from '@lucide/vue'
 import type { Settings } from '@/ts/types'
 
 const router = useRouter()
@@ -256,6 +256,13 @@ async function save(change: Partial<Settings>) {
           </div>
           <ElButton :loading="exporting" @click="exportReport">{{ t('exportReport') }}</ElButton>
         </section>
+        <section>
+          <button class="repository" type="button" @click="openGitHub('repository')">
+            <img src="@/assets/github.svg" width="20" height="20" alt="" />
+            {{ t('githubRepository') }}
+            <span>r3turNO/wallitor<ArrowUpRight :size="16" aria-hidden="true" /></span>
+          </button>
+        </section>
       </div>
     </div>
   </main>
@@ -327,6 +334,35 @@ p {
 .title-style {
   flex: none;
   width: 128px;
+}
+
+.repository,
+.repository span {
+  display: flex;
+  align-items: center;
+}
+
+.repository {
+  width: 100%;
+  min-height: 30px;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+html.dark .repository img {
+  filter: invert(1);
+}
+
+.repository span {
+  margin-left: auto;
+  gap: 3px;
+  color: var(--accent);
+  font-size: 14px;
+}
+
+.repository:hover span {
+  text-decoration: underline;
 }
 
 .group:last-child {

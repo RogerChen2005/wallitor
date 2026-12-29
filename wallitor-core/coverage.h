@@ -41,6 +41,12 @@ namespace coverage {
                area.bottom >= monitor.bottom - tolerance;
     }
 
+    // Placement should match on all four edges, including rounding on
+    // mixed-DPI displays. An oversized window can cover the wrong monitors.
+    constexpr bool matches(Rect actual, Rect target) {
+        return covers(actual, target) && covers(target, actual);
+    }
+
     struct Display {
         Rect monitor;
         Rect work;

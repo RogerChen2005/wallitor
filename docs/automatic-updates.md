@@ -2,7 +2,7 @@
 
 ## 使用
 
-1.2.2 和更早版本需要先从[发布页](https://github.com/r3turNO/wallitor/releases/latest)手动升级一次。只有包含更新验证公钥、安装在当前用户注册目录里的 x64 安装版支持应用内升级。便携版的下载按钮打开发布页，避免误改同一台电脑上的安装版。
+已发布的 1.3.0 安装包和更早版本需要先从[发布页](https://github.com/r3turNO/wallitor/releases/latest)手动升级一次。只有包含更新验证公钥、安装在当前用户注册目录里的 x64 安装版支持应用内升级。便携版的下载按钮打开发布页，避免误改同一台电脑上的安装版。
 
 在 **设置 → 版本与诊断** 中开启启动检查和 **后台自动更新**。后台自动更新默认关闭。手动检查只显示提示。关闭提示后，标题栏仍保留下载按钮，单击可授权本次升级，自动更新偏好保持不变。
 
@@ -29,7 +29,7 @@
 4. 核对将要发布的提交已合并到 `main`，再按 [README](../README.md) 推送匹配版本的 `X.Y.Z` 标签。PR、分支提交和手动打包均不签名、不发布。构建机器使用仓库公钥，独立的签名任务使用固定版本和校验值的 Tauri CLI，并把签名绑定到标签版本。发布任务会把 `latest.json` 和 `Wallitor_X.Y.Z_amd64-setup.exe.sig` 与安装包一起上传到 GitHub Release。
 5. 检查发布页附件，在隔离的 Windows 环境用上一版已内置同一公钥的安装版测试。至少覆盖空闲更新、编辑时延迟、取消后重试、隐藏到托盘后重启，以及安装目录和壁纸库保留。便携版须继续打开发布页。
 
-没有公钥时，工作流保留常规手动下载附件。配置了公钥但未提供私钥时，签名任务发出警告，发布不包含更新清单。密钥不匹配或签名失败时发布停止。缺少更新清单、签名不符或版本回退时，客户端不会运行安装包。更换公钥前应先用原密钥签署包含新公钥的过渡版本。无法使用原密钥时，旧版用户需要从可信渠道手动升级。
+标签发布要求公钥与私钥匹配。工作流会记录打包时的公钥摘要，签名前再次核对，发布前匹配安装包、签名、版本和清单 URL，上传后核对五个附件的 SHA-256。更改公钥后需要重新运行包含打包在内的所有任务。已有 Release 会保留原附件，运行摘要会列出跳过发布的原因。手动构建仍可用于无签名测试。更换公钥前应先用原密钥签署包含新公钥的过渡版本。无法使用原密钥时，旧版用户需要从可信渠道手动升级。
 
 ### 本地离线检查
 
@@ -42,8 +42,10 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --lib updates::silent
 
 ## English
 
-Upgrade 1.2.2 and earlier manually once. An installed x64 build with an embedded updater public key can check for updates at startup and optionally download, verify, install and restart. Automatic installation is off by default. Select **Update automatically in the background** in **Settings → Version and diagnostics** to opt in.
+Users of the published 1.3.0 installer and earlier versions must manually upgrade once to a build with an embedded update key. An installed x64 build with an embedded updater public key can check for updates at startup and optionally download, verify, install and restart. Automatic installation is off by default. Select **Update automatically in the background** in **Settings → Version and diagnostics** to opt in.
 
 Dismiss a notice or defer an update to keep the download button in the title bar. Clicking it authorizes one attempt. Cancelling discards the download. Clicking again starts a fresh transfer. Portable builds and builds without a verification key open the release page instead. Automatic installation waits for 30 seconds of inactivity and for pending work to finish. Explicit updates still wait for work to finish. A hidden or minimized app returns to the tray after installation.
 
 Before the first signed release, generate the key pair outside the repository using the PowerShell commands above. Back up the private key and password offline. Set the repository variable `TAURI_UPDATER_PUBLIC_KEY` to the public key file contents. Store the private key and password in a protected, tag-only `wallitor-updater` GitHub environment as `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Restrict tag creation to trusted maintainers. Publish by pushing a matching numeric version tag on a commit merged into `main`. Check the release for the signed installer, its detached signature and `latest.json`. Smoke-test the upgrade on Windows. The updater signature does not replace Windows code signing.
+
+Tags require matching keys throughout the build and signing jobs. After changing the public key, re-run all jobs including packaging. Existing releases keep their original assets. Check the job summary to distinguish a skipped release from five verified uploads. Use a manual workflow run for unsigned package tests.

@@ -216,7 +216,13 @@ fn displays() -> Result<Vec<Display>, String> {
             ptr::from_mut(&mut displays) as LPARAM,
         )
     };
-    if ok == 0 || displays.is_empty() {
+    finish_displays(ok, displays)
+}
+
+fn finish_displays(ok: i32, mut displays: Vec<Display>) -> Result<Vec<Display>, String> {
+    // A successful enumeration can legitimately contain no screens while
+    // docking or changing drivers. Discard partial results on an API error.
+    if ok == 0 {
         return Err("wallitor:layoutFailed".into());
     }
     displays.sort_by(|a, b| (!a.primary, a.x, a.y, &a.id).cmp(&(!b.primary, b.x, b.y, &b.id)));
@@ -290,6 +296,7 @@ impl From<u32> for WindowCoverage {
 struct Core {
     _library: Library,
     set_wallpaper: SetWallpaper,
+    attached: Option<SetWallpaper>,
     wallpaper_coverage: WallpaperCoverage,
     wallpaper_span_coverage: WallpaperCoverage,
     details: Option<CoverageDetails>,
@@ -316,6 +323,10 @@ impl Core {
             let library = Library::new(path)
                 .map_err(|err| format!("wallitor:missingDll|{} ({err})", path.display()))?;
             Self {
+                attached: library
+                    .get::<SetWallpaper>("wallpaper_attached")
+                    .ok()
+                    .map(|f| *f),
                 filtered: library
                     .get::<FilteredCoverage>("wallpaper_coverage_filtered")
                     .ok()
@@ -355,6 +366,7 @@ fn player_handle(window: &tauri::WebviewWindow) -> Result<*mut c_void, String> {
 pub async fn set_wallpaper(
     window: tauri::WebviewWindow,
     display_id: String,
+    probe: Option<bool>,
 ) -> Result<bool, String> {
     let hwnd = player_handle(&window)?;
     let core = Core::load()?;
@@ -363,6 +375,14 @@ pub async fn set_wallpaper(
     }
     let _dpi = PhysicalPixels::enter()?;
     let bounds = target_bounds(&displays()?, &display_id)?;
+    if probe.unwrap_or(false) {
+        // Older cores only support explicit refits. Keep their existing
+        // heartbeat behavior rather than moving a healthy window every poll.
+        // SAFETY: same HWND and borrowed RECT contract as set_wallpaper_rect.
+        return Ok(core
+            .attached
+            .is_none_or(|check| unsafe { check(hwnd, &bounds) != 0 }));
+    }
     // SAFETY: the DLL validates the calling HWND and borrows the physical RECT
     // only during the call. Web content cannot specify its own coordinates.
     if unsafe { (core.set_wallpaper)(hwnd, &bounds) } == 0 {
@@ -465,6 +485,19 @@ mod tests {
         ] {
             assert!(player_suffix(invalid).is_none());
         }
+    }
+
+    #[test]
+    fn zero_displays_is_distinct_from_failed_enumeration() {
+        assert!(finish_displays(1, vec![]).unwrap().is_empty());
+        assert_eq!(
+            finish_displays(0, vec![]).err().as_deref(),
+            Some("wallitor:layoutFailed")
+        );
+        assert_eq!(
+            target_bounds(&[], SPAN).err().as_deref(),
+            Some("wallitor:disconnected")
+        );
     }
 
     #[test]

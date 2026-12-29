@@ -8,6 +8,8 @@ Wallitor 1.3 的图形界面和命令行共用 `wallitor-gui.exe`。无参数时
 
 ## 在 PowerShell 中查看命令
 
+1.3.1 中，`list` 与图形界面共用扫描结果的校验规则。若 `unreadable` 大于零，请先检查原来的目录结构和文件。没有可用显示器时，`displays` 和 `apply` 会报错。恢复连接后重新查询目标，不要缓存上次的屏幕 ID 列表。导入或更新返回 ID 和 `warning` 时，文件已经写入，应先刷新确认，避免重复导入。
+
 在应用目录打开 PowerShell。若 Wallitor 已运行，请使用该实例所在目录的 `wallitor-gui.exe`。通过管道读取结果，让 PowerShell 等待命令结束。`Start-Process -Wait` 可能会一直等到托盘子进程退出。
 
 ```powershell

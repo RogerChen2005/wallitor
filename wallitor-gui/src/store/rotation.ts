@@ -105,7 +105,14 @@ export function createRotation(host: RotationHost) {
     if (value === paused) return
     paused = value
     if (paused) {
-      for (const [id, at] of [...due]) schedule(id, Math.max(0, at - Date.now()))
+      // An enumeration failure has already hidden every target. Freeze before
+      // checking connectivity and validate targets when playback can resume.
+      const now = Date.now()
+      for (const [id, at] of [...due]) {
+        const timed = queues.value[id]?.mode === 'schedule'
+        cancel(id)
+        remaining.set(id, timed ? 0 : Math.max(0, at - now))
+      }
     } else {
       for (const [id, delay] of [...remaining]) schedule(id, delay)
     }
@@ -137,7 +144,7 @@ export function createRotation(host: RotationHost) {
     remaining.clear()
   })
 
-  async function playNext(id: string, config: RotationQueue, byTime = false, adoptMirror = false) {
+  async function playNext(id: string, config: RotationQueue, byTime = false) {
     const path = host.pathFor(id)
     const current = path ? wallpaperId(path) : ''
     let failed = 0
@@ -150,7 +157,9 @@ export function createRotation(host: RotationHost) {
       try {
         // Waking within a slot or arriving at an item already selected by
         // Next should not reset a playing video or its per-screen mute.
-        if (key !== current || adoptMirror) {
+        // A delayed start can find independent screens playing the same file.
+        // Only the desktop knows whether an actual mirror has been adopted.
+        if (key !== current || id === 'all') {
           await host.apply(id, cell)
           recordDiagnostic('queue', 'ok')
         }
@@ -187,9 +196,9 @@ export function createRotation(host: RotationHost) {
     }
   }
 
-  async function applyDue(id: string, config: RotationQueue, adoptMirror = false) {
+  async function applyDue(id: string, config: RotationQueue) {
     const boundary = config.mode === 'schedule' ? localPlan(config)?.nextAt : undefined
-    await playNext(id, config, true, adoptMirror)
+    await playNext(id, config, true)
     // A slow decode started just before a boundary may finish in the next slot.
     return boundary && boundary <= Date.now() ? 0 : undefined
   }
@@ -221,7 +230,10 @@ export function createRotation(host: RotationHost) {
     check(id)
     if (!Number.isInteger(value.interval) || value.interval < 1 || value.interval > 1440)
       throw new Error(t('badInterval'))
-    const ids = [...new Set(value.ids)].filter((key) => cells.value.has(key))
+    // A partial library scan is not a deletion. Keep unavailable entries and
+    // their times until the user removes them or deletes the wallpaper.
+    const prior = new Set(queue.value.ids)
+    const ids = [...new Set(value.ids)].filter((key) => prior.has(key) || cells.value.has(key))
     const next = { ...value, ids, enabled: value.enabled && ids.length >= 2 }
     const scheduled = next.mode === 'schedule'
     if (scheduled) {
@@ -252,7 +264,7 @@ export function createRotation(host: RotationHost) {
           if (scheduled) {
             if (paused || (host.settings.value.pause_battery && (await host.onBattery())))
               retry = 15_000
-            else retry = await applyDue(id, next, starting && id === 'all')
+            else retry = await applyDue(id, next)
           } else if (!current) await playNext(id, next)
           // Identical paths on independent screens don't imply mirrored audio
           // or hotplug state. Keep the current item when adopting this layout.

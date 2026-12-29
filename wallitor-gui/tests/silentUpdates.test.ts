@@ -144,7 +144,7 @@ it('opens only the release page from the title bar for a portable install', asyn
   availableUpdate.value = '1.3.1'
   deferUpdate()
   await startManualUpdate()
-  expect(api.invoke).toHaveBeenCalledExactlyOnceWith('open_releases')
+  expect(api.invoke).toHaveBeenCalledExactlyOnceWith('open_github', { page: 'releases' })
 })
 
 it.each(['prepare_silent_update', 'install_silent_update'])(

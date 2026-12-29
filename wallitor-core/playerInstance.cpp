@@ -209,11 +209,20 @@ namespace {
                               local.right - local.left, local.bottom - local.top,
                               SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED)) return false;
             const auto actual = clientBounds(player);
-            if (coverage::covers(actual, bounds(target)) &&
-                coverage::covers(bounds(target), actual)) return true;
+            if (coverage::matches(actual, bounds(target))) return true;
         }
         return false;
     }
+}
+
+BOOL isWallpaperAttached(HWND player, const RECT& target) {
+    if (!IsWindow(player) || ownerProcess(player) != GetCurrentProcessId()) return FALSE;
+    // Read-only. A healthy probe must not create WorkerW, reposition the
+    // player or change its z-order, even while covered by another app.
+    HWND progman = FindWindowW(L"Progman", nullptr);
+    HWND worker = progman ? findWorker(progman) : nullptr;
+    return worker && GetAncestor(player, GA_PARENT) == worker &&
+           coverage::matches(clientBounds(player), bounds(target));
 }
 
 BOOL set_as_wallpaper(HWND player, const RECT& target) {

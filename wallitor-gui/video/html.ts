@@ -27,6 +27,22 @@ export function htmlSurface(data: ArrayBuffer, fps = 0, initial?: WallpaperParam
     : new TextDecoder('utf-8', { fatal: true }).decode(data)
   const frame = document.createElement('iframe')
   frame.sandbox.add('allow-scripts')
+  frame.allow = [
+    'camera',
+    'microphone',
+    'geolocation',
+    'display-capture',
+    'clipboard-read',
+    'clipboard-write',
+    'fullscreen',
+    'payment',
+    'usb',
+    'serial',
+    'hid',
+    'autoplay'
+  ]
+    .map((feature) => `${feature} 'none'`)
+    .join('; ')
   frame.referrerPolicy = 'no-referrer'
   frame.tabIndex = -1
   Object.assign(frame.style, {
@@ -66,7 +82,12 @@ export function htmlSurface(data: ArrayBuffer, fps = 0, initial?: WallpaperParam
         window.addEventListener(
           'message',
           (event) => {
-            if (event.source !== frame.contentWindow || event.origin !== 'null') return
+            if (
+              !frame.contentWindow ||
+              event.source !== frame.contentWindow ||
+              event.origin !== 'null'
+            )
+              return
             if (event.data === 'wallitor:ready') {
               ready = true
               cursor = event.ports?.[0]
