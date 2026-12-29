@@ -1,0 +1,502 @@
+use super::*;
+use serde_json::json;
+use std::io::Write;
+
+pub(super) const MAX_COVER: u64 = 20 * 1024 * 1024;
+// preview.* belongs to the user and travels with an exported package. A frame
+// from the video is a disposable local cache, never a replacement for artwork.
+const AUTO_COVER: &str = ".wallitor-video-cover.jpg";
+
+pub(super) fn set_options(root: &Path, id: &str, option: Opt) -> Result<(), String> {
+    let _write = writer();
+    let (dir, mut config) = open_entry(root, id)?;
+    properties::check_options(&option, &config.properties, &config.info.media_type)?;
+    config.option = option;
+    save_json(&dir.join("config.json"), &config).map_err(|e| e.to_string())
+}
+
+pub(super) fn move_entries(root: &Path, ids: &[String], folder: &str) -> Result<(), String> {
+    let _write = writer();
+    let folder = folder.trim();
+    if folder.chars().count() > 100 || folder.chars().any(char::is_control) {
+        return Err("wallitor:badFolder".into());
+    }
+    // A folder is a logical label. Its name never becomes a filesystem path.
+    let mut entries = ids
+        .iter()
+        .map(|id| open_entry(root, id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut previous = Vec::new();
+    for index in 0..entries.len() {
+        let (dir, config) = &mut entries[index];
+        previous.push(std::mem::replace(&mut config.folder, folder.to_owned()));
+        if let Err(err) = save_json(&dir.join("config.json"), config) {
+            for ((path, item), old) in entries[..index].iter_mut().zip(previous) {
+                item.folder = old;
+                let _ = save_json(&path.join("config.json"), item);
+            }
+            return Err(err.to_string());
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn cover(dir: &Path) -> io::Result<Option<PathBuf>> {
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path
+            .file_stem()
+            .is_some_and(|s| s.eq_ignore_ascii_case("preview"))
+            && preview_extension(&path).is_some()
+        {
+            let meta = local_metadata(&path)?;
+            if !meta.is_file() || meta.len() > MAX_COVER {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "wallitor:badCover",
+                ));
+            }
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn thumbnail(dir: &Path) -> Result<Vec<u8>, String> {
+    if let Some(file) = cover(dir).map_err(|e| e.to_string())? {
+        return fs::read(file).map_err(|e| e.to_string());
+    }
+    let cache = dir.join(AUTO_COVER);
+    if !local_metadata(&cache).is_ok_and(|m| m.is_file() && m.len() <= MAX_COVER) {
+        return Ok(vec![]);
+    }
+    // A concurrent update can invalidate this optional file at any time.
+    Ok(fs::read(cache).unwrap_or_default())
+}
+
+pub(super) fn save_cover(
+    root: &Path,
+    id: &str,
+    entry_point: &str,
+    bytes: &[u8],
+) -> Result<(), String> {
+    if bytes.len() > MAX_COVER as usize
+        || !bytes.starts_with(&[0xff, 0xd8, 0xff])
+        || !bytes.ends_with(&[0xff, 0xd9])
+    {
+        return Err("wallitor:badCover".into());
+    }
+    let _write = writer();
+    let (dir, config) = open_entry(root, id)?;
+    if !config.info.media_type.eq_ignore_ascii_case("video") {
+        return Err("wallitor:mismatch".into());
+    }
+    // An Agent update may have replaced the source while WebView2 decoded
+    // the frame. Compare under the same lock as the entry-point commit.
+    let cache = dir.join(AUTO_COVER);
+    if entry_point != config.info.entry_point
+        || cache.exists()
+        || cover(&dir).map_err(|e| e.to_string())?.is_some()
+    {
+        return Ok(());
+    }
+    let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
+    temp.write_all(bytes).map_err(|e| e.to_string())?;
+    temp.persist_noclobber(cache).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn check_source(path: &Path) -> Result<fs::Metadata, String> {
+    if path.is_absolute() {
+        if let Ok(meta) = local_metadata(path) {
+            if meta.is_dir() || (meta.is_file() && meta.len() > 0) {
+                return Ok(meta);
+            }
+        }
+    }
+    Err("wallitor:missingFile".into())
+}
+
+pub(crate) fn validate(path: &Path) -> Result<Value, String> {
+    if check_source(path)?.is_dir() {
+        let files = project::inspect(path).map_err(|e| e.to_string())?;
+        let page = read_html(&path.join("index.html")).map_err(|e| e.to_string())?;
+        let props = properties::from_html(&page).map_err(|e| e.to_string())?;
+        let bytes = files.iter().map(|(_, len)| len).sum::<u64>();
+        return Ok(
+            json!({"type":"html", "project":true, "properties":props, "files":files.len(), "bytes":bytes}),
+        );
+    }
+    if package::is_package(path) {
+        return package::validate(path);
+    }
+    let kind = media_type(path).ok_or("wallitor:badType")?;
+    let props = if kind == "html" {
+        let bytes = read_html(path).map_err(|e| e.to_string())?;
+        properties::from_html(&bytes).map_err(|e| e.to_string())?
+    } else {
+        Properties::new()
+    };
+    Ok(json!({"type":kind, "properties":props}))
+}
+
+pub(crate) fn add(
+    path: &Path,
+    name: Option<String>,
+    description: String,
+    tags: Vec<String>,
+    preview: Option<String>,
+) -> Result<String, String> {
+    let directory = check_source(path)?.is_dir();
+    let root = resource_dir()?;
+    if !directory && package::is_package(path) {
+        if name.is_some() || !description.is_empty() || !tags.is_empty() || preview.is_some() {
+            return Err("A .wallitor file supplies its own metadata".into());
+        }
+        return package::import(&root, path);
+    }
+    let name = name.unwrap_or_else(|| {
+        let title = if directory {
+            path.file_name()
+        } else {
+            path.file_stem()
+        };
+        title.unwrap_or_default().to_string_lossy().into_owned()
+    });
+    if name.trim().is_empty() {
+        return Err("wallitor:badName".into());
+    }
+    if let Some(cover) = &preview {
+        if !check_source(Path::new(cover))?.is_file() {
+            return Err("wallitor:badCover".into());
+        }
+    }
+    import(
+        &root,
+        AddInfo {
+            media: path.to_string_lossy().into_owned(),
+            name,
+            sample: false,
+            description,
+            tags,
+            preview: preview.unwrap_or_default(),
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
+pub(crate) fn update(id: &str, path: &Path) -> Result<(), String> {
+    update_in(&resource_dir()?, id, path)
+}
+
+enum Replacement {
+    File(tempfile::NamedTempFile),
+    Project(tempfile::TempDir),
+}
+
+impl Replacement {
+    fn persist(self) -> Result<String, String> {
+        match self {
+            Self::Project(dir) => Ok(format!(
+                "{}/index.html",
+                dir.keep().file_name().unwrap().to_string_lossy()
+            )),
+            Self::File(file) => {
+                let (_, path) = file.keep().map_err(|e| e.to_string())?;
+                Ok(path.file_name().unwrap().to_string_lossy().into_owned())
+            }
+        }
+    }
+}
+
+// Called only for known staged names or entries already checked by media_path.
+fn remove_generation(res: &Path, entry: &str) {
+    if !local_metadata(res).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    if let Some(name) = project::entry_directory(entry) {
+        let path = res.join(name);
+        if local_metadata(&path).is_ok_and(|m| m.is_dir()) {
+            let _ = fs::remove_dir_all(path);
+        }
+    } else if single_name(entry) {
+        let _ = fs::remove_file(res.join(entry));
+    }
+}
+
+fn stage_file(res: &Path, path: &Path, kind: &str) -> Result<(Replacement, Properties), String> {
+    let extension = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .ok_or("wallitor:badType")?;
+    let mut staged = tempfile::Builder::new()
+        .prefix("wallpaper-")
+        .suffix(&format!(".{extension}"))
+        .tempfile_in(res)
+        .map_err(|e| e.to_string())?;
+    let props = if kind == "html" {
+        let bytes = read_html(path).map_err(|e| e.to_string())?;
+        let props = properties::from_html(&bytes).map_err(|e| e.to_string())?;
+        staged.write_all(&bytes).map_err(|e| e.to_string())?;
+        props
+    } else {
+        let mut input = fs::File::open(path).map_err(|e| e.to_string())?;
+        io::copy(&mut input, &mut staged).map_err(|e| e.to_string())?;
+        Properties::new()
+    };
+    Ok((Replacement::File(staged), props))
+}
+
+// Switch the entry point with a single config replacement. The old files remain
+// readable until validation, copying, and the metadata commit have all succeeded.
+fn update_in(root: &Path, id: &str, path: &Path) -> Result<(), String> {
+    let directory = check_source(path)?.is_dir();
+    let kind = if directory {
+        "html"
+    } else {
+        media_type(path).ok_or("wallitor:badType")?
+    };
+    let (dir, original) = open_entry(root, id)?;
+    let (_, old_kind) = media_path(&dir, &original)?;
+    if kind != old_kind {
+        return Err("wallitor:mismatch".into());
+    }
+    let res = dir.join("res");
+    let (staged, props) = if directory {
+        let project = tempfile::Builder::new()
+            .prefix("project-")
+            .rand_bytes(8)
+            .tempdir_in(&res)
+            .map_err(|e| e.to_string())?;
+        let props = project::copy(root, path, project.path()).map_err(|e| e.to_string())?;
+        (Replacement::Project(project), props)
+    } else {
+        stage_file(&res, path, kind)?
+    };
+    let _write = writer();
+    let (dir, mut config) = open_entry(root, id)?;
+    if config.info.entry_point != original.info.entry_point {
+        return Err("wallitor:busy".into());
+    }
+    // Invalidate before publishing the new entry point. On a failed metadata
+    // commit the old video is still intact and can regenerate its thumbnail.
+    if kind == "video" {
+        match fs::remove_file(dir.join(AUTO_COVER)) {
+            Ok(()) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.to_string()),
+        }
+    }
+    config.info.entry_point = staged.persist()?;
+    if let Some(Value::Object(overrides)) = config.option.extra.get_mut("params") {
+        overrides.retain(|key, v| props.get(key).is_some_and(|p| p.accepts(v)));
+    }
+    config.properties = props;
+    if let Err(err) = save_json(&dir.join("config.json"), &config) {
+        remove_generation(&res, &config.info.entry_point);
+        return Err(err.to_string());
+    }
+    remove_generation(&res, &original.info.entry_point);
+    Ok(())
+}
+
+pub(crate) fn export(id: &str, path: &Path) -> Result<(), String> {
+    package::export(&resource_dir()?, id, path)
+}
+
+pub(crate) fn list() -> Result<Value, String> {
+    let root = resource_dir()?;
+    let mut items = vec![];
+    let mut unreadable = 0;
+    for entry in fs::read_dir(&root).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if id.starts_with(IMPORT_PREFIX) || !local_metadata(&entry.path()).is_ok_and(|m| m.is_dir())
+        {
+            continue;
+        }
+        match open_entry(&root, &id) {
+            Ok((_, c)) => items.push(json!({"id":id,"name":c.name,"type":c.info.media_type,
+                "tags":c.tags,"folder":c.folder,"favorite":c.favorite})),
+            Err(_) => unreadable += 1,
+        }
+    }
+    items.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    Ok(json!({"items":items,"unreadable":unreadable}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_a_project_replace_its_assets_then_switch_to_one_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("library");
+        let source = tmp.path().join("project");
+        fs::create_dir(&root).unwrap();
+        for dir in ["js", "styles", ".git", "node_modules"] {
+            fs::create_dir_all(source.join(dir)).unwrap();
+        }
+        let page = r#"<link href="./styles/A.css" rel="stylesheet">
+           <script type="application/json" id="wallitor-properties">{"mode":{"type":"toggle","label":"Mode","default":true}}</script>
+           <script src="js/光 色.js"></script>"#;
+        let index = source.join("index.html");
+        let script = source.join("js/光 色.js");
+        fs::write(&index, page).unwrap();
+        fs::write(&script, "version1").unwrap();
+        fs::write(source.join("image.png"), [0xf0, 0x9d, 0xff]).unwrap();
+        fs::write(source.join("styles/A.css"), "html{}").unwrap();
+        for ignored in [
+            ".git/secret.js",
+            "node_modules/vendor.js",
+            "other.html",
+            ".token.js",
+            "settings.json",
+            "app.exe",
+        ] {
+            fs::write(source.join(ignored), "not for distribution").unwrap();
+        }
+        let receipt = validate(&source).unwrap();
+        assert_eq!(receipt["files"], 4);
+        assert_eq!(receipt["properties"]["mode"]["default"], true);
+        let id = import(&root, super::super::tests::add_info(&source)).unwrap();
+        let (dir, original) = open_entry(&root, &id).unwrap();
+        let res = dir.join("res");
+        assert_eq!(original.info.entry_point, "project/index.html");
+        assert_eq!(read_media(&root, &id).unwrap(), page.as_bytes());
+        assert_eq!(fs::read_dir(res.join("project")).unwrap().count(), 4);
+        assert_eq!(
+            fs::read(res.join("project/image.png")).unwrap(),
+            [0xf0, 0x9d, 0xff]
+        );
+        let option = serde_json::from_value(json!({"mute":true,"params":{"mode":false}})).unwrap();
+        set_options(&root, &id, option).unwrap();
+
+        fs::write(&script, [0xff]).unwrap();
+        assert!(update_in(&root, &id, &source).is_err());
+        assert_eq!(fs::read_dir(&res).unwrap().count(), 1);
+        assert_eq!(
+            fs::read(res.join("project/js/光 色.js")).unwrap(),
+            b"version1"
+        );
+        fs::write(&script, "version2").unwrap();
+        update_in(&root, &id, &source).unwrap();
+        let (_, current) = open_entry(&root, &id).unwrap();
+        assert_eq!(current.option.extra["params"]["mode"], false);
+        let generation = project::entry_directory(&current.info.entry_point).unwrap();
+        assert!(generation.starts_with("project-"));
+        assert!(!res.join("project").exists());
+        assert_eq!(
+            fs::read(res.join(generation).join("js/光 色.js")).unwrap(),
+            b"version2"
+        );
+
+        // An explicit file path never imports its siblings, even for index.html.
+        fs::write(&index, "standalone").unwrap();
+        update_in(&root, &id, &index).unwrap();
+        assert!(!res.join(generation).exists());
+        assert_eq!(fs::read_dir(&res).unwrap().count(), 1);
+        assert_eq!(read_media(&root, &id).unwrap(), b"standalone");
+        update_in(&root, &id, &source).unwrap();
+        assert_eq!(fs::read_dir(&res).unwrap().count(), 1);
+        assert_eq!(fs::read(&script).unwrap(), b"version2");
+    }
+
+    #[test]
+    fn refuse_project_overlap_with_the_library_and_clean_failed_imports() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("library");
+        fs::create_dir(&root).unwrap();
+        let add = |path: &Path| import(&root, super::super::tests::add_info(path));
+        fs::write(tmp.path().join("index.html"), "outside").unwrap();
+        assert!(add(tmp.path()).is_err());
+        let other = tempfile::tempdir().unwrap();
+        assert!(add(other.path()).is_err());
+        fs::write(other.path().join("index.html"), "page").unwrap();
+        fs::write(other.path().join("style.css"), [0xff]).unwrap();
+        assert!(add(other.path()).is_err());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        fs::write(root.join("index.html"), "inside").unwrap();
+        assert!(add(&root).is_err());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn update_preserves_id_and_valid_values_and_does_not_touch_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("library");
+        fs::create_dir(&root).unwrap();
+        let file = dir.path().join("test.html");
+        let page = r#"<script type="application/json" id="wallitor-properties">{"mode":{"label":"Mode","type":"toggle","default":false}}</script>"#;
+        fs::write(&file, page).unwrap();
+        let id = import(&root, super::super::tests::add_info(&file)).unwrap();
+        let option =
+            serde_json::from_value(json!({"mute":true,"zoom":1.5,"params":{"mode":true}})).unwrap();
+        set_options(&root, &id, option).unwrap();
+        favorite(&root, &id, true).unwrap();
+        move_entries(&root, std::slice::from_ref(&id), "Sky").unwrap();
+        fs::write(&file, "").unwrap();
+        assert!(update_in(&root, &id, &file).is_err());
+        assert_eq!(read_media(&root, &id).unwrap(), page.as_bytes());
+        fs::write(&file, format!("{page}<p>new</p>")).unwrap();
+        update_in(&root, &id, &file).unwrap();
+        let (_, c) = open_entry(&root, &id).unwrap();
+        assert!(c.favorite);
+        assert_eq!(c.folder, "Sky");
+        assert_eq!(c.option.extra["params"]["mode"], true);
+        assert_eq!(c.option.extra["zoom"], 1.5);
+        fs::write(&file, "plain").unwrap();
+        update_in(&root, &id, &file).unwrap();
+        assert_eq!(
+            open_entry(&root, &id).unwrap().1.option.extra["params"],
+            json!({})
+        );
+        assert_eq!(fs::read(&file).unwrap(), b"plain");
+    }
+
+    #[test]
+    fn only_the_current_video_can_populate_its_local_cover_cache() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = super::super::tests::entry(root.path(), "local");
+        fs::remove_file(dir.join("preview.jpg")).unwrap();
+        let old = [255, 216, 255, 10, 255, 217];
+        let new = [255, 216, 255, 20, 255, 217];
+        save_cover(root.path(), "local", "a.mp4", &old).unwrap();
+        assert_eq!(thumbnail(&dir).unwrap(), old);
+        assert!(cover(&dir).unwrap().is_none());
+        let bundle = root.path().join("export.wallitor");
+        package::export(root.path(), "local", &bundle).unwrap();
+        let copy = package::import(root.path(), &bundle).unwrap();
+        assert!(thumbnail(&root.path().join(copy)).unwrap().is_empty());
+
+        let next = root.path().join("next.webm");
+        fs::write(&next, b"new media").unwrap();
+        update_in(root.path(), "local", &next).unwrap();
+        assert!(!dir.join(AUTO_COVER).exists());
+        save_cover(root.path(), "local", "a.mp4", &old).unwrap();
+        assert!(thumbnail(&dir).unwrap().is_empty());
+        let current = open_entry(root.path(), "local").unwrap().1.info.entry_point;
+        save_cover(root.path(), "local", &current, &new).unwrap();
+        save_cover(root.path(), "local", "a.mp4", &old).unwrap();
+        assert_eq!(thumbnail(&dir).unwrap(), new);
+
+        fs::write(dir.join("preview.png"), b"custom").unwrap();
+        assert_eq!(thumbnail(&dir).unwrap(), b"custom");
+        update_in(root.path(), "local", &next).unwrap();
+        assert_eq!(thumbnail(&dir).unwrap(), b"custom");
+        assert!(!dir.join(AUTO_COVER).exists());
+    }
+
+    #[test]
+    fn never_replace_custom_cover_or_partially_move_incomplete_groups() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = super::super::tests::entry(root.path(), "local");
+        save_cover(root.path(), "local", "a.mp4", &[255, 216, 255, 217]).unwrap();
+        assert_eq!(thumbnail(&dir).unwrap(), b"old");
+        assert!(move_entries(root.path(), &["local".into(), "missing".into()], "Sky").is_err());
+        assert_eq!(open_entry(root.path(), "local").unwrap().1.folder, "");
+    }
+}

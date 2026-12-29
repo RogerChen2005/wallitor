@@ -1,7 +1,12 @@
 import type { Cell } from './types'
 
+export function projectFolder(entry: string) {
+  return /^(project(?:-[A-Za-z0-9]+)?)\/index\.html$/.exec(entry)?.[1]
+}
+
 export interface LibraryFilters {
   type: 'all' | 'video' | 'html'
+  folder?: string
   favorites: boolean
   tag: string
 }
@@ -13,6 +18,7 @@ export function cleanTags(tags: string[]) {
 export function filterWallpapers(items: Cell[], search: string, filters?: LibraryFilters) {
   const keyword = search.trim().toLowerCase()
   return items.filter(({ config }) => {
+    if (filters?.folder && (config.folder || '\u0000') !== filters.folder) return false
     if (filters?.favorites && !config.favorite) return false
     if (
       filters?.type &&
@@ -24,6 +30,7 @@ export function filterWallpapers(items: Cell[], search: string, filters?: Librar
     const type = config.info.media_type === 'html' ? 'html 网页' : 'video 视频'
     return [
       config.name,
+      config.folder || '',
       config.info.description,
       config.info.entry_point,
       type,
@@ -41,7 +48,7 @@ export function mediaName(path: string) {
 
 export function droppedFiles(paths: string[]) {
   return [...new Set(paths)].filter(
-    (path) => /\.(?:mp4|webm|mkv|flv|ts|html?)$/i.test(path) && mediaName(path).trim()
+    (path) => /\.(?:mp4|webm|mkv|flv|ts|html?|wallitor)$/i.test(path) && mediaName(path).trim()
   )
 }
 

@@ -158,10 +158,10 @@ fn target_bounds(displays: &[Display], id: &str) -> Result<RECT, String> {
 
 // Keep monitor enumeration, desktop coordinate mapping and coverage checks
 // in physical pixels, even on a Tokio worker thread with a different DPI mode.
-struct PhysicalPixels(DPI_AWARENESS_CONTEXT);
+pub(crate) struct PhysicalPixels(DPI_AWARENESS_CONTEXT);
 
 impl PhysicalPixels {
-    fn enter() -> Result<Self, String> {
+    pub(crate) fn enter() -> Result<Self, String> {
         // SAFETY: Windows supplies a thread-local handle for restoring the old mode.
         for mode in [
             DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,

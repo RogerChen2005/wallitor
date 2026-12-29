@@ -4,6 +4,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useRouter } from 'vue-router'
 import { useWallpaperStore } from '@/store'
+import UpdateProgress from './UpdateProgress.vue'
 import { Copy, Maximize2, Minimize2, Minus, Settings, Square, X } from '@lucide/vue'
 
 const appWindow = getCurrentWebviewWindow()
@@ -27,6 +28,7 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximized))
     <div class="brand" data-tauri-drag-region>
       <img src="@/assets/logo.svg" alt="" draggable="false" />
       Wallitor
+      <UpdateProgress />
     </div>
     <button
       id="titlebar-settings"

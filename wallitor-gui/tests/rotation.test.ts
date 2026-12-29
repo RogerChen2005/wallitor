@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, reactive, ref } from 'vue'
 import type { Cell, Settings } from '@/ts/types'
 import { createRotation } from '@/store/rotation'
+import { completeTimes, localPlan, timeOrder } from '@/ts/rotationPlan'
 
 const start = { ids: ['a', 'b', 'c'], interval: 1, enabled: true }
 const strings = ['a', 'b', 'c']
@@ -259,4 +260,152 @@ describe('rotation queues', () => {
     expect(apply).not.toHaveBeenCalled()
     expect(rotation.queueBusy.value).toBe(false)
   })
+})
+
+const local = (hour: number, minute = 0, day = 7) => new Date(2026, 3, day, hour, minute).getTime()
+const timed = {
+  ...start,
+  mode: 'schedule' as const,
+  times: { a: '18:00', b: '06:00', c: '12:00' }
+}
+
+describe('local schedules', () => {
+  it('wraps through local midnight and respects exact start minutes', () => {
+    expect(localPlan(timed, local(5, 59))).toEqual({ active: 'a', nextAt: local(6) })
+    expect(localPlan(timed, local(6))).toEqual({ active: 'b', nextAt: local(12) })
+    expect(localPlan(timed, local(18))).toEqual({ active: 'a', nextAt: local(6, 0, 8) })
+    expect(timeOrder(timed)).toEqual(['b', 'c', 'a'])
+  })
+
+  it('adds non-conflicting times, keeps old choices and rejects invalid or duplicate times before saving', async () => {
+    const { rotation, persist, scope } = setup()
+    expect(completeTimes(start.ids)).toEqual({ a: '00:00', b: '08:00', c: '16:00' })
+    expect(completeTimes(start.ids, { a: '12:00', b: '16:00', deleted: '06:00' })).toEqual({
+      a: '12:00',
+      b: '16:00',
+      c: '16:01'
+    })
+    expect(completeTimes(Array.from({ length: 1441 }, (_, i) => String(i)))).toBeUndefined()
+    for (const a of ['12:00', '09:60', '24:00', '8:00', '']) {
+      await expect(rotation.saveQueue({ ...timed, times: { ...timed.times, a } })).rejects.toThrow(
+        '起始时间'
+      )
+    }
+    expect(persist).not.toHaveBeenCalled()
+    await rotation.saveQueue({ ...timed, enabled: false })
+    await rotation.saveQueue({ ...rotation.queue.value, mode: 'shuffle', ids: ['a', 'b'] })
+    expect(rotation.queue.value.times).toEqual({ a: '18:00', b: '06:00' })
+    scope.stop()
+  })
+
+  it('adopts the current slot on start, changes live and leaves a manual skip alone until the next slot', async () => {
+    vi.setSystemTime(local(11, 59))
+    const { rotation, paths, scope, apply } = setup()
+    paths.set('A', '/library/a')
+    await rotation.saveQueue(timed)
+    expect(paths.get('A')).toBe('/library/b')
+    expect(rotation.queueNextAt.value).toBe(local(12))
+    await rotation.advanceQueue()
+    rotation.sync()
+    expect(paths.get('A')).toBe('/library/c')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(apply).toHaveBeenCalledTimes(2)
+    expect(rotation.queueNextAt.value).toBe(local(18))
+    await rotation.saveQueue({ ...timed, times: { ...timed.times, c: '12:30' } })
+    expect(paths.get('A')).toBe('/library/b')
+    expect(rotation.queueNextAt.value).toBe(local(12, 30))
+    await rotation.forget('c')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rotation.queueNextAt.value).toBe(local(18))
+    expect(rotation.queue.value.times).toEqual({ a: '18:00', b: '06:00' })
+    scope.stop()
+  })
+
+  it('reconciles a restored item, clock changes, wake and hotplug without replaying missed slots', async () => {
+    vi.setSystemTime(local(13))
+    const { rotation, paths, connected, scope, apply } = setup({ A: timed })
+    paths.set('A', '/library/b')
+    rotation.sync()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(paths.get('A')).toBe('/library/c')
+    vi.setSystemTime(local(9, 45, 8))
+    rotation.sync()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(paths.get('A')).toBe('/library/b')
+    expect(rotation.queueNextAt.value).toBe(local(12, 0, 8))
+    connected.delete('A')
+    rotation.sync()
+    expect(vi.getTimerCount()).toBe(0)
+    vi.setSystemTime(local(1, 15, 9))
+    connected.add('A')
+    rotation.sync()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(paths.get('A')).toBe('/library/a')
+    expect(apply).toHaveBeenCalledTimes(3)
+    scope.stop()
+  })
+
+  it('resumes at local time after manual and battery pauses with no work during the pause', async () => {
+    vi.setSystemTime(local(7))
+    const { rotation, settings, onBattery, apply, paths, scope } = setup({ A: timed })
+    paths.set('A', '/library/b')
+    rotation.sync()
+    rotation.setPaused(true)
+    vi.setSystemTime(local(17, 59))
+    rotation.sync()
+    expect(vi.getTimerCount()).toBe(0)
+    settings.value.pause_battery = true
+    onBattery.mockResolvedValue(true)
+    rotation.setPaused(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(apply).not.toHaveBeenCalled()
+    onBattery.mockResolvedValue(false)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(apply).toHaveBeenCalledOnce()
+    expect(paths.get('A')).toBe('/library/a')
+    expect(rotation.queueNextAt.value).toBe(local(6, 0, 8))
+    scope.stop()
+  })
+
+  it('catches a boundary crossed while preparing the previous slot', async () => {
+    vi.setSystemTime(local(12) - 1000)
+    const { rotation, apply, paths, scope } = setup()
+    apply.mockImplementationOnce(async (id, cell) => {
+      vi.setSystemTime(local(12) + 1000)
+      paths.set(id, cell.path)
+    })
+    await rotation.saveQueue(timed)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(paths.get('A')).toBe('/library/c')
+    expect(rotation.queueNextAt.value).toBe(local(18))
+    scope.stop()
+  })
+
+  it('keeps a valid earlier slot when the next slot cannot play', async () => {
+    vi.setSystemTime(local(11, 59))
+    const { rotation, apply, paths, scope } = setup()
+    await rotation.saveQueue(timed)
+    apply.mockRejectedValueOnce(Error('missing'))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(paths.get('A')).toBe('/library/b')
+    expect(rotation.queueError.value).toContain('跳过 1')
+    expect(rotation.queueNextAt.value).toBe(local(18))
+    scope.stop()
+  })
+})
+
+it('never repeats a wallpaper immediately in shuffle mode, even after a failed candidate', async () => {
+  const { rotation, paths, apply, scope } = setup()
+  await rotation.saveQueue({ ...start, mode: 'shuffle' })
+  const current = paths.get('A')
+  apply.mockRejectedValueOnce(new Error('broken'))
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(paths.get('A')).not.toBe(current)
+  expect(new Set(apply.mock.calls.map(([, cell]) => cell.path)).size).toBe(3)
+  for (let i = 0; i < 12; i++) {
+    const previous = paths.get('A')
+    await rotation.advanceQueue()
+    expect(paths.get('A')).not.toBe(previous)
+  }
+  scope.stop()
 })

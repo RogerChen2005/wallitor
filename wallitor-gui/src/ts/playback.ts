@@ -1,4 +1,7 @@
+import type { Personalization } from './personalization'
+
 export const PLAYER = 'wallitor_video_playback'
+export const OPTIONS = 'wallitor:options'
 export const SWITCH = 'wallitor:switch'
 export const REPOSITION = 'wallitor:reposition'
 export const PING = 'wallitor:ping'
@@ -68,8 +71,14 @@ export interface PlaybackRequest {
   filename: string
   kind: 'video' | 'html'
   mute: boolean
+  option?: Personalization
   autoPause: PausePolicy
   deadline: number
+}
+
+export interface OptionsUpdate {
+  id: string
+  option: Personalization
 }
 
 export interface PlaybackResult {

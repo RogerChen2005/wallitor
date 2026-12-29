@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { ElButton, ElDrawer, ElInput, ElInputNumber } from 'element-plus'
 import { useWallpaperStore } from '@/store'
 import { wallpaperId } from '@/ts/playback'
+import { timeOrder } from '@/ts/rotationPlan'
 import type { RotationQueue } from '@/ts/types'
 import { ChevronDown, ChevronUp, GripVertical, ListPlus, Search, X } from '@lucide/vue'
 import { useQueueDrag } from '@/ts/queueDrag'
@@ -19,6 +20,9 @@ const pending = ref(false)
 const { drag, start, track, finish, cancel } = useQueueDrag(move)
 const busy = computed(() => pending.value || store.applying || store.queueBusy || !store.targetId)
 const ready = computed(() => store.queueItems.length >= 2)
+const modes = ['sequential', 'shuffle', 'schedule'] as const
+const mode = computed(() => store.queue.mode ?? 'sequential')
+const timed = computed(() => mode.value === 'schedule')
 const playbackLabel = computed(() => {
   const ids = store.targetId === 'all' ? store.displays.map((d) => d.id) : [store.targetId]
   const count = ids.filter((id) => store.pauseFor(id)).length
@@ -26,7 +30,8 @@ const playbackLabel = computed(() => {
 })
 const rows = computed(() => {
   const cells = new Map(store.queueItems.map((cell) => [wallpaperId(cell.path), cell]))
-  return store.queue.ids.map((id) => ({ id, cell: cells.get(id) }))
+  const ids = timed.value ? timeOrder(store.queue) : store.queue.ids
+  return ids.map((id) => ({ id, cell: cells.get(id) }))
 })
 const available = computed(() => {
   const included = new Set(store.queue.ids)
@@ -105,6 +110,15 @@ function changeInterval(interval: number | null | undefined) {
   }
 }
 
+async function changeTime(id: string, event: Event) {
+  const input = event.target as HTMLInputElement
+  const times = store.queue.times
+  if (times?.[id] === input.value) return
+  await save({ times: { ...times, [id]: input.value } })
+  // Restore the committed start on conflict or an unsuccessful settings write.
+  input.value = store.queue.times?.[id] ?? ''
+}
+
 function move(index: number, direction: number) {
   const ids = [...store.queue.ids]
   const destination = index + direction
@@ -174,6 +188,18 @@ function remove(id: string) {
       <p v-if="!choices.length" class="empty">{{ t('noResults') }}</p>
     </template>
     <template v-else>
+      <div class="modes" role="group" :aria-label="t('modePicker')">
+        <button
+          v-for="choice in modes"
+          :key="choice"
+          :aria-pressed="mode === choice"
+          :disabled="busy"
+          @click="choice !== mode && save({ mode: choice })"
+        >
+          {{ t(choice) }}
+        </button>
+      </div>
+      <p v-if="timed" class="timing">{{ t('scheduleHint') }}</p>
       <ElButton
         v-if="store.wpList.length"
         class="add"
@@ -194,6 +220,7 @@ function remove(id: string) {
           }"
         >
           <button
+            v-if="!timed"
             class="grip"
             :disabled="busy || rows.length < 2"
             :title="t('reorder')"
@@ -209,7 +236,7 @@ function remove(id: string) {
           >
             <GripVertical />
           </button>
-          <span class="number">{{ index + 1 }}</span>
+          <span v-if="!timed" class="number">{{ index + 1 }}</span>
           <div class="thumbnail">
             <WallpaperCover v-if="cell" :cell="cell" />
           </div>
@@ -217,7 +244,18 @@ function remove(id: string) {
             <span :title="cell?.config.name">{{ cell?.config.name || t('unavailable') }}</span>
             <small v-if="cell && cell.path === store.currentPath">{{ playbackLabel }}</small>
           </div>
+          <input
+            v-if="timed"
+            class="start-time"
+            type="time"
+            required
+            :value="store.queue.times?.[id]"
+            :aria-label="t('startsAt', { name: cell?.config.name || id })"
+            :disabled="busy || !cell"
+            @change="changeTime(id, $event)"
+          />
           <button
+            v-if="!timed"
             class="icon-button"
             :title="t('up')"
             :aria-label="t('moveUp', { name: cell?.config.name || id })"
@@ -227,6 +265,7 @@ function remove(id: string) {
             <ChevronUp :size="18" />
           </button>
           <button
+            v-if="!timed"
             class="icon-button"
             :title="t('down')"
             :aria-label="t('moveDown', { name: cell?.config.name || id })"
@@ -270,7 +309,7 @@ function remove(id: string) {
         </ElButton>
       </div>
       <template v-else>
-        <div class="interval">
+        <div v-if="!timed" class="interval">
           <label for="rotation-minutes">{{ t('interval') }}</label>
           <ElInputNumber
             id="rotation-minutes"
@@ -346,6 +385,47 @@ li {
 
 .add {
   width: 100%;
+}
+
+.modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: var(--bg-hover-fill);
+}
+.modes button {
+  height: 30px;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.modes button:not(:disabled):hover {
+  color: var(--text-color);
+}
+.modes button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-weight: 600;
+}
+.timing {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.start-time {
+  color: var(--text-color);
+  background: var(--surface);
+  border: 1px solid var(--bd-color);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 6px;
+  border-radius: 7px;
+}
+.start-time:focus-visible {
+  outline: 2px solid var(--accent);
 }
 .picks {
   margin-top: 6px;

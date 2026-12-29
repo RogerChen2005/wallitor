@@ -14,6 +14,8 @@ use windows_sys::{
     },
 };
 
+mod silent;
+
 const FAILED: &str = "wallitor:updateFailed";
 const MAX_RESPONSE: usize = 512 * 1024;
 
@@ -210,6 +212,38 @@ pub async fn check_for_updates() -> Result<Option<String>, &'static str> {
     tauri::async_runtime::spawn_blocking(fetch_latest)
         .await
         .map_err(|_| FAILED)?
+}
+
+#[tauri::command]
+pub fn silent_update_available(window: tauri::WebviewWindow) -> bool {
+    window.label() == "main" && silent::installed()
+}
+
+#[tauri::command]
+pub async fn prepare_silent_update(
+    window: tauri::WebviewWindow,
+    version: String,
+    request: String,
+    manual: bool,
+    progress: tauri::ipc::Channel<silent::Progress>,
+) -> Result<silent::Progress, &'static str> {
+    silent::prepare(window, version, request, manual, progress).await
+}
+
+#[tauri::command]
+pub fn defer_update(window: tauri::WebviewWindow, request: String) {
+    if window.label() == "main" {
+        silent::cancel(&request);
+    }
+}
+
+#[tauri::command]
+pub async fn install_silent_update(
+    window: tauri::WebviewWindow,
+    version: String,
+    request: String,
+) -> Result<(), &'static str> {
+    silent::install(window, version, request)
 }
 
 #[tauri::command]

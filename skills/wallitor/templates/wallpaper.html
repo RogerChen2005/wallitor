@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blue Hour · Wallitor</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #101831; }
+    canvas { display: block; width: 100%; height: 100%; }
+  </style>
+  <script type="application/json" id="wallitor-properties">
+    {
+      "accent": { "type": "color", "label": "月光 · Moonlight", "default": "#ffd3a4" },
+      "pace": { "type": "range", "label": "波速 · Wave speed", "min": 0, "max": 2, "step": 0.1, "default": 0.7 },
+      "stars": { "type": "toggle", "label": "星光 · Stars", "default": true },
+      "sky": { "type": "select", "label": "天空 · Sky", "options": ["Dusk", "Midnight"], "default": "Dusk" }
+    }
+  </script>
+</head>
+<body>
+  <canvas></canvas>
+  <script>
+    const definition = JSON.parse(document.getElementById('wallitor-properties').textContent)
+    const defaults = Object.fromEntries(Object.entries(definition).map(([k, v]) => [k, v.default]))
+    let settings = defaults
+    const canvas = document.querySelector('canvas')
+    const ctx = canvas.getContext('2d')
+    const background = document.createElement('canvas')
+    const bg = background.getContext('2d')
+    let width, height, water, moon, radius, last = 0, time = 0
+    const noise = n => 0.5 + 0.5 * Math.sin(n * 17.171 + Math.sin(n * 2.19) * 113)
+    const rect = (color, left, top, w, h) => {
+      bg.fillStyle = color
+      bg.fillRect(left, top, w, h)
+    }
+
+    // Cache the sky and hills. Only the water reflection changes on each frame.
+    function paintBackground() {
+      const light = settings.accent
+      const dusk = settings.sky === 'Dusk'
+      const sky = bg.createLinearGradient(0, 0, 0, water)
+      sky.addColorStop(0, '#091228')
+      sky.addColorStop(0.65, dusk ? '#535780' : '#153754')
+      sky.addColorStop(1, dusk ? '#e98f84' : '#387491')
+      rect(sky, 0, 0, width, water)
+      if (settings.stars) {
+        for (let n = 1; n <= 135; n++) {
+          const r = 0.5 + noise(n * 6) * 1.25
+          rect('#ffffff9a', noise(n) * width, noise(n * 3) * water * 0.75, r, r)
+        }
+      }
+      const y = water * 0.56
+      const halo = bg.createRadialGradient(moon, y, radius, moon, y, radius * 3.8)
+      halo.addColorStop(0, light + '55')
+      halo.addColorStop(1, light + '00')
+      rect(halo, 0, 0, width, water)
+      bg.beginPath()
+      bg.arc(moon, y, radius, 0, Math.PI * 2)
+      bg.fillStyle = light
+      bg.fill()
+      for (let layer = 0; layer < 4; layer++) {
+        bg.beginPath()
+        bg.moveTo(0, water)
+        for (let i = 0; i <= 256; i++) {
+          const u = i / 256
+          const ridge = Math.sin(u * 10 + layer) * 0.03 + Math.cos(u * 23 + layer * 4) * 0.023
+          const depth = Math.abs(u - 0.67) * 0.27 + ridge + noise(i + layer) * 0.008
+          bg.lineTo(width * u, water - height * Math.max(0.008, depth + (3 - layer) * 0.031))
+        }
+        bg.lineTo(width, water)
+        bg.fillStyle = ['#434565', '#303755', '#1b2948', '#0d1c36'][layer]
+        bg.fill()
+      }
+      const sea = bg.createLinearGradient(0, water, 0, height)
+      sea.addColorStop(0, dusk ? '#9d7184' : '#275471')
+      sea.addColorStop(0.2, '#243858')
+      sea.addColorStop(1, '#071728')
+      rect(sea, 0, water, width, height - water)
+      ctx.drawImage(background, 0, 0)
+    }
+
+    function resize() {
+      const scale = Math.min(devicePixelRatio || 1, 1920 / innerWidth, 1200 / innerHeight)
+      width = canvas.width = background.width = Math.max(1, Math.round(innerWidth * scale))
+      height = canvas.height = background.height = Math.max(1, Math.round(innerHeight * scale))
+      water = Math.round(height * 0.68)
+      moon = width * 0.67
+      radius = Math.min(width, height) * 0.077
+      paintBackground()
+    }
+
+    function draw(now) {
+      time += Math.min(50, now - (last || now)) * settings.pace / 1000
+      last = now
+      const depth = height - water
+      ctx.drawImage(background, 0, water, width, depth, 0, water, width, depth)
+      ctx.fillStyle = settings.accent
+      for (let n = 1; n <= 125; n++) {
+        const z = n / 126
+        const sway = Math.sin(time * (1 + noise(n)) + n * 4)
+        const w = (0.15 + noise(3 * n) + 0.12 * sway) * radius
+        const x = moon + (noise(n) - 0.5) * radius * (1.7 + z) + sway * radius * 0.22
+        ctx.globalAlpha = (1 - z) * (0.37 + sway * 0.19)
+        ctx.fillRect(x - w / 2, water + depth * z ** 1.4, w, 0.7 + z * 1.9)
+      }
+      ctx.globalAlpha = 1
+      requestAnimationFrame(draw)
+    }
+
+    window.addEventListener('wallitor:params', ({ detail }) => {
+      settings = { ...defaults, ...detail }
+      paintBackground()
+    })
+    window.addEventListener('wallitor:resume', () => { last = 0 })
+    window.addEventListener('resize', resize)
+    resize()
+    requestAnimationFrame(draw)
+  </script>
+</body>
+</html>

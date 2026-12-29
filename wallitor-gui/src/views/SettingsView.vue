@@ -5,7 +5,8 @@ import { useRouter } from 'vue-router'
 import { ElButton, ElMessage, ElOption, ElSelect, ElSwitch } from 'element-plus'
 import { invoke } from '@tauri-apps/api/core'
 import { diagnosticReport } from '@/ts/diagnostics'
-import { checkForUpdates, checkingUpdates } from '@/ts/updates'
+import { checkForUpdates, checkingUpdates, silentUpdateAvailable } from '@/ts/updates'
+import Shortcuts from '@/components/GlobalShortcuts.vue'
 import { useWallpaperStore } from '@/store'
 import PauseExceptions from '@/components/PauseExceptions.vue'
 import { ArrowLeft, ChevronDown } from '@lucide/vue'
@@ -123,6 +124,10 @@ async function save(change: Partial<Settings>) {
           />
         </section>
       </div>
+      <h2>{{ t('globalKeys') }}</h2>
+      <div class="group">
+        <section><Shortcuts :disabled="disabled" @save="save" /></section>
+      </div>
       <h2>{{ t('performance') }}</h2>
       <div class="group">
         <section>
@@ -224,7 +229,24 @@ async function save(change: Partial<Settings>) {
             :aria-label="t('checkStartup')"
             :model-value="store.settings.check_updates"
             :disabled="disabled"
-            @change="save({ check_updates: Boolean($event) })"
+            @change="
+              save({
+                check_updates: Boolean($event),
+                silent_update: Boolean($event) && store.settings.silent_update
+              })
+            "
+          />
+        </section>
+        <section v-if="store.settings.check_updates">
+          <div>
+            <h3>{{ t('silentUpdate') }}</h3>
+            <p>{{ t(silentUpdateAvailable ? 'silentUpdateHint' : 'silentUpdateUnavailable') }}</p>
+          </div>
+          <ElSwitch
+            :aria-label="t('silentUpdate')"
+            :model-value="!!store.settings.silent_update && silentUpdateAvailable"
+            :disabled="disabled || !silentUpdateAvailable"
+            @change="save({ silent_update: Boolean($event) })"
           />
         </section>
         <section>

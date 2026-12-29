@@ -4,6 +4,9 @@
   "bundle": {
     "resources": {
       "target/release/wallitor-core.dll": "wallitor-core.dll",
+      "../../skills/wallitor/": "skills/wallitor/",
+      "../../docs/": "docs/",
+      "../node_modules/es-module-lexer/LICENSE": "LICENSE-es-module-lexer.txt",
       "../../LICENSE": "LICENSE.txt",
       "../../LICENSE-lucide.txt": "LICENSE-lucide.txt",
       "../../wallitor-core/LICENSE.txt": "LICENSE-wallitor-core.txt"

@@ -1,10 +1,28 @@
 use super::{local_metadata, resource_dir, save_json, IMPORT_PREFIX};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use tauri::ipc::Response;
+
+pub(crate) mod library;
+mod package;
+mod project;
+mod project_bundle;
+mod properties;
+use properties::Properties;
+
+// The GUI and local agent share a single writer for config changes and ID allocation.
+static WRITER: Mutex<()> = Mutex::new(());
+
+fn writer() -> std::sync::MutexGuard<'static, ()> {
+    WRITER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 #[derive(Deserialize)]
 pub struct AddInfo {
@@ -26,9 +44,11 @@ struct Info {
     entry_point: String,
 }
 
-#[derive(Serialize, Deserialize)]
-struct Opt {
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Opt {
     mute: bool,
+    #[serde(flatten)]
+    extra: Map<String, Value>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -37,6 +57,10 @@ struct Config {
     favorite: bool,
     #[serde(default)]
     tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    folder: String,
+    #[serde(default, skip_serializing_if = "Properties::is_empty")]
+    properties: Properties,
     name: String,
     info: Info,
     option: Opt,
@@ -65,6 +89,7 @@ fn open_entry(root: &Path, id: &str) -> Result<(PathBuf, Config), String> {
 }
 
 pub(super) fn delete(root: &Path, id: &str) -> Result<(), String> {
+    let _write = writer();
     let (dir, _) = open_entry(root, id)?;
     fs::remove_dir_all(dir).map_err(|e| format!("wallitor:deleteFile|{e}"))
 }
@@ -75,6 +100,12 @@ fn preview_extension(path: &Path) -> Option<String> {
 }
 
 fn stage_preview(source: &Path, staging: &Path) -> io::Result<String> {
+    if !local_metadata(source).is_ok_and(|m| m.is_file() && m.len() <= library::MAX_COVER) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "wallitor:badCover",
+        ));
+    }
     let ext = preview_extension(source)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "wallitor:badCover"))?;
     let name = format!("preview.{ext}");
@@ -115,22 +146,47 @@ fn read_html(path: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn read_media(root: &Path, id: &str) -> Result<Vec<u8>, String> {
-    let (dir, config) = open_entry(root, id)?;
+fn media_path(dir: &Path, config: &Config) -> Result<(PathBuf, &'static str), String> {
     let filename = &config.info.entry_point;
-    if !single_name(filename) {
+    let project_name = project::entry_directory(filename);
+    if project_name.is_none() && !single_name(filename) {
         return Err("wallitor:badEntry".into());
     }
     let kind = media_type(Path::new(filename))
         .filter(|kind| kind.eq_ignore_ascii_case(&config.info.media_type))
         .ok_or("wallitor:mismatch")?;
     let res = dir.join("res");
-    let media = res.join(filename);
-    if !local_metadata(&res).is_ok_and(|m| m.is_dir())
-        || !local_metadata(&media).is_ok_and(|m| m.is_file())
-    {
+    if !local_metadata(&res).is_ok_and(|m| m.is_dir()) {
         return Err("wallitor:missingFile".into());
     }
+    if let Some(name) = project_name {
+        let index = project::asset(&res.join(name), "index.html").map_err(|e| e.to_string())?;
+        return Ok((index, kind));
+    }
+    let media = res.join(filename);
+    if !local_metadata(&media).is_ok_and(|m| m.is_file()) {
+        return Err("wallitor:missingFile".into());
+    }
+    Ok((media, kind))
+}
+
+fn typed_path(id: &str, expected: &str) -> Result<PathBuf, String> {
+    let (dir, config) = open_entry(&resource_dir()?, id)?;
+    let (path, kind) = media_path(&dir, &config)?;
+    if kind != expected {
+        return Err("wallitor:mismatch".into());
+    }
+    Ok(path)
+}
+
+pub(crate) fn video_path(id: &str) -> Result<PathBuf, String> {
+    typed_path(id, "video")
+}
+
+#[cfg(test)]
+fn read_media(root: &Path, id: &str) -> Result<Vec<u8>, String> {
+    let (dir, config) = open_entry(root, id)?;
+    let (media, kind) = media_path(&dir, &config)?;
     if kind == "html" {
         read_html(&media)
     } else {
@@ -139,9 +195,26 @@ fn read_media(root: &Path, id: &str) -> Result<Vec<u8>, String> {
     .map_err(|e| format!("wallitor:readWallpaper|{e}"))
 }
 
+fn html_payload(root: &Path, id: &str) -> Result<Vec<u8>, String> {
+    let (dir, config) = open_entry(root, id)?;
+    let (media, kind) = media_path(&dir, &config)?;
+    if kind != "html" {
+        return Err("wallitor:mismatch".into());
+    }
+    if project::entry_directory(&config.info.entry_point).is_some() {
+        project_bundle::encode(media.parent().ok_or("wallitor:badEntry")?)
+    } else {
+        read_html(&media)
+    }
+    .map_err(|e| format!("wallitor:readWallpaper|{e}"))
+}
+
 #[tauri::command]
 pub async fn get_media(id: String) -> Result<Response, String> {
-    read_media(&resource_dir()?, &id).map(Response::new)
+    tauri::async_runtime::spawn_blocking(move || html_payload(&resource_dir()?, &id))
+        .await
+        .map_err(|e| format!("wallitor:readWallpaper|{e}"))?
+        .map(Response::new)
 }
 
 // Keep the portable executable self-contained. Only these built-in names
@@ -168,16 +241,22 @@ fn sample_files(filename: &str) -> io::Result<(&'static [u8], &'static [u8])> {
     }
 }
 
-fn import(root: &Path, info: AddInfo) -> io::Result<()> {
+fn import(root: &Path, info: AddInfo) -> io::Result<String> {
     let sample = info.sample.then(|| sample_files(&info.media)).transpose()?;
     let media = Path::new(&info.media);
-    let kind = media_type(media)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "wallitor:badType"))?;
-    let filename = media
-        .file_name()
-        .and_then(|name| name.to_str())
-        .filter(|name| single_name(name))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "wallitor:badName"))?;
+    let directory = sample.is_none() && local_metadata(media)?.is_dir();
+    let (kind, filename) = if directory {
+        ("html", "project/index.html")
+    } else {
+        let kind = media_type(media)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "wallitor:badType"))?;
+        let filename = media
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| single_name(name))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "wallitor:badName"))?;
+        (kind, filename)
+    };
     let staging = tempfile::Builder::new()
         .prefix(IMPORT_PREFIX)
         .tempdir_in(root)?;
@@ -189,16 +268,27 @@ fn import(root: &Path, info: AddInfo) -> io::Result<()> {
     }
     fs::create_dir(folder.join("res"))?;
     let destination = folder.join("res").join(filename);
-    if let Some((page, _)) = sample {
-        fs::write(destination, page)?;
+    let properties = if directory {
+        let project_dir = folder.join("res/project");
+        fs::create_dir(&project_dir)?;
+        project::copy(root, media, &project_dir)?
     } else if kind == "html" {
-        fs::write(destination, read_html(media)?)?;
+        let page = match sample {
+            Some((page, _)) => page.to_vec(),
+            None => read_html(media)?,
+        };
+        let props = properties::from_html(&page)?;
+        fs::write(destination, page)?;
+        props
     } else {
         fs::copy(media, destination)?;
-    }
+        Properties::new()
+    };
     let now = Local::now();
     let config = Config {
         favorite: false,
+        folder: String::new(),
+        properties,
         tags: info.tags,
         name: info.name,
         info: Info {
@@ -207,22 +297,36 @@ fn import(root: &Path, info: AddInfo) -> io::Result<()> {
             created: now.timestamp(),
             entry_point: String::from(filename),
         },
-        option: Opt { mute: true },
+        option: Opt {
+            mute: true,
+            extra: Map::new(),
+        },
     };
     save_json(&folder.join("config.json"), &config)?;
+    publish_folder(root, folder)
+}
+
+fn publish_folder(root: &Path, folder: &Path) -> io::Result<String> {
+    let _write = writer();
     // Small files in one drop may finish within the same millisecond.
-    let mut id = now.timestamp_millis();
+    let mut id = Local::now().timestamp_millis();
     while root.join(id.to_string()).try_exists()? {
         id += 1;
     }
-    fs::rename(folder, root.join(id.to_string()))
+    fs::rename(folder, root.join(id.to_string()))?;
+    Ok(id.to_string())
 }
 
 #[tauri::command]
 pub async fn new_wallpaper(info: AddInfo) -> String {
-    match resource_dir().and_then(|root| import(&root, info).map_err(|e| e.to_string())) {
-        Ok(()) => String::from("Success"),
-        Err(error) => error,
+    match tauri::async_runtime::spawn_blocking(move || {
+        resource_dir().and_then(|root| import(&root, info).map_err(|e| e.to_string()))
+    })
+    .await
+    {
+        Ok(Ok(_)) => String::from("Success"),
+        Ok(Err(error)) => error,
+        Err(error) => error.to_string(),
     }
 }
 
@@ -284,6 +388,7 @@ fn save_edit(dir: &Path, config: &Config, preview: &str) -> io::Result<()> {
 }
 
 fn edit(root: &Path, info: EditInfo) -> Result<(), String> {
+    let _write = writer();
     let path = Path::new(&info.path);
     if path.parent() != Some(root) {
         return Err("wallitor:missingWallpaper".into());
@@ -308,6 +413,7 @@ pub async fn edit_wallpaper(info: EditInfo) -> bool {
 }
 
 fn favorite(root: &Path, id: &str, value: bool) -> Result<(), String> {
+    let _write = writer();
     let (dir, mut config) = open_entry(root, id)?;
     config.favorite = value;
     save_edit(&dir, &config, "").map_err(|e| e.to_string())
@@ -318,13 +424,54 @@ pub async fn set_favorite(id: String, value: bool) -> Result<(), String> {
     favorite(&resource_dir()?, &id, value)
 }
 
+#[tauri::command]
+pub async fn set_wallpaper_options(id: String, option: Opt) -> Result<(), String> {
+    library::set_options(&resource_dir()?, &id, option)
+}
+
+#[tauri::command]
+pub async fn move_wallpapers(ids: Vec<String>, folder: String) -> Result<(), String> {
+    library::move_entries(&resource_dir()?, &ids, &folder)
+}
+
+#[tauri::command]
+pub async fn get_thumbnail(id: String) -> Result<Response, String> {
+    let (dir, _) = open_entry(&resource_dir()?, &id)?;
+    library::thumbnail(&dir).map(Response::new)
+}
+
+#[tauri::command]
+pub async fn save_video_cover(
+    id: String,
+    entry_point: String,
+    bytes: Vec<u8>,
+) -> Result<(), String> {
+    library::save_cover(&resource_dir()?, &id, &entry_point, &bytes)
+}
+
+#[tauri::command]
+pub async fn import_package(path: String) -> Result<String, String> {
+    let root = resource_dir()?;
+    tauri::async_runtime::spawn_blocking(move || package::import(&root, Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn export_package(id: String, path: String) -> Result<(), String> {
+    let root = resource_dir()?;
+    tauri::async_runtime::spawn_blocking(move || package::export(&root, &id, Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::reader::FileMap;
     use serde_json::json;
 
-    fn entry(root: &Path, id: &str) -> PathBuf {
+    pub(super) fn entry(root: &Path, id: &str) -> PathBuf {
         let dir = root.join(id);
         fs::create_dir_all(dir.join("res")).unwrap();
         fs::write(dir.join("res/a.mp4"), b"video").unwrap();
@@ -338,7 +485,7 @@ mod tests {
         dir
     }
 
-    fn add_info(media: &Path) -> AddInfo {
+    pub(super) fn add_info(media: &Path) -> AddInfo {
         AddInfo {
             tags: Vec::new(),
             name: "新壁纸".into(),

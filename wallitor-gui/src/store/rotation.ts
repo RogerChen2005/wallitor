@@ -4,6 +4,7 @@ import { wallpaperId } from '@/ts/playback'
 import type { Cell, RotationQueue, Settings } from '@/ts/types'
 import { isGroup } from './displays'
 import { recordDiagnostic } from '@/ts/diagnostics'
+import { candidates, completeTimes, localPlan } from '@/ts/rotationPlan'
 
 type Queues = Settings['queues']
 
@@ -34,6 +35,8 @@ export function createRotation(host: RotationHost) {
   const pending = new Map<string, ReturnType<typeof setTimeout>>()
   const due = reactive(new Map<string, number>())
   const remaining = new Map<string, number>()
+  // Track the next wall-clock boundary separately from short battery/busy retries.
+  const boundaries = new Map<string, number>()
   let paused = false
   const errors = reactive(new Map<string, () => string>())
   const queueBusy = ref(false)
@@ -64,6 +67,7 @@ export function createRotation(host: RotationHost) {
   let disposed = false
 
   function cancel(id: string) {
+    boundaries.delete(id)
     remaining.delete(id)
     clearTimeout(pending.get(id))
     pending.delete(id)
@@ -74,12 +78,23 @@ export function createRotation(host: RotationHost) {
     cancel(id)
     const config = queues.value[id]
     if (disposed || !config?.enabled || !host.connected(id) || !host.ready()) return
-    const ms = delay ?? config.interval * 60_000
+    const now = Date.now()
+    let ms = delay ?? config.interval * 60_000
+    if (config.mode === 'schedule') {
+      const plan = localPlan(config, now)
+      if (!plan) {
+        errors.set(id, () => t('badSchedule'))
+        return
+      }
+      boundaries.set(id, plan.nextAt)
+      ms = Math.min(delay ?? Infinity, plan.nextAt - now)
+    }
     if (paused) {
-      remaining.set(id, ms)
+      // Resume timed queues in the current slot, never replay missed slots.
+      remaining.set(id, config.mode === 'schedule' ? 0 : ms)
       return
     }
-    due.set(id, Date.now() + ms)
+    due.set(id, now + ms)
     pending.set(
       id,
       setTimeout(() => void tick(id), ms)
@@ -104,8 +119,16 @@ export function createRotation(host: RotationHost) {
     }
     if (!host.ready()) return
     for (const [id, config] of Object.entries(queues.value)) {
-      if (!config.enabled || pending.has(id) || remaining.has(id) || !host.connected(id)) continue
-      schedule(id, host.pathFor(id) ? undefined : 0)
+      if (!config.enabled || remaining.has(id) || !host.connected(id)) continue
+      if (config.mode === 'schedule') {
+        const plan = localPlan(config)
+        if (pending.has(id) && boundaries.get(id) === plan?.nextAt) continue
+        // The wall clock may have jumped across several slots during sleep.
+        const current = plan && cells.value.get(plan.active)?.path === host.pathFor(id)
+        schedule(id, current ? undefined : 0)
+      } else if (!pending.has(id)) {
+        schedule(id, host.pathFor(id) ? undefined : 0)
+      }
     }
   }
   onScopeDispose(() => {
@@ -114,16 +137,23 @@ export function createRotation(host: RotationHost) {
     remaining.clear()
   })
 
-  async function playNext(id: string, config: RotationQueue) {
-    const list = resolve(config.ids)
-    const current = list.findIndex((cell) => cell.path === host.pathFor(id))
+  async function playNext(id: string, config: RotationQueue, byTime = false, adoptMirror = false) {
+    const path = host.pathFor(id)
+    const current = path ? wallpaperId(path) : ''
     let failed = 0
-    for (let offset = 1; offset <= list.length; offset++) {
-      const index = (current + offset) % list.length
-      if (index === current) continue
+    for (const key of candidates(config, current, byTime)) {
+      const cell = cells.value.get(key)
+      if (!cell) {
+        failed++
+        continue
+      }
       try {
-        await host.apply(id, list[index])
-        recordDiagnostic('queue', 'ok')
+        // Waking within a slot or arriving at an item already selected by
+        // Next should not reset a playing video or its per-screen mute.
+        if (key !== current || adoptMirror) {
+          await host.apply(id, cell)
+          recordDiagnostic('queue', 'ok')
+        }
         if (failed)
           errors.set(id, () => t(failed === 1 ? 'skippedOne' : 'skipped', { count: failed }))
         else errors.delete(id)
@@ -137,6 +167,8 @@ export function createRotation(host: RotationHost) {
   }
 
   async function tick(id: string) {
+    if (disposed || !queues.value[id]?.enabled || !host.connected(id)) return cancel(id)
+    if (paused) return
     if (host.busy() || queueBusy.value) return schedule(id, 1000)
     queueBusy.value = true
     let retry: number | undefined
@@ -144,8 +176,8 @@ export function createRotation(host: RotationHost) {
       if (host.settings.value.pause_battery && (await host.onBattery())) {
         // Avoid reading and decoding new media during a battery pause.
         retry = 15_000
-      } else {
-        await playNext(id, queues.value[id])
+      } else if (!disposed && !paused && host.connected(id) && queues.value[id]?.enabled) {
+        retry = await applyDue(id, queues.value[id])
       }
     } catch (error) {
       errors.set(id, () => errorMessage(error))
@@ -153,6 +185,13 @@ export function createRotation(host: RotationHost) {
       queueBusy.value = false
       schedule(id, retry)
     }
+  }
+
+  async function applyDue(id: string, config: RotationQueue, adoptMirror = false) {
+    const boundary = config.mode === 'schedule' ? localPlan(config)?.nextAt : undefined
+    await playNext(id, config, true, adoptMirror)
+    // A slow decode started just before a boundary may finish in the next slot.
+    return boundary && boundary <= Date.now() ? 0 : undefined
   }
 
   function cancelInactive(next: Queues) {
@@ -184,7 +223,19 @@ export function createRotation(host: RotationHost) {
       throw new Error(t('badInterval'))
     const ids = [...new Set(value.ids)].filter((key) => cells.value.has(key))
     const next = { ...value, ids, enabled: value.enabled && ids.length >= 2 }
+    const scheduled = next.mode === 'schedule'
+    if (scheduled) {
+      const times = completeTimes(ids, value.times)
+      if (!times) throw new LocalizedError('badSchedule')
+      next.times = times
+    } else if (value.times) {
+      const { times } = value
+      next.times = Object.fromEntries(
+        ids.filter((key) => Object.hasOwn(times, key)).map((key) => [key, times[key]])
+      )
+    }
     const starting = next.enabled && !queue.value.enabled
+    let retry: number | undefined
     queueBusy.value = true
     try {
       const previous = queues.value
@@ -195,17 +246,24 @@ export function createRotation(host: RotationHost) {
       const updated = { ...base, [id]: next }
       await host.persist(updated)
       errors.delete(id)
-      if (starting) {
+      if (starting || (next.enabled && scheduled)) {
         const current = resolve(ids).find((item) => item.path === host.pathFor(id))
         try {
-          if (!current) await playNext(id, next)
+          if (scheduled) {
+            if (paused || (host.settings.value.pause_battery && (await host.onBattery())))
+              retry = 15_000
+            else retry = await applyDue(id, next, starting && id === 'all')
+          } else if (!current) await playNext(id, next)
           // Identical paths on independent screens don't imply mirrored audio
           // or hotplug state. Keep the current item when adopting this layout.
           else if (id === 'all') await host.apply(id, current)
         } catch (error) {
           errors.set(id, () => errorMessage(error))
           // Failed starts must not take over the other screens' schedules.
-          await reconcile({ ...previous, [id]: { ...next, enabled: false } }, id)
+          await reconcile(
+            starting ? { ...previous, [id]: { ...next, enabled: false } } : previous,
+            id
+          )
           deadlines?.forEach((at, key) => {
             if (previous[key]?.enabled && !updated[key]?.enabled)
               schedule(key, Math.max(0, at - Date.now()))
@@ -214,7 +272,7 @@ export function createRotation(host: RotationHost) {
         }
       }
       cancelInactive(updated)
-      schedule(id)
+      schedule(id, retry)
     } finally {
       queueBusy.value = false
     }
@@ -222,6 +280,7 @@ export function createRotation(host: RotationHost) {
 
   async function advanceQueue(id = host.target.value) {
     check(id)
+    if (paused) throw new LocalizedError('manualReason')
     const config = queues.value[id]
     if (!config) throw new LocalizedError('noNext')
     queueBusy.value = true
@@ -245,13 +304,21 @@ export function createRotation(host: RotationHost) {
   async function forget(key: string) {
     const updated = { ...queues.value }
     let changed = false
+    const resync: string[] = []
     for (const [id, config] of Object.entries(updated)) {
       if (!config.ids.includes(key)) continue
       const ids = config.ids.filter((item) => item !== key)
       updated[id] = { ...config, ids, enabled: config.enabled && ids.length >= 2 }
+      if (config.times) {
+        const times = { ...config.times }
+        delete times[key]
+        updated[id].times = times
+      }
+      if (config.mode === 'schedule' && updated[id].enabled) resync.push(id)
       changed = true
     }
     if (changed) await reconcile(updated, host.target.value)
+    for (const id of resync) schedule(id, 0)
   }
 
   return {

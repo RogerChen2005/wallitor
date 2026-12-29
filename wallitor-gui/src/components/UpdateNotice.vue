@@ -1,17 +1,56 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
 import { ArrowUpRight, Download, X } from '@lucide/vue'
 import { t } from '@/i18n'
-import { availableUpdate, checkForUpdates, openReleases } from '@/ts/updates'
+import { hasVisibleModal } from '@/ts/library'
+import {
+  availableUpdate,
+  deferUpdate,
+  installWhenIdle,
+  openReleases,
+  startupUpdates,
+  stopAutomaticUpdate,
+  updatePhase
+} from '@/ts/updates'
 
-const props = defineProps<{ automatic: boolean }>()
+const props = defineProps<{ automatic: boolean; silent: boolean; idle: boolean }>()
+let active = true
+let timer: number | undefined
+const activity = ['pointerdown', 'keydown', 'input', 'wheel'] as const
+const allowed = () => active && props.automatic && props.silent
+let lastInteraction = Date.now()
+function resetIdle() {
+  lastInteraction = Date.now()
+}
+function tryInstall() {
+  const idle = Date.now() - lastInteraction >= 30000
+  void installWhenIdle(allowed(), idle, props.idle && !hasVisibleModal())
+}
+watch(updatePhase, (phase) => {
+  window.clearInterval(timer)
+  if (phase === 'ready') {
+    resetIdle()
+    timer = window.setInterval(tryInstall, 2000)
+    tryInstall()
+  }
+})
+watch(allowed, (enabled) => {
+  if (!enabled) stopAutomaticUpdate()
+})
 onMounted(() => {
-  if (props.automatic) void checkForUpdates(false)
+  activity.forEach((event) => window.addEventListener(event, resetIdle, true))
+  void startupUpdates(props.automatic, allowed)
+})
+onUnmounted(() => {
+  active = false
+  window.clearInterval(timer)
+  activity.forEach((event) => window.removeEventListener(event, resetIdle, true))
+  if (availableUpdate.value) deferUpdate()
 })
 </script>
 
 <template>
-  <aside v-if="availableUpdate" role="status">
+  <aside v-if="availableUpdate && updatePhase === 'notice'" role="status">
     <Download :size="16" />
     <span>{{ t('updateAvailable', { version: availableUpdate }) }}</span>
     <button class="release" @click="openReleases">
@@ -21,7 +60,7 @@ onMounted(() => {
       class="icon-button"
       :title="t('dismissUpdate')"
       :aria-label="t('dismissUpdate')"
-      @click="availableUpdate = null"
+      @click="deferUpdate"
     >
       <X />
     </button>

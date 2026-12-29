@@ -3,7 +3,16 @@ import { t, errorMessage } from '@/i18n'
 import { computed, onUnmounted, ref } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
-import { ElButton, ElDialog, ElInput, ElMessage, ElSwitch, ElSelect, ElOption } from 'element-plus'
+import {
+  ElButton,
+  ElDialog,
+  ElInput,
+  ElMessage,
+  ElMessageBox,
+  ElSwitch,
+  ElSelect,
+  ElOption
+} from 'element-plus'
 import { cleanTags, mediaName } from '@/ts/library'
 import { useWallpaperStore } from '@/store'
 import type { AddInfo, Cell, EditInfo, WallpaperSample } from '@/ts/types'
@@ -20,9 +29,12 @@ const tags = ref([...(props.cell?.config.tags ?? [])])
 const description = ref(props.cell?.config.info.description ?? '')
 const mute = ref(props.cell?.config.option.mute ?? true)
 const media = ref(props.initialMedia ?? '')
+const project = ref(false)
 const filename = computed(() => media.value.split(/[\\/]/).pop() ?? '')
 const isHtml = computed(() =>
-  props.cell ? props.cell.config.info.media_type === 'html' : /\.html?$/i.test(filename.value)
+  props.cell
+    ? props.cell.config.info.media_type === 'html'
+    : project.value || /\.html?$/i.test(filename.value)
 )
 const title = computed(() => {
   if (!props.cell && !media.value) return t('add')
@@ -53,39 +65,69 @@ onUnmounted(() => {
 
 if (props.initialSample) chooseSample(props.initialSample)
 
+async function importPackage() {
+  if (busy.value) return
+  choosing.value = true
+  try {
+    const path = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: t('packageLabel'), extensions: ['wallitor'] }]
+    })
+    if (!path || disposed) return
+    const proceed = await ElMessageBox.confirm(t('packageTrust'), t('importWallpaper'), {
+      confirmButtonText: t('importWallpaper'),
+      cancelButtonText: t('cancel'),
+      closeIcon: X
+    }).catch(() => false)
+    if (!proceed) return
+    await invoke('import_package', { path })
+    await store.loadWallpapers()
+    ElMessage.success(t('added'))
+    emit('saved')
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    choosing.value = false
+  }
+}
+
 function chooseSample(item?: WallpaperSample) {
   clearPreview()
+  project.value = false
   sample.value = item
   name.value = item?.title ?? ''
   media.value = item?.file ?? ''
   description.value = item?.description ?? ''
 }
 
-async function choose(kind: 'video' | 'html' | 'cover') {
+async function choose(kind: 'video' | 'html' | 'cover' | 'project') {
   if (busy.value) return
   choosing.value = true
   const filters = {
     video: [videoFilter, htmlFilter],
     html: [htmlFilter, videoFilter],
+    project: undefined,
     cover: [imageFilter]
   }[kind]
   try {
-    const path = await open({
-      multiple: false,
-      directory: false,
-      filters
-    })
+    const path =
+      kind === 'project'
+        ? await open({ directory: true, multiple: false, title: t('chooseProject') })
+        : await open({ multiple: false, directory: false, filters })
     if (!path || disposed) return
     const ext = path.split('.').pop()?.toLowerCase()
-    if (!ext || !filters.some((filter) => filter.extensions.includes(ext))) {
+    if (filters && (!ext || !filters.some((filter) => filter.extensions.includes(ext)))) {
       throw new Error(t('badFormat'))
     }
     if (kind !== 'cover') {
       if (sample.value) chooseSample()
       const useFileName =
-        !name.value.trim() || name.value === filename.value.replace(/\.[^.]+$/, '')
+        !name.value.trim() ||
+        name.value === (project.value ? filename.value : mediaName(media.value))
       media.value = path
-      if (useFileName) name.value = filename.value.replace(/\.[^.]+$/, '')
+      project.value = kind === 'project'
+      if (useFileName) name.value = project.value ? filename.value : mediaName(path)
     } else {
       const buffer = await invoke<ArrayBuffer>('get_file', { path })
       if (disposed) return
@@ -152,6 +194,8 @@ async function save() {
       <div v-if="!cell" class="media">
         <ElButton :disabled="busy" @click="choose('video')">{{ t('chooseVideo') }}</ElButton>
         <ElButton :disabled="busy" @click="choose('html')">{{ t('chooseHtml') }}</ElButton>
+        <ElButton :disabled="busy" @click="choose('project')">{{ t('chooseProject') }}</ElButton>
+        <ElButton :disabled="busy" @click="importPackage">{{ t('importWallpaper') }}</ElButton>
         <span :title="media">{{ filename || t('importHint') }}</span>
         <ElButton v-if="media" text :disabled="busy" @click="chooseSample()">{{
           t('reselect')
@@ -162,7 +206,7 @@ async function save() {
         <WallpaperSamples :disabled="busy" @select="chooseSample" />
       </section>
       <p v-if="isHtml && !cell && !sample" class="html-tip" role="note">
-        {{ t('htmlHint') }}
+        {{ t(project ? 'projectHint' : 'htmlHint') }}
       </p>
       <div v-if="cell || media" class="fields">
         <div>
@@ -253,10 +297,12 @@ h3 {
 .media {
   flex-wrap: wrap;
   margin-bottom: 18px;
+  gap: 8px;
 }
 
-.media .el-button + .el-button {
+.media .el-button {
   margin-left: 0;
+  flex: 1 1 40%;
 }
 
 .html-tip {
@@ -269,12 +315,16 @@ h3 {
 }
 
 .media > span {
-  flex: 1 1 120px;
+  flex: 1 1 70%;
   color: var(--muted);
   font-size: 13px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.media > span + .el-button {
+  flex: none;
 }
 
 .mute {

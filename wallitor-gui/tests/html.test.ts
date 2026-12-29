@@ -2,11 +2,13 @@
 import { runInNewContext } from 'node:vm'
 import runtime from '../video/frame.js?raw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { projectFolder } from '@/ts/library'
+import { projectDocument } from '../video/project'
 import { htmlSurface } from '../video/html'
 
 afterEach(() => vi.unstubAllGlobals())
 
-function setup() {
+function setup(entry = '', data?: ArrayBuffer) {
   const host = new EventTarget()
   const frame = {
     contentWindow: { postMessage: vi.fn() },
@@ -18,7 +20,7 @@ function setup() {
   vi.stubGlobal('window', host)
   vi.stubGlobal('document', { createElement: () => frame, body: { append: vi.fn() } })
   const html = '<!DOCTYPE html><script>runWallpaper()</script>'
-  const surface = htmlSurface(new TextEncoder().encode(html).buffer)
+  const surface = htmlSurface(data ?? new TextEncoder().encode(html).buffer, 0, undefined, entry)
   const message = (data: string, source: object = frame.contentWindow, origin = 'null') => {
     host.dispatchEvent(Object.assign(new Event('message'), { source, origin, data }))
   }
@@ -26,6 +28,44 @@ function setup() {
 }
 
 describe('HTML wallpaper', () => {
+  it('loads only validated directory projects and blocks connections before user code', () => {
+    const entry = 'project-Ab1/index.html'
+    expect(projectFolder(entry)).toBe('project-Ab1')
+    for (const name of [
+      'a.html',
+      'project/../other/index.html',
+      'project/a.html',
+      'project-"bad/index.html'
+    ]) {
+      expect(projectFolder(name)).toBeUndefined()
+    }
+    const parts = [Buffer.from('WLP1')]
+    for (const [name, value] of Object.entries({
+      'index.html': '<script src="./js/entry.js"></script>',
+      'js/entry.js': "import {test} from './sub.mjs'; import('../next.js')",
+      'js/sub.mjs': "export const test = '</script><script>breakOut()'",
+      'pic.png': 'binary'
+    })) {
+      const lengths = Buffer.alloc(8)
+      lengths.writeUInt32LE(Buffer.byteLength(name))
+      lengths.writeUInt32LE(Buffer.byteLength(value), 4)
+      parts.push(lengths, Buffer.from(name), Buffer.from(value))
+    }
+    const data = Uint8Array.from(Buffer.concat(parts)).buffer
+    expect(() => projectDocument(data.slice(0, data.byteLength - 1))).toThrow('badProject')
+    expect(() => projectDocument(new ArrayBuffer(4))).toThrow('badProject')
+    const frame = setup(entry, data).frame
+    expect(frame.srcdoc).toContain("script-src 'unsafe-inline' blob:")
+    expect(frame.srcdoc).toContain('wallitor:/js/sub.mjs')
+    expect(frame.srcdoc).toContain('wallitor:/next.js')
+    expect(frame.srcdoc).not.toContain('<script>breakOut()')
+    for (const src of [frame.srcdoc, setup().frame.srcdoc]) {
+      expect(src).toContain("connect-src 'none'")
+      expect(src.indexOf('connect-src')).toBeLessThan(src.indexOf('<script'))
+      expect(src).toContain("base-uri 'none'")
+    }
+  })
+
   it('only accepts readiness from the sandbox and forwards pause and resume', async () => {
     const { surface, frame, message } = setup()
     const ready = surface.prepare()

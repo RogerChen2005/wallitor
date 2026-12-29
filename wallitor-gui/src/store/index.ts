@@ -8,12 +8,10 @@ import type { Resource, ResourceDir, wpConfig, Cell, Settings } from '@/ts/types
 import { createDesktop, isGroup } from './displays'
 import { createDisplayRefresh } from './displayRefresh'
 import { createRotation } from './rotation'
-import { cleanTags } from '@/ts/library'
+import { cleanTags, projectFolder } from '@/ts/library'
 import { recordDiagnostic } from '@/ts/diagnostics'
 
-function releaseCovers(items: Cell[]) {
-  for (const { img } of items) if (img) URL.revokeObjectURL(img)
-}
+import { releaseCovers } from '@/ts/covers'
 
 async function loadCell([path, files]: [string, Resource]): Promise<Cell> {
   const data = await invoke<ArrayBuffer>('get_file', { path: files['config.json'] })
@@ -27,7 +25,7 @@ async function loadCell([path, files]: [string, Resource]): Promise<Cell> {
     !config.name ||
     typeof config.info?.entry_point !== 'string' ||
     !config.info.entry_point ||
-    /[\\/:]/.test(config.info.entry_point) ||
+    (/[\\/:]/.test(config.info.entry_point) && !projectFolder(config.info.entry_point)) ||
     !['html', 'video', 'Video'].includes(config.info.media_type) ||
     (config.info.media_type === 'html') !== /\.html?$/i.test(config.info.entry_point) ||
     typeof config.info.description !== 'string' ||
@@ -38,12 +36,7 @@ async function loadCell([path, files]: [string, Resource]): Promise<Cell> {
   }
 
   const preview = Object.keys(files).find((name) => /^preview\.(jpe?g|png|gif|webp)$/i.test(name))
-  let img = ''
-  if (preview) {
-    const cover = await invoke<ArrayBuffer>('get_file', { path: files[preview] }).catch(() => null)
-    if (cover) img = URL.createObjectURL(new Blob([cover]))
-  }
-  return { path, config, img }
+  return { path, config, img: '', cover: preview }
 }
 
 export const useWallpaperStore = defineStore('wallpaper', () => {
@@ -73,7 +66,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     fps_limit: 0,
     queues: {},
     language: 'zh-CN',
-    version: '1.2.2'
+    version: '1.3.0'
   })
 
   const paused = ref(false)
@@ -104,7 +97,9 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   const layoutSaveFailed = ref(false)
   const settingsReady = ref(false)
   const supportsExceptions = ref(false)
-  let busy = false
+  const shortcutError = ref(false)
+  const updating = ref(false)
+  const busy = ref(false)
 
   async function refreshPower() {
     power.value = await invoke<PowerStatus>('power_status')
@@ -142,12 +137,12 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   }
 
   async function retryLayoutSave() {
-    if (busy || applying.value || rotation.queueBusy.value) return
-    busy = true
+    if (busy.value || applying.value || rotation.queueBusy.value) return
+    busy.value = true
     try {
       await rememberLayout()
     } finally {
-      busy = false
+      busy.value = false
     }
   }
 
@@ -160,7 +155,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
         ? desktop.displays.value.length > 0
         : desktop.displays.value.some((display) => display.id === id),
     ready: () => layoutReady && settingsReady.value,
-    busy: () => busy || applying.value || loading.value,
+    busy: () => busy.value || applying.value || loading.value,
     pathFor: desktop.pathFor,
     apply: async (id, cell) => {
       await desktop.applyQueued(id, cell)
@@ -178,7 +173,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   async function syncLayout() {
     if (!settingsReady.value || !libraryReady || !desktop.displays.value.length) return
     if (!layoutReady) {
-      if (busy || applying.value) return
+      if (busy.value || applying.value) return
       if (desktop.restore(settings.value, wpList.value)) {
         applying.value = true
         try {
@@ -197,14 +192,33 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   }
 
   function checkIdle() {
-    if (applying.value || busy || rotation.queueBusy.value) throw new Error(t('busy'))
+    if (applying.value || busy.value || rotation.queueBusy.value) throw new Error(t('busy'))
+  }
+
+  async function guardedWallpaperUpdate<T>(id: string, write: () => Promise<T>): Promise<T> {
+    checkIdle()
+    if (!layoutReady || !settingsReady.value || loading.value) throw new Error(t('notReady'))
+    const cell = wpList.value.find((item) => wallpaperId(item.path) === id)
+    if (!cell) throw new Error(t('missingWallpaper'))
+    // HTML (including a whole directory project) runs from an in-memory
+    // snapshot. Video range reads still need the original file.
+    if (cell.config.info.media_type !== 'html' && desktop.isPlaying(cell))
+      throw new Error(t('stopFirst'))
+    // Hold the same lock as playback, hotplug and rotation through the copy,
+    // entry-point swap and library refresh. Never stop a player implicitly.
+    busy.value = true
+    try {
+      return await write()
+    } finally {
+      busy.value = false
+    }
   }
 
   async function togglePlayback(control: 'pause' | 'mute') {
     checkIdle()
     const nextPaused = control === 'pause' ? !paused.value : paused.value
     const nextMuted = control === 'mute' ? !muted.value : muted.value
-    busy = true
+    busy.value = true
     try {
       await desktop.setPolicy(pausePolicy(settings.value, nextPaused, nextMuted))
       paused.value = nextPaused
@@ -215,20 +229,20 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       await desktop.setPolicy(pausePolicy(settings.value)).catch(() => {})
       throw error
     } finally {
-      busy = false
+      busy.value = false
     }
   }
 
   const displayRefresh = createDisplayRefresh(async (force) => {
-    if (busy || applying.value || rotation.queueBusy.value) return false
+    if (busy.value || applying.value || rotation.queueBusy.value) return false
     try {
       const displays = await invoke<Display[]>('list_displays')
-      if (busy || applying.value || rotation.queueBusy.value) return false
-      busy = true
+      if (busy.value || applying.value || rotation.queueBusy.value) return false
+      busy.value = true
       try {
         await desktop.update(displays, force)
       } finally {
-        busy = false
+        busy.value = false
         await syncLayout()
       }
     } catch (error) {
@@ -276,7 +290,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     checkIdle()
     if (desktop.isPlaying(cell)) throw new Error(t('stopFirst'))
     const id = wallpaperId(cell.path)
-    busy = true
+    busy.value = true
     try {
       if (!(await invoke<boolean>('del_folder', { id }))) throw new Error(t('deleteFailed'))
       desktop.forget(cell.path)
@@ -287,33 +301,33 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
         await loadWallpapers()
       }
     } finally {
-      busy = false
+      busy.value = false
     }
   }
 
   async function toggleFavorite(cell: Cell) {
     checkIdle()
     const value = !cell.config.favorite
-    busy = true
+    busy.value = true
     try {
       await invoke('set_favorite', { id: wallpaperId(cell.path), value })
       cell.config.favorite = value
     } finally {
-      busy = false
+      busy.value = false
     }
   }
 
   async function stopWallpaper() {
     checkIdle()
     const id = desktop.targetId.value
-    busy = true
+    busy.value = true
     try {
       await rotation.stopConflicts(id)
       await desktop.stop(id)
       await rememberLayout()
       recordDiagnostic('playback', 'stopped')
     } finally {
-      busy = false
+      busy.value = false
     }
   }
 
@@ -325,7 +339,10 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       const { config } = cell
       await desktop.apply(id, {
         ...cell,
-        config: { ...config, option: { mute: config.info.media_type === 'html' || mute } }
+        config: {
+          ...config,
+          option: { ...config.option, mute: config.info.media_type === 'html' || mute }
+        }
       })
       await rotation.stopConflicts(id)
       await rememberLayout()
@@ -335,6 +352,20 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       throw error
     } finally {
       applying.value = false
+    }
+  }
+
+  async function saveStyle(cell: Cell, option: Cell['config']['option']) {
+    checkIdle()
+    busy.value = true
+    updating.value = true
+    try {
+      await invoke('set_wallpaper_options', { id: wallpaperId(cell.path), option })
+      cell.config.option = option
+      await desktop.setStyle(cell.path, option, true)
+    } finally {
+      busy.value = false
+      updating.value = false
     }
   }
 
@@ -351,6 +382,14 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     loaded.last_playback ??= {}
     loaded.restore_wallpapers ??= true
     loaded.check_updates ??= true
+    loaded.silent_update ??= false
+    loaded.shortcuts ??= {}
+    if (Object.keys(loaded.shortcuts).length) {
+      shortcutError.value = false
+      await invoke('bind_shortcuts', { shortcuts: loaded.shortcuts }).catch(() => {
+        shortcutError.value = true
+      })
+    }
     if (loaded.language !== 'en') loaded.language = 'zh-CN'
     locale.value = loaded.language
     loaded.auto_start = await isEnabled().catch(() => loaded.auto_start)
@@ -369,10 +408,16 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     const policy = pausePolicy(next)
     const oldPolicy = pausePolicy(previous)
     const changed = JSON.stringify(policy) !== JSON.stringify(oldPolicy)
-    busy = true
+    const shortcutsChanged = JSON.stringify(next.shortcuts) !== JSON.stringify(previous.shortcuts)
+    busy.value = true
+    updating.value = true
     try {
       if (changeStartup) await (next.auto_start ? enable() : disable())
       try {
+        if (shortcutsChanged) {
+          await invoke('bind_shortcuts', { shortcuts: next.shortcuts })
+          shortcutError.value = false
+        }
         if (changed) await desktop.setPolicy(policy)
         const last_playback = next.restore_wallpapers
           ? previous.restore_wallpapers && !layoutSaveFailed.value
@@ -382,12 +427,17 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
         await persist({ ...next, queues: previous.queues, last_playback })
         layoutSaveFailed.value = false
       } catch (error) {
+        if (shortcutsChanged)
+          await invoke('bind_shortcuts', { shortcuts: previous.shortcuts ?? {} }).catch(() => {
+            shortcutError.value = true
+          })
         if (changed) await desktop.setPolicy(oldPolicy).catch(() => {})
         if (changeStartup) await (previous.auto_start ? enable() : disable())
         throw error
       }
     } finally {
-      busy = false
+      busy.value = false
+      updating.value = false
     }
   }
 
@@ -405,13 +455,19 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
 
   return {
     wpList,
+    busy,
+    guardedWallpaperUpdate,
     tags,
     toggleFavorite,
+    saveStyle,
+    previewStyle: desktop.setStyle,
     loading,
     applying,
     loadError,
     settings,
     settingsReady,
+    shortcutError,
+    updating,
     layoutSaveFailed,
     rememberLayout: retryLayoutSave,
     supportsExceptions,

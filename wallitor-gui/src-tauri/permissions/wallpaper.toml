@@ -5,6 +5,21 @@ commands.allow = [
     "list_displays",
     "power_status",
     "get_file",
+    "get_media",
+    "get_thumbnail",
+    "set_wallpaper_options",
+    "move_wallpapers",
+    "save_video_cover",
+    "import_package",
+    "export_package",
+    "agent_next",
+    "agent_execute",
+    "agent_reply",
+    "bind_shortcuts",
+    "prepare_silent_update",
+    "defer_update",
+    "install_silent_update",
+    "silent_update_available",
     "read_resource_dir",
     "new_wallpaper",
     "edit_wallpaper",
@@ -23,4 +38,4 @@ commands.allow = [
 [[permission]]
 identifier = "play-wallpapers"
 description = "Read library media, attach the player and detect windows covering its screen."
-commands.allow = ["get_media", "set_wallpaper", "wallpaper_coverage", "power_status"]
+commands.allow = ["get_media", "set_wallpaper", "wallpaper_coverage", "power_status", "set_cursor_trail"]

@@ -13,6 +13,7 @@ import {
   type PlaybackResult
 } from '@/ts/playback'
 import type { Cell } from '@/ts/types'
+import { withPropertyDefaults } from '@/ts/properties'
 
 // Device names contain backslashes, which are invalid in Tauri window labels.
 // Encode the device name rather than using its position in a changing list.
@@ -98,6 +99,7 @@ export async function switchWallpaper(
         filename: cell.config.info.entry_point,
         kind: cell.config.info.media_type === 'html' ? 'html' : 'video',
         mute: cell.config.option.mute,
+        option: withPropertyDefaults(cell.config),
         autoPause,
         deadline: Date.now() + TIMEOUT
       }

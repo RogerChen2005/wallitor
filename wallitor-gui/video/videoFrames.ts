@@ -1,3 +1,5 @@
+import { wallpaperStyle, type Personalization } from '@/ts/personalization'
+
 // Keep the video as the real-time playback clock and audio source. Capping
 // presentation never changes playbackRate or seeks through the media.
 export class VideoFrames {
@@ -5,8 +7,37 @@ export class VideoFrames {
   private output?: CanvasRenderingContext2D
   private pending?: number
   private nextFrame = 0
+  private layout?: Required<Personalization>
 
   constructor(private readonly video: HTMLVideoElement) {}
+
+  setLayout(options: Required<Personalization>) {
+    this.layout = options
+    if (this.video.style) Object.assign(this.video.style, wallpaperStyle(options))
+    this.styleCanvas()
+  }
+
+  private styleCanvas() {
+    const style = this.output?.canvas.style
+    if (!style || !this.layout) return
+    const { fit, x, y } = this.layout
+    const css = wallpaperStyle(this.layout)
+    if (fit === 'none') {
+      // The backing store can be smaller than the decoded frame. Preserve
+      // the video's intrinsic CSS size even when capped at a lower resolution.
+      Object.assign(style, css, {
+        position: 'absolute',
+        width: `${this.video.videoWidth}px`,
+        height: `${this.video.videoHeight}px`,
+        left: `${x}%`,
+        top: `${y}%`,
+        objectFit: 'fill',
+        transform: `translate(-${x}%, -${y}%) scale(${this.layout.zoom})`
+      })
+    } else {
+      Object.assign(style, css, { position: '', width: '', height: '', left: '', top: '' })
+    }
+  }
 
   setFps(fps: number) {
     if (fps === this.fps) return
@@ -45,6 +76,7 @@ export class VideoFrames {
     const width = Math.ceil(videoWidth * scale)
     const height = Math.ceil(videoHeight * scale)
     const { canvas } = this.output
+    this.styleCanvas()
     if (this.fps && canvas.width === width && canvas.height === height) return
     canvas.width = width
     canvas.height = height

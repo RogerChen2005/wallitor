@@ -1,12 +1,15 @@
 import { invoke } from '@tauri-apps/api/core'
 import { emitTo, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { videoUrl } from '@/ts/personalization'
 import {
   AUTO_PAUSE,
+  OPTIONS,
   PAUSE_STATUS,
   PING,
   REPOSITION,
   SWITCH,
+  type OptionsUpdate,
   type PausePolicy,
   type PlaybackRequest,
   type PlaybackResult,
@@ -17,13 +20,20 @@ import { WallpaperPlayer } from './player'
 
 const current = getCurrentWindow()
 const target = current.label
+let cursorSync = Promise.resolve()
 const player = new WallpaperPlayer(
-  (id) => invoke<ArrayBuffer>('get_media', { id }),
+  (id, kind) =>
+    kind === 'video' ? Promise.resolve(videoUrl(id)) : invoke<ArrayBuffer>('get_media', { id }),
   ({ maximized, fullscreen }) =>
     invoke<WindowCoverage>('wallpaper_coverage', { maximized, fullscreen }),
   () => invoke<PowerStatus>('power_status'),
   (update) => {
     void emitTo('main', PAUSE_STATUS, update).catch(() => {})
+  },
+  (fps) => {
+    // Applying two wallpapers in quick succession must leave only the latest
+    // subscription active, even if the first IPC reply is slow.
+    cursorSync = cursorSync.then(() => invoke<void>('set_cursor_trail', { fps })).catch(() => {})
   }
 )
 
@@ -52,6 +62,16 @@ async function start() {
     { target }
   )
   await listen<PausePolicy>(AUTO_PAUSE, ({ payload }) => player.setAutoPause(payload), { target })
+  await listen<OptionsUpdate>(
+    OPTIONS,
+    ({ payload }) => player.setOptions(payload.id, payload.option),
+    { target }
+  )
+  await listen<[number, number] | null>(
+    'wallitor-cursor',
+    ({ payload }) => player.moveCursor(payload),
+    { target }
+  )
   await listen<string>(PING, ({ payload }) => emitTo('main', payload, {}), { target })
   await listen<Pick<PlaybackRequest, 'displayId' | 'mute' | 'reply'>>(
     REPOSITION,
