@@ -69,6 +69,8 @@ $sevenZip = "$env:ProgramFiles/7-Zip/7z.exe"
 if ($LASTEXITCODE) { throw 'Could not extract the NSIS installer for verification.' }
 foreach ($file in Get-ChildItem -LiteralPath $extracted -Recurse -File -Force) {
     $name = [IO.Path]::GetRelativePath($extracted.FullName, $file.FullName)
+    # Some 7-Zip versions expose the NSIS-generated uninstaller as a file.
+    if ($name -eq 'uninstall.exe') { continue }
     if (!$files.ContainsKey($name)) { throw "Unexpected installer resource: $name" }
 }
 foreach ($name in $files.Keys) {
