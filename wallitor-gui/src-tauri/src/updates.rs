@@ -246,22 +246,39 @@ pub async fn install_silent_update(
     silent::install(window, version, request)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GitHubPage {
+    Repository,
+    Releases,
+}
+
 #[tauri::command]
-pub fn open_releases() -> Result<(), &'static str> {
-    // SAFETY: the only URL is a static HTTPS page. Never open a link or file
-    // supplied by a webview, release notes or a response from the network.
+pub fn open_github(page: GitHubPage) -> Result<(), &'static str> {
+    let (url, error) = match page {
+        GitHubPage::Repository => (
+            w!("https://github.com/r3turNO/wallitor"),
+            "wallitor:openRepositoryFailed",
+        ),
+        GitHubPage::Releases => (
+            w!("https://github.com/r3turNO/wallitor/releases/latest"),
+            "wallitor:openReleaseFailed",
+        ),
+    };
+    // SAFETY: both destinations are static, NUL-terminated HTTPS URLs.
+    // Never pass a URL supplied by the webview or release metadata to the shell.
     let result = unsafe {
         ShellExecuteW(
             ptr::null_mut(),
             w!("open"),
-            w!("https://github.com/r3turNO/wallitor/releases/latest"),
+            url,
             ptr::null(),
             ptr::null(),
             SW_SHOWNORMAL,
         )
     };
     if result as isize <= 32 {
-        return Err("wallitor:openReleaseFailed");
+        return Err(error);
     }
     Ok(())
 }
@@ -269,6 +286,19 @@ pub fn open_releases() -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn github_page_only_accepts_known_destinations() {
+        assert!(matches!(
+            serde_json::from_str::<GitHubPage>(r#""repository""#),
+            Ok(GitHubPage::Repository)
+        ));
+        assert!(matches!(
+            serde_json::from_str::<GitHubPage>(r#""releases""#),
+            Ok(GitHubPage::Releases)
+        ));
+        assert!(serde_json::from_str::<GitHubPage>(r#""https://example.org""#).is_err());
+    }
 
     fn check(tag: &str, draft: bool, prerelease: bool) -> Result<Option<String>, &'static str> {
         let release = serde_json::json!({

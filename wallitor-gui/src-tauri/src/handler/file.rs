@@ -15,14 +15,20 @@ pub async fn get_file(path: String) -> Result<Response, String> {
 
 #[tauri::command]
 pub async fn read_resource_dir() -> Result<String, String> {
-    let entries =
-        reader::FileMap::read(&resource_dir()?).map_err(|e| format!("wallitor:readLibrary|{e}"))?;
-    serde_json::to_string(&entries).map_err(|e| format!("wallitor:loadList|{e}"))
+    tauri::async_runtime::spawn_blocking(|| {
+        let entries = reader::FileMap::read(&resource_dir()?)
+            .map_err(|e| format!("wallitor:readLibrary|{e}"))?;
+        serde_json::to_string(&entries).map_err(|e| format!("wallitor:loadList|{e}"))
+    })
+    .await
+    .map_err(|e| format!("wallitor:readLibrary|{e}"))?
 }
 
 #[tauri::command]
 pub async fn del_folder(id: String) -> Result<bool, String> {
-    wallpaper::delete(&resource_dir()?, &id)?;
+    tauri::async_runtime::spawn_blocking(move || wallpaper::delete(&resource_dir()?, &id))
+        .await
+        .map_err(|e| format!("wallitor:deleteFile|{e}"))??;
     Ok(true)
 }
 
@@ -104,6 +110,20 @@ impl Default for Settings {
 }
 
 const SETTING_PATH: &str = "settings.json";
+
+// Never replace a missing library with an empty one when existing settings
+// still point to its contents. This check must not create or rewrite settings.
+pub(super) fn has_library_references(parent: &Path) -> io::Result<bool> {
+    match fs::read(parent.join(SETTING_PATH)) {
+        Ok(bytes) => {
+            let settings = parse_settings(&bytes).map_err(io::Error::other)?;
+            Ok(!settings.last_playback.is_empty()
+                || settings.queues.values().any(|q| !q.ids.is_empty()))
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
 
 impl Settings {
     fn validate(&self) -> Result<(), String> {

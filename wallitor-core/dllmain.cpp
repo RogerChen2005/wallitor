@@ -6,6 +6,10 @@ extern "C" __declspec(dllexport) BOOL set_wallpaper_rect(HWND player, const RECT
     return target && set_as_wallpaper(player, *target);
 }
 
+extern "C" __declspec(dllexport) BOOL wallpaper_attached(HWND player, const RECT* target) {
+    return target && isWallpaperAttached(player, *target);
+}
+
 extern "C" __declspec(dllexport) DWORD wallpaper_coverage(HWND player) {
     return detectWallpaperCoverage(player, false);
 }

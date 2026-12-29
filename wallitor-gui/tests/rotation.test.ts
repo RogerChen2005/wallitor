@@ -72,6 +72,23 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 describe('rotation queues', () => {
+  it('freezes the remaining delay through a temporarily unavailable display list', async () => {
+    const { rotation, connected, paths, scope } = setup({ A: start })
+    paths.set('A', '/library/a')
+    rotation.sync()
+    await vi.advanceTimersByTimeAsync(50_000)
+    connected.clear()
+    rotation.setPaused(true)
+    await vi.advanceTimersByTimeAsync(120_000)
+    connected.add('A')
+    rotation.setPaused(false)
+    rotation.sync()
+    expect(rotation.queueNextAt.value).toBe(Date.now() + 10_000)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(paths.get('A')).toBe('/library/b')
+    scope.stop()
+  })
+
   it('freezes all countdowns without saving or reviving disconnected queues', async () => {
     const { rotation, paths, connected, persist, apply, scope } = setup({ A: start, B: start })
     paths.set('A', '/library/a')
@@ -270,6 +287,25 @@ const timed = {
 }
 
 describe('local schedules', () => {
+  it('keeps existing unavailable members and their times across edits until explicitly removed', async () => {
+    const prior = {
+      ...timed,
+      ids: ['a', 'missing', 'b', 'c'],
+      times: { ...timed.times, missing: '08:00' }
+    }
+    const { rotation, settings, scope } = setup({ A: prior })
+    expect(rotation.queueItems.value).toHaveLength(3)
+    await rotation.saveQueue({ ...prior, enabled: false })
+    expect(settings.value.queues.A).toEqual({ ...prior, enabled: false })
+    await rotation.saveQueue({ ...prior, enabled: false, ids: ['c', 'missing', 'a', 'new'] })
+    expect(settings.value.queues.A.ids).toEqual(['c', 'missing', 'a'])
+    expect(settings.value.queues.A.times).toEqual({ c: '12:00', missing: '08:00', a: '18:00' })
+    await rotation.forget('missing')
+    expect(settings.value.queues.A.ids).toEqual(['c', 'a'])
+    expect(settings.value.queues.A.times).toEqual({ c: '12:00', a: '18:00' })
+    scope.stop()
+  })
+
   it('wraps through local midnight and respects exact start minutes', () => {
     expect(localPlan(timed, local(5, 59))).toEqual({ active: 'a', nextAt: local(6) })
     expect(localPlan(timed, local(6))).toEqual({ active: 'b', nextAt: local(12) })

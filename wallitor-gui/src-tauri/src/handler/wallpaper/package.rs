@@ -88,7 +88,7 @@ fn unpack_project(
     archive: &mut ZipArchive<fs::File>,
     res: &Path,
     cover: Option<&str>,
-) -> io::Result<()> {
+) -> io::Result<Vec<String>> {
     // Validate the entire table before inflating any project resource. Also
     // cap compressed input in case several entries refer to the same data.
     let mut remaining = project::MAX_BYTES;
@@ -133,8 +133,10 @@ fn unpack_project(
         )?;
     }
     // The same checks as a directory import, including index.html and UTF-8.
-    project::inspect(&base)?;
-    Ok(())
+    Ok(project::inspect(&base)?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect())
 }
 
 fn unpack(path: &Path, folder: &Path) -> io::Result<Config> {
@@ -175,6 +177,7 @@ fn unpack(path: &Path, folder: &Path) -> io::Result<Config> {
             1..=library::MAX_COVER,
         )?;
     }
+    let mut project_files = None;
     let kind = match manifest.version {
         1 if archive.len() == 2 + usize::from(manifest.cover.is_some()) => {
             let media = Path::new(&manifest.media);
@@ -202,7 +205,11 @@ fn unpack(path: &Path, folder: &Path) -> io::Result<Config> {
             kind
         }
         2 if manifest.media == PROJECT_INDEX => {
-            unpack_project(&mut archive, &res, manifest.cover.as_deref())?;
+            project_files = Some(unpack_project(
+                &mut archive,
+                &res,
+                manifest.cover.as_deref(),
+            )?);
             "html"
         }
         _ => return Err(invalid()),
@@ -231,6 +238,7 @@ fn unpack(path: &Path, folder: &Path) -> io::Result<Config> {
             created: Local::now().timestamp(),
         },
         properties: props,
+        project_files,
         option: manifest.option,
     })
 }

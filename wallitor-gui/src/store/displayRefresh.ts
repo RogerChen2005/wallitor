@@ -40,7 +40,7 @@ export function createDisplayRefresh(check: (force: boolean) => Promise<boolean>
   }
 
   async function refresh() {
-    if (disposed) return
+    if (disposed) return false
     const now = Date.now()
     if (now - lastCheck > 30_000) {
       pending = true
@@ -49,7 +49,7 @@ export function createDisplayRefresh(check: (force: boolean) => Promise<boolean>
     lastCheck = now
     // The 10s poll continues during a slow load. Count it as awake time even
     // if another scan owns the players, so a media timeout cannot mimic sleep.
-    if (running) return
+    if (running) return false
     clearTimeout(retry)
     const force = pending
     const recovering = lost
@@ -62,6 +62,7 @@ export function createDisplayRefresh(check: (force: boolean) => Promise<boolean>
       if (checked && recovering) lastRecovery = now
       if (!checked && force) pending = true
       if (!checked && recovering) lost = true
+      return checked
     } finally {
       running = false
       if ((pending || lost) && !disposed) schedule(250)

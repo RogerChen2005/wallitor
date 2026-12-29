@@ -83,6 +83,7 @@ export interface OptionsUpdate {
 
 export interface PlaybackResult {
   error?: string
+  unhealthy?: boolean
 }
 
 export function wallpaperId(path: string): string {

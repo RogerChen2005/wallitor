@@ -5,20 +5,24 @@ use std::io::Write;
 pub(super) const MAX_COVER: u64 = 20 * 1024 * 1024;
 // preview.* belongs to the user and travels with an exported package. A frame
 // from the video is a disposable local cache, never a replacement for artwork.
-const AUTO_COVER: &str = ".wallitor-video-cover.jpg";
+pub(super) const AUTO_COVER: &str = ".wallitor-video-cover.jpg";
+
+pub(super) fn valid_folder(folder: &str) -> bool {
+    folder.chars().count() <= 100 && !folder.chars().any(char::is_control)
+}
 
 pub(super) fn set_options(root: &Path, id: &str, option: Opt) -> Result<(), String> {
     let _write = writer();
     let (dir, mut config) = open_entry(root, id)?;
     properties::check_options(&option, &config.properties, &config.info.media_type)?;
     config.option = option;
-    save_json(&dir.join("config.json"), &config).map_err(|e| e.to_string())
+    save_json(&config_path(&dir), &config).map_err(|e| e.to_string())
 }
 
 pub(super) fn move_entries(root: &Path, ids: &[String], folder: &str) -> Result<(), String> {
     let _write = writer();
     let folder = folder.trim();
-    if folder.chars().count() > 100 || folder.chars().any(char::is_control) {
+    if !valid_folder(folder) {
         return Err("wallitor:badFolder".into());
     }
     // A folder is a logical label. Its name never becomes a filesystem path.
@@ -30,10 +34,10 @@ pub(super) fn move_entries(root: &Path, ids: &[String], folder: &str) -> Result<
     for index in 0..entries.len() {
         let (dir, config) = &mut entries[index];
         previous.push(std::mem::replace(&mut config.folder, folder.to_owned()));
-        if let Err(err) = save_json(&dir.join("config.json"), config) {
+        if let Err(err) = save_json(&config_path(dir), config) {
             for ((path, item), old) in entries[..index].iter_mut().zip(previous) {
                 item.folder = old;
-                let _ = save_json(&path.join("config.json"), item);
+                let _ = save_json(&config_path(path), item);
             }
             return Err(err.to_string());
         }
@@ -209,21 +213,6 @@ impl Replacement {
     }
 }
 
-// Called only for known staged names or entries already checked by media_path.
-fn remove_generation(res: &Path, entry: &str) {
-    if !local_metadata(res).is_ok_and(|m| m.is_dir()) {
-        return;
-    }
-    if let Some(name) = project::entry_directory(entry) {
-        let path = res.join(name);
-        if local_metadata(&path).is_ok_and(|m| m.is_dir()) {
-            let _ = fs::remove_dir_all(path);
-        }
-    } else if single_name(entry) {
-        let _ = fs::remove_file(res.join(entry));
-    }
-}
-
 fn stage_file(res: &Path, path: &Path, kind: &str) -> Result<(Replacement, Properties), String> {
     let extension = path
         .extension()
@@ -240,8 +229,7 @@ fn stage_file(res: &Path, path: &Path, kind: &str) -> Result<(Replacement, Prope
         staged.write_all(&bytes).map_err(|e| e.to_string())?;
         props
     } else {
-        let mut input = fs::File::open(path).map_err(|e| e.to_string())?;
-        io::copy(&mut input, &mut staged).map_err(|e| e.to_string())?;
+        copy_media(path, &mut staged, u64::MAX).map_err(|e| e.to_string())?;
         Properties::new()
     };
     Ok((Replacement::File(staged), props))
@@ -262,13 +250,16 @@ fn update_in(root: &Path, id: &str, path: &Path) -> Result<(), String> {
         return Err("wallitor:mismatch".into());
     }
     let res = dir.join("res");
+    let mut project_files = None;
     let (staged, props) = if directory {
         let project = tempfile::Builder::new()
             .prefix("project-")
             .rand_bytes(8)
             .tempdir_in(&res)
             .map_err(|e| e.to_string())?;
-        let props = project::copy(root, path, project.path()).map_err(|e| e.to_string())?;
+        let (props, paths) =
+            project::copy(root, path, project.path()).map_err(|e| e.to_string())?;
+        project_files = Some(paths);
         (Replacement::Project(project), props)
     } else {
         stage_file(&res, path, kind)?
@@ -278,6 +269,7 @@ fn update_in(root: &Path, id: &str, path: &Path) -> Result<(), String> {
     if config.info.entry_point != original.info.entry_point {
         return Err("wallitor:busy".into());
     }
+    let previous = deletion::generation(&res, &config)?;
     // Invalidate before publishing the new entry point. On a failed metadata
     // commit the old video is still intact and can regenerate its thumbnail.
     if kind == "video" {
@@ -288,15 +280,18 @@ fn update_in(root: &Path, id: &str, path: &Path) -> Result<(), String> {
         }
     }
     config.info.entry_point = staged.persist()?;
+    config.project_files = project_files;
     if let Some(Value::Object(overrides)) = config.option.extra.get_mut("params") {
         overrides.retain(|key, v| props.get(key).is_some_and(|p| p.accepts(v)));
     }
     config.properties = props;
-    if let Err(err) = save_json(&dir.join("config.json"), &config) {
-        remove_generation(&res, &config.info.entry_point);
+    if let Err(err) = save_json(&config_path(&dir), &config) {
+        if let Ok(staged) = deletion::generation(&res, &config) {
+            let _ = staged.remove();
+        }
         return Err(err.to_string());
     }
-    remove_generation(&res, &original.info.entry_point);
+    let _ = previous.remove();
     Ok(())
 }
 
@@ -305,31 +300,97 @@ pub(crate) fn export(id: &str, path: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn list() -> Result<Value, String> {
-    let root = resource_dir()?;
-    let mut items = vec![];
-    let mut unreadable = 0;
-    for entry in fs::read_dir(&root).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
-            continue;
-        };
-        if id.starts_with(IMPORT_PREFIX) || !local_metadata(&entry.path()).is_ok_and(|m| m.is_dir())
-        {
-            continue;
-        }
-        match open_entry(&root, &id) {
-            Ok((_, c)) => items.push(json!({"id":id,"name":c.name,"type":c.info.media_type,
-                "tags":c.tags,"folder":c.folder,"favorite":c.favorite})),
-            Err(_) => unreadable += 1,
-        }
-    }
-    items.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
-    Ok(json!({"items":items,"unreadable":unreadable}))
+    list_in(&resource_dir()?)
+}
+
+fn list_in(root: &Path) -> Result<Value, String> {
+    let scan =
+        crate::reader::FileMap::read(root).map_err(|e| format!("wallitor:readLibrary|{e}"))?;
+    let items = scan.configs.into_iter().map(|(path, c)| {
+        let id = Path::new(&path).file_name().unwrap_or_default().to_string_lossy();
+        json!({"id":id, "name":c.name, "type":c.info.media_type, "tags":c.tags, "folder":c.folder, "favorite":c.favorite})
+    }).collect::<Vec<_>>();
+    Ok(json!({"items":items,"unreadable":scan.unreadable}))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scans_validate_metadata_and_entry_points_without_decoding_media() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let entry = |id| super::super::tests::entry(root, id);
+        let healthy = entry("中文");
+        fs::rename(healthy.join("config.json"), healthy.join("Config.json")).unwrap();
+        let missing = entry("missing-media");
+        fs::remove_file(missing.join("res/a.mp4")).unwrap();
+        fs::remove_file(entry("missing-config").join("config.json")).unwrap();
+        fs::write(entry("broken-json").join("config.json"), "{").unwrap();
+        fs::write(entry("empty-media").join("res/a.mp4"), "").unwrap();
+        let cases = [
+            ("folder", "folder", json!(42)),
+            ("null-property", "properties", json!({"pace":null})),
+            ("bad-title", "name", json!(" ")),
+            ("bad-options", "option", json!({"mute":true,"zoom":-1})),
+            (
+                "missing-index",
+                "info",
+                json!({"created":1,"description":"","media_type":"html","entry_point":"project/index.html"}),
+            ),
+        ];
+        let expected = 4 + cases.len();
+        for (id, field, value) in cases {
+            let path = entry(id).join("config.json");
+            let mut data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            data[field] = value;
+            save_json(&path, &data).unwrap();
+        }
+        let key = healthy.to_str().unwrap();
+        let gui = serde_json::to_value(crate::reader::FileMap::read(root).unwrap()).unwrap();
+        let cli = list_in(root).unwrap();
+        assert_eq!(gui["unreadable"], expected);
+        assert_eq!(cli["unreadable"], expected);
+        assert_eq!(gui["files"].as_object().unwrap().len(), 1);
+        assert_eq!(
+            gui["files"][key]["config.json"],
+            json!(healthy.join("Config.json"))
+        );
+        assert_eq!(gui["configs"][key]["name"], "中文");
+        assert_eq!(cli["items"].as_array().unwrap().len(), 1);
+        assert_eq!(cli["items"][0]["id"], "中文");
+        favorite(root, "中文", true).unwrap();
+        fs::write(missing.join("res/a.mp4"), b"restored").unwrap();
+        let cli = list_in(root).unwrap();
+        assert_eq!(cli["unreadable"], expected - 1);
+        assert_eq!(cli["items"].as_array().unwrap().len(), 2);
+        assert_eq!(cli["items"][1]["favorite"], true);
+        assert!(list_in(&root.join("absent-root")).is_err());
+    }
+
+    #[test]
+    fn an_update_cannot_discard_unmanaged_project_assets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("library");
+        let source = tmp.path().join("source");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("index.html"), "old").unwrap();
+        let id = import(&root, super::super::tests::add_info(&source)).unwrap();
+        let extra = root.join(&id).join("res/project/private.js");
+        fs::write(&extra, "keep").unwrap();
+        fs::write(source.join("index.html"), "new").unwrap();
+        assert_eq!(
+            update_in(&root, &id, &source).unwrap_err(),
+            "wallitor:unexpectedFiles"
+        );
+        assert_eq!(fs::read(&extra).unwrap(), b"keep");
+        assert_eq!(read_media(&root, &id).unwrap(), b"old");
+        fs::remove_file(extra).unwrap();
+        update_in(&root, &id, &source).unwrap();
+        assert_eq!(read_media(&root, &id).unwrap(), b"new");
+    }
 
     #[test]
     fn import_a_project_replace_its_assets_then_switch_to_one_file() {

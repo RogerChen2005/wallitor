@@ -7,7 +7,7 @@ import {
   availableUpdate,
   deferUpdate,
   installWhenIdle,
-  openReleases,
+  openGitHub,
   startupUpdates,
   stopAutomaticUpdate,
   updatePhase
@@ -53,7 +53,7 @@ onUnmounted(() => {
   <aside v-if="availableUpdate && updatePhase === 'notice'" role="status">
     <Download :size="16" />
     <span>{{ t('updateAvailable', { version: availableUpdate }) }}</span>
-    <button class="release" @click="openReleases">
+    <button class="release" @click="openGitHub('releases')">
       {{ t('viewRelease') }}<ArrowUpRight :size="15" />
     </button>
     <button

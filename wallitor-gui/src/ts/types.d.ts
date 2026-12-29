@@ -10,6 +10,7 @@ export interface WallpaperProperty {
   options?: string[]
 }
 export interface wpConfig {
+  project_files?: string[]
   folder?: string
   properties?: Record<string, WallpaperProperty>
   favorite?: boolean
@@ -41,6 +42,8 @@ export interface Resource {
 }
 
 export interface ResourceDir {
+  configs?: Record<string, wpConfig>
+  unreadable?: number
   files: {
     [resId: string]: Resource
   }

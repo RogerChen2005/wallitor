@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { t } from '@/i18n'
-import { availableUpdate, checkingUpdates, checkForUpdates, openReleases } from '@/ts/updates'
+import { availableUpdate, checkingUpdates, checkForUpdates, openGitHub } from '@/ts/updates'
 
 const api = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -48,8 +48,19 @@ it('only opens the fixed release page on demand and preserves the notice after a
   expect(availableUpdate.value).toBe('1.3.0')
   expect(api.invoke).toHaveBeenCalledExactlyOnceWith('check_for_updates')
   api.invoke.mockRejectedValueOnce(new Error('browser unavailable'))
-  await openReleases()
-  expect(api.invoke).toHaveBeenLastCalledWith('open_releases')
+  await openGitHub('releases')
+  expect(api.invoke).toHaveBeenLastCalledWith('open_github', { page: 'releases' })
   expect(api.error).toHaveBeenCalledWith(t('openReleaseFailed'))
   expect(availableUpdate.value).toBe('1.3.0')
+})
+
+it('opens the repository independently of update checks and reports browser errors', async () => {
+  api.invoke
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error('browser unavailable'))
+  await openGitHub('repository')
+  expect(api.invoke).toHaveBeenCalledExactlyOnceWith('open_github', { page: 'repository' })
+  expect(api.error).not.toHaveBeenCalled()
+  await openGitHub('repository')
+  expect(api.error).toHaveBeenCalledExactlyOnceWith(t('openRepositoryFailed'))
 })

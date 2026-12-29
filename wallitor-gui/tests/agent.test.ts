@@ -33,6 +33,20 @@ beforeEach(() => {
 })
 
 describe('Local agent receipts', () => {
+  it('waits out a concurrent startup scan before returning display targets', async () => {
+    vi.useFakeTimers()
+    try {
+      const store = mockStore()
+      vi.mocked(store.refreshDisplays).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+      const response = executeAgentRequest(store, { requestId: 1, action: 'displays' })
+      await vi.advanceTimersByTimeAsync(100)
+      await expect(response).resolves.toMatchObject({ selected: 'A' })
+      expect(store.refreshDisplays).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('uses only the pending request ID for an import and never starts playback', async () => {
     const store = mockStore()
     api.invoke.mockResolvedValue({ id: '19' })

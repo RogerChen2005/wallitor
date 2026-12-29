@@ -23,6 +23,7 @@ msbuild wallitor-core.sln /m /p:Configuration=Release /p:Platform=x64
 | 函数 | 返回值 |
 | --- | --- |
 | `BOOL set_wallpaper_rect(HWND player, const RECT* target)` | 将物理屏幕矩形映射到 `WorkerW` 客户区。首次挂载或重新定位成功返回非零值。 |
+| `BOOL wallpaper_attached(HWND player, const RECT* target)` | 只读检查父窗口是否为当前桌面的 `WorkerW`，并确认客户区四边与目标物理矩形的误差各不超过两像素。匹配时返回非零值。 |
 | `DWORD wallpaper_coverage(HWND player)` | 返回播放器所在屏幕的 32 位掩码。句柄或显示器无效时返回 0。 |
 | `DWORD wallpaper_span_coverage(HWND player)` | 汇总所有显示器的覆盖情况。任何一屏未被覆盖时返回 0。 |
 
@@ -33,6 +34,8 @@ msbuild wallitor-core.sln /m /p:Configuration=Release /p:Platform=x64
 | 2 | 全屏窗口 |
 | 3 | 不同窗口分别满足最大化和全屏条件 |
 | 4 | 仅跨屏模式使用。每屏都被覆盖，但没有一种覆盖类型同时满足所有屏幕 |
+
+布局稳定时，播放器约每分钟通过 `set_wallpaper({ displayId, probe: true })` 检查挂载。检测到父窗口或位置变化时才重新挂载，不重载媒体。未导出 `wallpaper_attached` 的旧版 DLL 保留原有心跳和显示事件响应，不触发周期性重挂。
 
 跨屏模式先对各屏幕的掩码按位取交集。例如两屏分别为 3 和 2，返回 2，只要启用全屏暂停便可暂停。若分别为 1 和 2，返回 4，只有两个暂停选项都开启才暂停。播放器通过同一个 `wallpaper_coverage` 命令读取 `{ maximized, fullscreen, mixed }`。
 

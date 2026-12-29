@@ -9,6 +9,8 @@ Wallitor 1.3 integrates the CLI into `wallitor-gui.exe`. In an installed or port
 
 ## Run a command
 
+If `list` reports unreadable entries, keep their folders and saved references intact. A write receipt with an ID and a refresh warning means the files were saved. Check the library before retrying. When `displays` fails, wait for a valid display response before applying a wallpaper.
+
 Pass the subcommand directly to `wallitor-gui.exe`. Running it without arguments opens the main window. The `--tray` flag starts the tray app. For automation, start with `--help` and read `version` and `usage`. Check `<command> --help` (for example, `import --help` or `help import`) for the installed version's options. Help, `--version` and `validate` run offline without starting the GUI. Other commands reuse the app or launch the same executable with `--tray`. Normal startup settings, including restoring playback and rotation, still apply.
 
 Invoke the executable directly with one argument per list element. Capture stdout as UTF-8 and parse one JSON object. Check both the exit code and `ok`. Surface `error` on failure and any `warning` on success. The optional trailing `--json` flag gives the same output. For example, run this Python snippet from the application directory.

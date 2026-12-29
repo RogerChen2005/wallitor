@@ -53,6 +53,11 @@ async function respond(reply: string, task: () => Promise<void>) {
   await emitTo('main', reply, result)
 }
 
+function checkPlayer(reply: string, task: () => Promise<void>) {
+  if (!player.healthy) return emitTo('main', reply, { unhealthy: true } satisfies PlaybackResult)
+  return respond(reply, task)
+}
+
 async function start() {
   const params = new URLSearchParams(window.location.search)
   const first: PlaybackRequest = JSON.parse(params.get('request')!)
@@ -72,11 +77,23 @@ async function start() {
     ({ payload }) => player.moveCursor(payload),
     { target }
   )
-  await listen<string>(PING, ({ payload }) => emitTo('main', payload, {}), { target })
+  await listen<string>(
+    PING,
+    ({ payload }) =>
+      checkPlayer(payload, async () => {
+        // Explorer can replace WorkerW even if we missed TaskbarCreated and
+        // the display layout is unchanged. Never move a healthy window.
+        const displayId = first.displayId
+        if (await invoke<boolean>('set_wallpaper', { displayId, probe: true })) return
+        await attach(displayId)
+        player.refreshCoverage()
+      }),
+    { target }
+  )
   await listen<Pick<PlaybackRequest, 'displayId' | 'mute' | 'reply'>>(
     REPOSITION,
     ({ payload }) =>
-      respond(payload.reply, async () => {
+      checkPlayer(payload.reply, async () => {
         await attach(payload.displayId)
         player.setMuted(payload.mute)
         player.refreshCoverage()

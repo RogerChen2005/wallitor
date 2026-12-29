@@ -138,7 +138,15 @@ it('uses a single encoded ID for streaming, preserves current mute and updates o
   expect(video.style).toMatchObject({ objectFit: 'cover', transform: 'none' })
   player.setAutoPause({ ...none, manual: true })
   player.moveCursor([0.25, 0.7])
+  let resume!: () => void
+  video.play.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => (resume = resolve))
+    video.paused = false
+  })
   player.setAutoPause(none)
+  expect(sample.mock.calls).toEqual([[30], [0]])
+  resume()
+  await vi.waitFor(() => expect(sample).toHaveBeenLastCalledWith(30))
   player.setOptions('春', { trail: { ...trail, opacity: 0 } })
   expect(sample.mock.calls).toEqual([[30], [0], [30], [0]])
   expect(read).toHaveBeenCalledOnce()

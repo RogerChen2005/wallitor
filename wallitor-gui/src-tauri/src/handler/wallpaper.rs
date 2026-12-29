@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::ipc::Response;
 
+pub(crate) mod deletion;
 pub(crate) mod library;
 mod package;
 mod project;
@@ -52,7 +53,7 @@ pub struct Opt {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Config {
+pub(crate) struct Config {
     #[serde(default)]
     favorite: bool,
     #[serde(default)]
@@ -61,6 +62,10 @@ struct Config {
     folder: String,
     #[serde(default, skip_serializing_if = "Properties::is_empty")]
     properties: Properties,
+    // Older project entries predate the inventory. New imports and updates
+    // remember the exact relative paths copied by Wallitor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    project_files: Option<Vec<String>>,
     name: String,
     info: Info,
     option: Opt,
@@ -70,29 +75,80 @@ fn single_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\', ':', '\0']) && !name.ends_with(['.', ' '])
 }
 
-// Always resolve the requested entry from the library, never an arbitrary path.
-fn open_entry(root: &Path, id: &str) -> Result<(PathBuf, Config), String> {
-    if !single_name(id) || id.starts_with(IMPORT_PREFIX) {
+fn entry_dir(root: &Path, id: &str) -> Result<PathBuf, String> {
+    if !single_name(id) || id.starts_with(IMPORT_PREFIX) || deletion::is_pending(id) {
         return Err("wallitor:badId".into());
     }
     let dir = root.join(id);
     if !local_metadata(&dir).is_ok_and(|m| m.is_dir()) {
         return Err("wallitor:missingFolder".into());
     }
-    let path = dir.join("config.json");
-    if !local_metadata(&path).is_ok_and(|m| m.is_file()) {
+    Ok(dir)
+}
+
+fn read_config(path: &Path) -> Result<Config, String> {
+    if !local_metadata(path).is_ok_and(|m| m.is_file()) {
         return Err("wallitor:missingConfig".into());
     }
     let data = fs::read(path).map_err(|e| format!("wallitor:readConfig|{e}"))?;
-    let config = serde_json::from_slice(&data).map_err(|e| format!("wallitor:parseConfig|{e}"))?;
+    let mut config: Config =
+        serde_json::from_slice(&data).map_err(|e| format!("wallitor:parseConfig|{e}"))?;
+    config.info.media_type.make_ascii_lowercase();
+    if config.name.trim().is_empty()
+        || !library::valid_folder(&config.folder)
+        || !matches!(config.info.media_type.as_str(), "html" | "video")
+        || (!config.properties.is_empty() && config.info.media_type != "html")
+        || !properties::valid(&config.properties)
+    {
+        return Err("wallitor:badConfig".into());
+    }
+    properties::check_options(&config.option, &config.properties, &config.info.media_type)?;
+    Ok(config)
+}
+
+// Keep ordinary Windows reads fast. Case-sensitive directories may still
+// contain a legacy spelling such as Config.json, including on later edits.
+fn config_path(dir: &Path) -> PathBuf {
+    let canonical = dir.join("config.json");
+    if let Err(e) = fs::symlink_metadata(&canonical) {
+        if e.kind() == io::ErrorKind::NotFound {
+            if let Ok(mut files) = fs::read_dir(dir) {
+                if let Some(file) = files.find_map(|file| {
+                    file.ok()
+                        .filter(|f| f.file_name().eq_ignore_ascii_case("config.json"))
+                }) {
+                    return file.path();
+                }
+            }
+        }
+    }
+    canonical
+}
+
+// Always resolve the requested entry from the library, never an arbitrary path.
+fn open_entry(root: &Path, id: &str) -> Result<(PathBuf, Config), String> {
+    let dir = entry_dir(root, id)?;
+    let config = read_config(&config_path(&dir))?;
     Ok((dir, config))
 }
 
-pub(super) fn delete(root: &Path, id: &str) -> Result<(), String> {
-    let _write = writer();
-    let (dir, _) = open_entry(root, id)?;
-    fs::remove_dir_all(dir).map_err(|e| format!("wallitor:deleteFile|{e}"))
+pub(crate) fn listing_config(root: &Path, id: &str, path: &Path) -> Result<Config, String> {
+    let dir = entry_dir(root, id)?;
+    let config = read_config(path)?;
+    let (media, kind) = media_path(&dir, &config)?;
+    // Opening the entry is enough to detect missing/locked files. The full
+    // HTML tree and video contents are only read on demand.
+    let len = fs::File::open(media)
+        .and_then(|file| file.metadata())
+        .map_err(|e| e.to_string())?
+        .len();
+    if len == 0 || (kind == "html" && len > MAX_HTML_BYTES) {
+        return Err("wallitor:missingFile".into());
+    }
+    Ok(config)
 }
+
+pub(super) use deletion::delete;
 
 fn preview_extension(path: &Path) -> Option<String> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
@@ -100,7 +156,9 @@ fn preview_extension(path: &Path) -> Option<String> {
 }
 
 fn stage_preview(source: &Path, staging: &Path) -> io::Result<String> {
-    if !local_metadata(source).is_ok_and(|m| m.is_file() && m.len() <= library::MAX_COVER) {
+    if !local_metadata(source)
+        .is_ok_and(|m| m.is_file() && (1..=library::MAX_COVER).contains(&m.len()))
+    {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "wallitor:badCover",
@@ -109,8 +167,32 @@ fn stage_preview(source: &Path, staging: &Path) -> io::Result<String> {
     let ext = preview_extension(source)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "wallitor:badCover"))?;
     let name = format!("preview.{ext}");
-    fs::copy(source, staging.join(&name))?;
+    copy_media(
+        source,
+        &mut fs::File::create_new(staging.join(&name))?,
+        library::MAX_COVER,
+    )?;
     Ok(name)
+}
+
+// Copy bytes into an app-owned, writable destination. fs::copy also copies
+// the Windows read-only attribute from a source that we must never modify.
+fn copy_media(source: &Path, output: &mut impl io::Write, limit: u64) -> io::Result<()> {
+    let input = fs::File::open(source)?;
+    let length = input.metadata()?.len();
+    if length == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "wallitor:emptyFile",
+        ));
+    }
+    if length > limit || io::copy(&mut input.take(length.saturating_add(1)), output)? != length {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "wallitor:missingFile",
+        ));
+    }
+    Ok(())
 }
 
 const MAX_HTML_BYTES: u64 = 20 * 1024 * 1024;
@@ -210,7 +292,8 @@ fn html_payload(root: &Path, id: &str) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
-pub async fn get_media(id: String) -> Result<Response, String> {
+pub async fn get_media(view: tauri::Webview, id: String) -> Result<Response, String> {
+    crate::sandbox::ensure(&view).await?;
     tauri::async_runtime::spawn_blocking(move || html_payload(&resource_dir()?, &id))
         .await
         .map_err(|e| format!("wallitor:readWallpaper|{e}"))?
@@ -242,6 +325,12 @@ fn sample_files(filename: &str) -> io::Result<(&'static [u8], &'static [u8])> {
 }
 
 fn import(root: &Path, info: AddInfo) -> io::Result<String> {
+    if info.name.trim().is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "wallitor:badName",
+        ));
+    }
     let sample = info.sample.then(|| sample_files(&info.media)).transpose()?;
     let media = Path::new(&info.media);
     let directory = sample.is_none() && local_metadata(media)?.is_dir();
@@ -268,10 +357,13 @@ fn import(root: &Path, info: AddInfo) -> io::Result<String> {
     }
     fs::create_dir(folder.join("res"))?;
     let destination = folder.join("res").join(filename);
+    let mut project_files = None;
     let properties = if directory {
         let project_dir = folder.join("res/project");
         fs::create_dir(&project_dir)?;
-        project::copy(root, media, &project_dir)?
+        let (props, paths) = project::copy(root, media, &project_dir)?;
+        project_files = Some(paths);
+        props
     } else if kind == "html" {
         let page = match sample {
             Some((page, _)) => page.to_vec(),
@@ -281,7 +373,7 @@ fn import(root: &Path, info: AddInfo) -> io::Result<String> {
         fs::write(destination, page)?;
         props
     } else {
-        fs::copy(media, destination)?;
+        copy_media(media, &mut fs::File::create_new(destination)?, u64::MAX)?;
         Properties::new()
     };
     let now = Local::now();
@@ -289,6 +381,7 @@ fn import(root: &Path, info: AddInfo) -> io::Result<String> {
         favorite: false,
         folder: String::new(),
         properties,
+        project_files,
         tags: info.tags,
         name: info.name,
         info: Info {
@@ -341,7 +434,7 @@ pub struct EditInfo {
 }
 
 fn save_edit(dir: &Path, config: &Config, preview: &str) -> io::Result<()> {
-    let config_path = dir.join("config.json");
+    let config_path = config_path(dir);
     if preview.is_empty() {
         return save_json(&config_path, config);
     }
@@ -388,6 +481,9 @@ fn save_edit(dir: &Path, config: &Config, preview: &str) -> io::Result<()> {
 }
 
 fn edit(root: &Path, info: EditInfo) -> Result<(), String> {
+    if info.name.trim().is_empty() {
+        return Err("wallitor:badName".into());
+    }
     let _write = writer();
     let path = Path::new(&info.path);
     if path.parent() != Some(root) {
@@ -701,6 +797,40 @@ mod tests {
     }
 
     #[test]
+    fn imports_require_nonempty_files_and_keep_readonly_sources_untouched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("library");
+        fs::create_dir(&root).unwrap();
+        let source = tmp.path().join("a.mp4");
+        let image = tmp.path().join("a.jpg");
+        fs::write(&source, "").unwrap();
+        assert!(import(&root, add_info(&source)).is_err());
+        fs::write(&source, "media").unwrap();
+        fs::write(&image, "").unwrap();
+        let mut item = add_info(&source);
+        item.preview = image.to_str().unwrap().into();
+        assert!(import(&root, item).is_err());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        let original = source.metadata().unwrap().permissions();
+        let mut permissions = original.clone();
+        permissions.set_readonly(true);
+        fs::set_permissions(&source, permissions).unwrap();
+        let id = import(&root, add_info(&source)).unwrap();
+        assert!(source.metadata().unwrap().permissions().readonly());
+        fs::set_permissions(&source, original).unwrap();
+        assert!(!root
+            .join(&id)
+            .join("res/a.mp4")
+            .metadata()
+            .unwrap()
+            .permissions()
+            .readonly());
+        delete(&root, &id).unwrap();
+        assert_eq!(fs::read(&source).unwrap(), b"media");
+        assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+    }
+
+    #[test]
     fn refuse_paths_and_non_wallpaper_directories() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("resource");
@@ -747,7 +877,7 @@ mod tests {
         assert!(external.join("config.json").exists());
         assert_eq!(
             serde_json::to_value(FileMap::read(&root).unwrap()).unwrap(),
-            json!({"files": {}})
+            json!({"files": {}, "configs": {}, "unreadable": 2})
         );
     }
 

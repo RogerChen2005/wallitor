@@ -4,7 +4,7 @@ Wallitor plays local videos and HTML wallpapers behind the desktop icons on Wind
 
 [简体中文](README-cn.md) · [Download for Windows x64](https://github.com/r3turNO/wallitor/releases/latest) · [Build from source](#build-on-windows-x64)
 
-**[1.2.2](https://github.com/r3turNO/wallitor/releases/tag/1.2.2) is the current stable release.** The [1.3.0 features](#in-development-for-130) described below are in development.
+**[1.3.0](https://github.com/r3turNO/wallitor/releases/tag/1.3.0) is the current stable release.** The [1.3.1 changes](#131-maintenance-preview) below are pending release.
 
 ## Install and start playing
 
@@ -31,7 +31,7 @@ Choose **Add to library** to copy a sample and its cover. You can also open the 
 | [Autumn canal · A town at dusk](examples/autumn-canal.html) | |
 | ![A lantern boat on an autumn canal](wallitor-gui/src/assets/examples/autumn-canal.jpg) | |
 
-## Using 1.2.2
+## Using Wallitor
 
 ### Library
 
@@ -77,7 +77,7 @@ After Explorer restarts, Wallitor reattaches players. It recreates missing or un
 
 ### Updates and local files
 
-Version 1.2.2 checks GitHub for stable releases anonymously at startup. Offline checks stay quiet. Use **Settings → Version and diagnostics** to disable startup checks or **Check now**. **View release** opens GitHub for manual download and installation.
+Wallitor checks GitHub for stable releases anonymously at startup. Offline checks stay quiet. Use **Settings → Version and diagnostics** to disable startup checks or **Check now**. **View release** opens GitHub for manual download and installation.
 
 Before upgrading, **Quit** from the tray and back up both items beside `wallitor-gui.exe`. If moving folders, copy them to the new location. Replace the full portable package to keep the EXE and DLL compatible. Older DLLs lack pause exceptions and window details.
 
@@ -88,7 +88,14 @@ Before upgrading, **Quit** from the tray and back up both items beside `wallitor
 
 Unreadable settings disable saving and queue startup. Repair the file and choose **Reload settings**, or use **Back up and reset** to preserve the original as `settings-*.json.bak`, restore defaults and clear queues. Your library stays intact.
 
-## In development for 1.3.0
+## 1.3.1 maintenance preview
+
+- Keep each wallpaper at `resource/<id>/`. The directory name is its ID. Use library folders to organize entries. After an accidental move, restore the original name and relative paths, then refresh. Missing entries retain their saved display assignments and rotation times.
+- The GUI and CLI use the same library scan. A damaged entry is skipped and counted. If the whole scan fails, the last list stays visible with a warning. Move unrelated files outside the entry before deleting it. Deletion stages the directory on the same volume and retries interrupted cleanup on later scans.
+- If Windows reports no displays or repeated enumeration failures, Wallitor suspends playback and rotation. Reconnecting a display preserves manual pause and mute. Desktop checks repair a lost Explorer attachment without competing with other wallpaper apps for the foreground.
+- In **Settings → Version and diagnostics**, select **GitHub repository** to open the project in the default browser.
+
+## Wallpaper projects and customization
 
 ### Preview and personalize
 
@@ -122,7 +129,7 @@ Give a local agent the bundled [skill](skills/wallitor/SKILL.md) to import a cop
 
 ### Download progress and automatic updates
 
-Upgrade from 1.2.2 manually once. A per-user installation with an updater verification key can download and install in-app. **Update automatically in the background** defaults to off. Enable it with startup checks under **Settings → Version and diagnostics**.
+The public 1.3.0 installer and earlier releases require one manual upgrade to a build with an embedded update key. A per-user installation with an updater verification key can download and install in-app. **Update automatically in the background** defaults to off. Enable it with startup checks under **Settings → Version and diagnostics**.
 
 - Hover over the title bar progress ring for received bytes and verification status. Dismissing a notice leaves a download button. **Update later** cancels the transfer or discards the verified installer. Clicking the button starts a fresh, one-time update and preserves your preference.
 - After signature and version checks, automatic updates wait for 30 seconds of inactivity and pending work to finish. A manual update waits only for pending work. Wallitor exits, installs and restarts. A hidden or minimized window returns to the tray.
@@ -143,7 +150,7 @@ Copy-Item ..\wallitor-core\x64\Release\wallitor-core.dll src-tauri\target\releas
 
 From `wallitor-gui` run `.\src-tauri\target\release\wallitor-gui.exe`. For development create `src-tauri\target\debug`, copy the DLL there and run `pnpm tauri dev`.
 
-Keep [message catalogs](wallitor-gui/src/i18n) aligned across `zh-CN` and `en`, including keys and named placeholders. The main window translates native and player error codes. After editing the [SVG logo](wallitor-gui/src/assets/logo.svg) used by the title bar and favicon, run `pnpm icons` to regenerate executable, window and tray icons. Controls use [Lucide](https://lucide.dev/). Include [its license](LICENSE-lucide.txt) in portable packages.
+Keep [message catalogs](wallitor-gui/src/i18n) aligned across `zh-CN` and `en`, including keys and named placeholders. The main window translates native and player error codes. After editing the [SVG logo](wallitor-gui/src/assets/logo.svg) used by the title bar and favicon, run `pnpm icons` to regenerate executable, window and tray icons. Controls use [Lucide](https://lucide.dev/). Include [its license](LICENSE-lucide.txt) in portable packages. The local [GitHub mark](wallitor-gui/src/assets/github.svg) comes from [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/github.svg).
 
 ### Checks and packaging
 
@@ -173,14 +180,14 @@ pnpm tauri bundle --bundles nsis --config src-tauri/installer.conf.json
 
 Only pushing a **new `X.Y.Z` tag** without a `v` prefix triggers publication. Branch pushes, PR merges and manual builds do not publish. Match the tag to `wallitor-gui/package.json` and both `tauri.conf.json` and `Cargo.toml` under `wallitor-gui/src-tauri`. After checks pass, the [workflow](.github/workflows/build-windows.yml) publishes the installer, ZIP and checksums with generated release notes. Existing releases are preserved.
 
-For in-app updates, set `TAURI_UPDATER_PUBLIC_KEY` before building and store the private key and password in the protected `wallitor-updater` environment. A tag on a commit merged into `main` adds `latest.json` and the installer’s `.sig` after [signing and verification](docs/automatic-updates.md). Missing keys leave the three standard assets. Signing errors halt publication. Windows publisher signing is separate.
+Set `TAURI_UPDATER_PUBLIC_KEY` before packaging a tag and store the private key and password in the protected `wallitor-updater` environment. After [signing and verification](docs/automatic-updates.md), the workflow also publishes `latest.json` and the installer’s `.sig`. Missing keys or a changed key stop publication. Re-run all jobs if the build key changes. Windows publisher signing is separate.
 
-For example, once 1.3.0 is ready and merged, verify the intended commit on `origin/main` and run from the repository root.
+For example, once 1.3.1 is ready and merged, verify the intended commit on `origin/main` and run from the repository root.
 
 ```sh
 git fetch origin main
-git tag -a 1.3.0 origin/main -m "Wallitor 1.3.0"
-git push origin refs/tags/1.3.0
+git tag -a 1.3.1 origin/main -m "Wallitor 1.3.1"
+git push origin refs/tags/1.3.1
 ```
 
 ## Contributing and licenses
