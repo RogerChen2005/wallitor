@@ -1,3 +1,4 @@
+mod display_events;
 mod handler;
 mod reader;
 mod setup;
@@ -22,6 +23,7 @@ pub fn run() {
         handler::file::reset_invalid_settings,
     ];
     tauri::Builder::default()
+        .manage(handler::apply::PauseExceptions::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             setup::show_main(app)
         }))

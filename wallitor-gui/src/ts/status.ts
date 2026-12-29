@@ -18,17 +18,20 @@ export function layout(displays: Display[]) {
 }
 
 export function reasons(state: PauseState, display?: string) {
-  const lines: string[] = []
+  const lines: { text: string; program?: string }[] = []
   const sources = state.sources.filter((source) => !display || source.display === display)
   for (const source of sources) {
     const label = source.kind === 'maximized' ? t('maxReason') : t('fullReason')
     const name = [source.title, source.program || source.class].filter(Boolean).join(' · ')
-    lines.push(label + ' · ' + (name || 'PID ' + source.pid))
+    lines.push({
+      text: label + ' · ' + (name || 'PID ' + source.pid),
+      program: source.program || undefined
+    })
   }
   if (!sources.length) {
-    if (state.fullscreen) lines.push(t('fullReason'))
-    if (state.maximized) lines.push(t('maxReason'))
+    if (state.fullscreen) lines.push({ text: t('fullReason') })
+    if (state.maximized) lines.push({ text: t('maxReason') })
   }
-  if (state.battery) lines.push(t('batteryReason'))
+  if (state.battery) lines.push({ text: t('batteryReason') })
   return lines
 }

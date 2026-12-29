@@ -51,11 +51,12 @@ async function start() {
     { target }
   )
   await listen<PausePolicy>(AUTO_PAUSE, ({ payload }) => player.setAutoPause(payload), { target })
-  await listen<Pick<PlaybackRequest, 'displayId' | 'reply'>>(
+  await listen<Pick<PlaybackRequest, 'displayId' | 'mute' | 'reply'>>(
     REPOSITION,
     ({ payload }) =>
       respond(payload.reply, async () => {
         await attach(payload.displayId)
+        player.setMuted(payload.mute)
         player.refreshCoverage()
       }),
     { target }

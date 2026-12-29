@@ -14,6 +14,7 @@ pub fn show_main(app: &AppHandle) {
 
 pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let win = app.get_webview_window("main").ok_or("No main window")?;
+    crate::display_events::watch(&win);
     // Alt+F4 and taskbar Close must preserve the webview that owns the queues.
     // Player destruction and the tray's explicit app.exit() remain unaffected.
     let handle = app.handle().clone();

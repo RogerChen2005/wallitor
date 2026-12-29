@@ -50,11 +50,14 @@ async function acknowledge(
   }
 }
 
-export async function reposition(displayId: string) {
+export async function reposition(displayId: string, mute: boolean) {
+  // Explorer can tear down a child HWND before the destroyed event arrives.
+  if (!(await WebviewWindow.getByLabel(playerLabel(displayId)))) return false
   await acknowledge(
-    (reply) => emitTo(playerLabel(displayId), REPOSITION, { displayId, reply }),
+    (reply) => emitTo(playerLabel(displayId), REPOSITION, { displayId, mute, reply }),
     4000
   )
+  return true
 }
 
 export async function closePlayer(displayId: string) {

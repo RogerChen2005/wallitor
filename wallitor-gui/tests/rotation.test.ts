@@ -30,10 +30,11 @@ function setup(initial: Settings['queues'] = {}) {
     auto_pause: true,
     pause_fullscreen: true,
     pause_battery: false,
+    pause_exceptions: [],
     fps_limit: 0,
     title_bar: 'win',
     language: 'zh-CN',
-    version: '1.2.0'
+    version: '1.2.1'
   })
   const library = ref(strings.map(entry))
   const target = ref('A')

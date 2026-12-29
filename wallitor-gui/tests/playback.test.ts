@@ -356,6 +356,18 @@ describe('wallpaper replacement', () => {
     return { first, second, player, read, check, append, revoke, request }
   }
 
+  it('can transfer mirror audio without reading or restarting the video', async () => {
+    const { player, request, first, read } = setup()
+    await player.switchTo(request)
+    player.setMuted(true)
+    expect(first.muted).toBe(true)
+    player.setMuted(false)
+    expect(first.muted).toBe(false)
+    expect(read).toHaveBeenCalledOnce()
+    expect(first.play).toHaveBeenCalledOnce()
+    player.dispose()
+  })
+
   it('uses the same coverage policy to pause and resume an HTML frame', async () => {
     const { player, request, read, check } = setup()
     const host = new EventTarget()

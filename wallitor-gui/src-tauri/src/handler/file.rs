@@ -62,6 +62,7 @@ pub struct Settings {
     auto_pause: bool,
     pause_fullscreen: bool,
     pause_battery: bool,
+    pause_exceptions: Vec<String>,
     fps_limit: u8,
     queues: BTreeMap<String, RotationQueue>,
     version: String,
@@ -76,6 +77,7 @@ impl Default for Settings {
             auto_pause: true,
             pause_fullscreen: true,
             pause_battery: false,
+            pause_exceptions: Vec::new(),
             fps_limit: 0,
             queues: BTreeMap::new(),
             version: String::from(VERSION),
@@ -87,6 +89,16 @@ const SETTING_PATH: &str = "settings.json";
 
 impl Settings {
     fn validate(&self) -> Result<(), String> {
+        if self.pause_exceptions.iter().any(|name| {
+            name.trim() != name
+                || name.len() <= 4
+                || name.encode_utf16().count() > 255
+                || !name.to_ascii_lowercase().ends_with(".exe")
+                || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+                || name.chars().any(char::is_control)
+        }) {
+            return Err("wallitor:invalidProgram".into());
+        }
         if !matches!(self.fps_limit, 0 | 15 | 24 | 30 | 60) {
             return Err("wallitor:badFps".into());
         }
@@ -128,10 +140,17 @@ fn load_settings(path: &Path) -> Result<Settings, String> {
 }
 
 #[tauri::command]
-pub async fn get_settings(quit: State<'_, MenuItem<Wry>>) -> Result<String, String> {
+pub async fn get_settings(
+    quit: State<'_, MenuItem<Wry>>,
+    exceptions: State<'_, super::apply::PauseExceptions>,
+) -> Result<String, String> {
     let settings = load_settings(&get_absolute_path(SETTING_PATH)?)?;
     settings.language.update_tray(&quit);
-    serde_json::to_string(&settings).map_err(|e| format!("wallitor:loadSettings|{e}"))
+    exceptions.replace(&settings.pause_exceptions);
+    let mut response =
+        serde_json::to_value(&settings).map_err(|e| format!("wallitor:loadSettings|{e}"))?;
+    response["supports_pause_exceptions"] = super::apply::supports_exceptions().into();
+    Ok(response.to_string())
 }
 
 fn write_settings(path: &Path, settings: &Settings) -> Result<(), String> {
@@ -151,8 +170,10 @@ fn write_settings(path: &Path, settings: &Settings) -> Result<(), String> {
 pub async fn set_settings(
     settings: Settings,
     quit: State<'_, MenuItem<Wry>>,
+    exceptions: State<'_, super::apply::PauseExceptions>,
 ) -> Result<bool, String> {
     write_settings(&get_absolute_path(SETTING_PATH)?, &settings)?;
+    exceptions.replace(&settings.pause_exceptions);
     settings.language.update_tray(&quit);
     Ok(true)
 }
@@ -184,6 +205,36 @@ pub async fn reset_invalid_settings() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exceptions_upgrade_and_round_trip_only_executable_names() {
+        let mut prefs = parse_settings(br#"{"version":"1.2.0","pause_battery":true}"#).unwrap();
+        assert!(prefs.pause_exceptions.is_empty());
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(SETTING_PATH);
+        prefs.pause_exceptions = vec!["Player.EXE".into(), "绘图 工具.exe".into()];
+        write_settings(&file, &prefs).unwrap();
+        let saved = load_settings(&file).unwrap();
+        assert_eq!(saved.pause_exceptions, prefs.pause_exceptions);
+        assert!(saved.pause_battery);
+        for name in [
+            "",
+            "x*",
+            "*.exe",
+            "app.exe\0hidden.exe",
+            "a/b.exe",
+            r"C:\app.exe",
+            ".exe",
+            "app.exe.bak",
+        ] {
+            prefs.pause_exceptions = vec![name.into()];
+            assert!(write_settings(&file, &prefs).is_err(), "{name:?}");
+        }
+        assert_eq!(
+            load_settings(&file).unwrap().pause_exceptions,
+            saved.pause_exceptions
+        );
+    }
 
     #[test]
     fn language_round_trips_and_legacy_or_unknown_values_fall_back_to_chinese() {

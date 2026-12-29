@@ -20,6 +20,7 @@ const formats: Record<string, string> = {
 interface Surface extends Pick<HTMLVideoElement, 'paused' | 'play' | 'pause'> {
   prepare(): Promise<void>
   show(): void
+  setMuted?(mute: boolean): void
   setFps(fps: number): void
   dispose(): void
 }
@@ -54,6 +55,9 @@ function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
       video.muted = request.mute
       document.body.append(video)
     },
+    setMuted(mute) {
+      video.muted = mute
+    },
     dispose() {
       frames.dispose()
       video.pause()
@@ -83,6 +87,10 @@ export class WallpaperPlayer {
 
   refreshCoverage() {
     this.autoPause?.refresh()
+  }
+
+  setMuted(mute: boolean) {
+    this.current?.setMuted?.(mute)
   }
 
   async switchTo(request: PlaybackRequest) {

@@ -72,6 +72,7 @@ export interface Settings {
   auto_pause: boolean
   pause_fullscreen: boolean
   pause_battery: boolean
+  pause_exceptions: string[]
   fps_limit: number
   queues: Record<string, RotationQueue>
   version: string

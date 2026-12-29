@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ElDrawer } from 'element-plus'
+import { ElDrawer, ElMessage } from 'element-plus'
 import { ChevronRight, MonitorCog, Pause, Play, X } from '@lucide/vue'
-import { t } from '@/i18n'
+import { errorMessage, t } from '@/i18n'
 import { useWallpaperStore } from '@/store'
 import { layout, reasons } from '@/ts/status'
 import { isGroup } from '@/store/displays'
@@ -11,6 +11,19 @@ import WallpaperCover from './WallpaperCover.vue'
 defineProps<{ disabled: boolean }>()
 const store = useWallpaperStore()
 const visible = ref(false)
+const saving = ref(false)
+async function ignore(program: string) {
+  if (saving.value) return
+  saving.value = true
+  try {
+    await store.setPauseException(program, true)
+    ElMessage.success(t('ignoredApp', { name: program }))
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    saving.value = false
+  }
+}
 const screens = computed(() => {
   const positions = layout(store.displays)
   const spanning = store.activeFor('span')
@@ -49,7 +62,9 @@ const status = computed(() => {
 const hint = computed(() =>
   [
     t('screenStatus'),
-    ...paused.value.flatMap((screen) => screen.reasons.map((line) => screen.label + ' · ' + line))
+    ...paused.value.flatMap((screen) =>
+      screen.reasons.map((line) => screen.label + ' · ' + line.text)
+    )
   ].join('\n')
 )
 
@@ -71,7 +86,7 @@ function choose(id: string) {
     <MonitorCog v-else :size="18" />
     <span role="status">
       <span>{{ status }}</span>
-      <small v-if="paused.length">{{ paused[0].reasons[0] }}</small>
+      <small v-if="paused.length">{{ paused[0].reasons[0].text }}</small>
     </span>
     <ChevronRight :size="14" />
   </button>
@@ -121,7 +136,18 @@ function choose(id: string) {
         <span v-if="store.activeFor('span')"> · {{ t('span') }}</span>
       </div>
       <small v-else>{{ t('idle') }}</small>
-      <p v-for="(reason, index) in screen.reasons" :key="index" class="reason">{{ reason }}</p>
+      <div v-for="(reason, index) in screen.reasons" :key="index" class="reason">
+        <span>{{ reason.text }}</span>
+        <button
+          v-if="store.supportsExceptions && reason.program && /\.exe$/i.test(reason.program)"
+          :title="t('ignoreName', { name: reason.program })"
+          :aria-label="t('ignoreName', { name: reason.program })"
+          :disabled="disabled || saving || !store.settingsReady"
+          @click="ignore(reason.program)"
+        >
+          {{ t('ignoreApp') }}
+        </button>
+      </div>
     </section>
     <div class="groups">
       <button
@@ -243,8 +269,21 @@ small,
   font-size: 13px;
 }
 .reason {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
   margin: 5px 0 0 22px;
   user-select: text;
+}
+.reason button {
+  flex: none;
+  padding: 4px 7px;
+  color: var(--accent);
+  border-radius: 6px;
+}
+.reason button:hover {
+  background: var(--bg-hover-fill);
 }
 .groups button {
   flex: 1;

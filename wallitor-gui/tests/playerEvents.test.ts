@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   show: vi.fn(),
   switchTo: vi.fn(),
   refreshCoverage: vi.fn(),
+  setMuted: vi.fn(),
   setAutoPause: vi.fn(),
   dispose: vi.fn()
 }))
@@ -21,6 +22,7 @@ vi.mock('../video/player', () => ({
     switchTo = api.switchTo
     setAutoPause = api.setAutoPause
     refreshCoverage = api.refreshCoverage
+    setMuted = api.setMuted
     dispose = api.dispose
   }
 }))
@@ -58,13 +60,15 @@ it('targets its own player and acknowledges display moves without reloading the 
     })
   }
 
-  await events.get(REPOSITION)!({ payload: { displayId: 'moved', reply: 'move' } })
+  await events.get(REPOSITION)!({ payload: { displayId: 'moved', reply: 'move', mute: false } })
+  expect(api.setMuted).toHaveBeenCalledWith(false)
   expect(api.invoke).toHaveBeenLastCalledWith('set_wallpaper', { displayId: 'moved' })
   expect(api.emitTo).toHaveBeenLastCalledWith('main', 'move', {})
   expect(api.refreshCoverage).toHaveBeenCalledOnce()
   api.invoke.mockRejectedValueOnce(new Error('display gone'))
   await events.get(REPOSITION)!({ payload: { displayId: 'missing', reply: 'failed' } })
   expect(api.emitTo).toHaveBeenLastCalledWith('main', 'failed', { error: 'display gone' })
+  expect(api.setMuted).toHaveBeenCalledOnce()
   expect(api.refreshCoverage).toHaveBeenCalledOnce()
   expect(api.switchTo).toHaveBeenCalledOnce()
   const policy = { ...request.autoPause, fps: 24, battery: true }

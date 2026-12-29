@@ -113,6 +113,9 @@ it('lists just the matching display and battery for a mixed span', () => {
       }
     ]
   }
-  expect(reasons(state, 'B')).toEqual(['窗口最大化 · WindowB', '正在使用电池'])
-  expect(reasons(state, 'A')).toEqual(['全屏 · Game · A.exe', '正在使用电池'])
+  expect(reasons(state, 'B')).toEqual([{ text: '窗口最大化 · WindowB' }, { text: '正在使用电池' }])
+  expect(reasons(state, 'A')).toEqual([
+    { text: '全屏 · Game · A.exe', program: 'A.exe' },
+    { text: '正在使用电池' }
+  ])
 })
