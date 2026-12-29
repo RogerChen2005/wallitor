@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t, errorMessage, locale, wallpaperCount } from '@/i18n'
-import { computed, onActivated, onDeactivated, onMounted, ref } from 'vue'
+import { computed, onActivated, onDeactivated, ref } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElButton, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
 import PlaybackStatus from '@/components/PlaybackStatus.vue'
@@ -98,8 +98,6 @@ const items = computed(() => {
     return sort.value === 'newest' ? -diff : diff
   })
 })
-
-onMounted(() => store.loadWallpapers())
 
 function focusSearch(event: KeyboardEvent) {
   if (
@@ -375,9 +373,17 @@ async function remove(item?: Cell) {
         <X />
       </button>
     </div>
+    <div v-if="store.layoutSaveFailed" class="warning" role="alert">
+      <span>{{ t('layoutWriteFailed') }}</span>
+      <ElButton size="small" :disabled="busy" @click="store.rememberLayout()">{{
+        t('retry')
+      }}</ElButton>
+    </div>
     <div v-if="store.displayError" class="warning" role="alert">
       <span>{{ store.displayError }}</span>
-      <ElButton size="small" :disabled="busy" @click="refresh()">{{ t('detect') }}</ElButton>
+      <ElButton size="small" :disabled="busy" @click="store.displayChanged()">{{
+        t('detect')
+      }}</ElButton>
     </div>
     <div v-if="store.queueError && !showQueue" class="warning" role="alert">
       <span>{{ store.queueError }}</span>

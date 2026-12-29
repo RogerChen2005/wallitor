@@ -15,6 +15,9 @@ commands.allow = [
     "reset_invalid_settings",
     "sync_tray",
     "restore_main",
+    "export_diagnostics",
+    "check_for_updates",
+    "open_releases",
 ]
 
 [[permission]]

@@ -3934,10 +3934,11 @@ dependencies = [
 
 [[package]]
 name = "wallitor-gui"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "chrono",
  "libloading 0.9.1",
+ "semver",
  "serde",
  "serde_json",
  "tauri",

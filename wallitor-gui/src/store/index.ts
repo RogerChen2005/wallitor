@@ -9,6 +9,7 @@ import { createDesktop, isGroup } from './displays'
 import { createDisplayRefresh } from './displayRefresh'
 import { createRotation } from './rotation'
 import { cleanTags } from '@/ts/library'
+import { recordDiagnostic } from '@/ts/diagnostics'
 
 function releaseCovers(items: Cell[]) {
   for (const { img } of items) if (img) URL.revokeObjectURL(img)
@@ -64,12 +65,15 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     auto_pause: true,
     pause_fullscreen: true,
     auto_start: false,
+    restore_wallpapers: true,
+    last_playback: {},
+    check_updates: true,
     pause_battery: false,
     pause_exceptions: [],
     fps_limit: 0,
     queues: {},
     language: 'zh-CN',
-    version: '1.2.1'
+    version: '1.2.2'
   })
 
   const paused = ref(false)
@@ -91,10 +95,13 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
 
   const desktop = createDesktop(
     () => pausePolicy(settings.value),
-    () => !!(settings.value.queues.all || settings.value.queues.span)
+    () => !!(settings.value.queues.all || settings.value.queues.span),
+    () => displayRefresh.playerLost()
   )
   const power = ref<PowerStatus>({ onBattery: null, percent: null })
   let libraryReady = false
+  let layoutReady = false
+  const layoutSaveFailed = ref(false)
   const settingsReady = ref(false)
   const supportsExceptions = ref(false)
   let busy = false
@@ -116,6 +123,34 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     locale.value = next.language
   }
 
+  // Playback has already succeeded when we get here. A settings write failure
+  // should warn the user without rolling back a working player or queue.
+  async function rememberLayout() {
+    if (!settingsReady.value || !settings.value.restore_wallpapers) return
+    const last_playback = desktop.snapshot()
+    if (JSON.stringify(last_playback) === JSON.stringify(settings.value.last_playback)) {
+      layoutSaveFailed.value = false
+      return
+    }
+    try {
+      await persist({ ...settings.value, last_playback })
+      layoutSaveFailed.value = false
+    } catch {
+      layoutSaveFailed.value = true
+      recordDiagnostic('settings', 'failed')
+    }
+  }
+
+  async function retryLayoutSave() {
+    if (busy || applying.value || rotation.queueBusy.value) return
+    busy = true
+    try {
+      await rememberLayout()
+    } finally {
+      busy = false
+    }
+  }
+
   const rotation = createRotation({
     settings,
     library: wpList,
@@ -124,16 +159,42 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       isGroup(id)
         ? desktop.displays.value.length > 0
         : desktop.displays.value.some((display) => display.id === id),
-    ready: () => libraryReady && settingsReady.value,
+    ready: () => layoutReady && settingsReady.value,
     busy: () => busy || applying.value || loading.value,
     pathFor: desktop.pathFor,
-    apply: desktop.applyQueued,
+    apply: async (id, cell) => {
+      await desktop.applyQueued(id, cell)
+      await rememberLayout()
+    },
     persist: (queues) => persist({ ...settings.value, queues }),
     onBattery: async () => {
       await refreshPower()
       return power.value.onBattery === true
     }
   })
+
+  // Settings, display discovery and the library scan can finish in any order.
+  // Restore once, before enabled queues decide whether to start their first item.
+  async function syncLayout() {
+    if (!settingsReady.value || !libraryReady || !desktop.displays.value.length) return
+    if (!layoutReady) {
+      if (busy || applying.value) return
+      if (desktop.restore(settings.value, wpList.value)) {
+        applying.value = true
+        try {
+          await desktop.update(desktop.displays.value)
+          recordDiagnostic('restore', 'ok')
+        } catch (error) {
+          desktop.displayError.value = error
+          recordDiagnostic('restore', 'failed')
+        } finally {
+          applying.value = false
+        }
+      }
+      layoutReady = true
+    }
+    rotation.sync()
+  }
 
   function checkIdle() {
     if (applying.value || busy || rotation.queueBusy.value) throw new Error(t('busy'))
@@ -168,10 +229,11 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
         await desktop.update(displays, force)
       } finally {
         busy = false
-        rotation.sync()
+        await syncLayout()
       }
     } catch (error) {
       desktop.displayError.value = error
+      recordDiagnostic('displays', 'failed')
     }
     return true
   })
@@ -197,10 +259,14 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       releaseCovers(wpList.value)
       wpList.value = items
       libraryReady = true
-      rotation.sync()
       unreadable.value = entries.length - items.length
+      recordDiagnostic('library', unreadable.value ? 'missing' : 'ok')
+      await syncLayout()
     } catch (error) {
-      if (current === generation) failure.value = error
+      if (current === generation) {
+        failure.value = error
+        recordDiagnostic('library', 'failed')
+      }
     } finally {
       if (current === generation) loading.value = false
     }
@@ -216,6 +282,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       desktop.forget(cell.path)
       try {
         await rotation.forget(id)
+        await rememberLayout()
       } finally {
         await loadWallpapers()
       }
@@ -243,6 +310,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     try {
       await rotation.stopConflicts(id)
       await desktop.stop(id)
+      await rememberLayout()
+      recordDiagnostic('playback', 'stopped')
     } finally {
       busy = false
     }
@@ -259,6 +328,11 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
         config: { ...config, option: { mute: config.info.media_type === 'html' || mute } }
       })
       await rotation.stopConflicts(id)
+      await rememberLayout()
+      recordDiagnostic('playback', 'ok')
+    } catch (error) {
+      recordDiagnostic('playback', 'failed')
+      throw error
     } finally {
       applying.value = false
     }
@@ -274,13 +348,17 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     )
     supportsExceptions.value = !!supports_pause_exceptions
     loaded.pause_exceptions ??= []
+    loaded.last_playback ??= {}
+    loaded.restore_wallpapers ??= true
+    loaded.check_updates ??= true
     if (loaded.language !== 'en') loaded.language = 'zh-CN'
     locale.value = loaded.language
     loaded.auto_start = await isEnabled().catch(() => loaded.auto_start)
     await desktop.setPolicy(pausePolicy(loaded))
     settings.value = loaded
     settingsReady.value = true
-    rotation.sync()
+    recordDiagnostic('settings', 'ok')
+    await syncLayout()
   }
 
   async function saveSettings(next: Settings) {
@@ -296,7 +374,13 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       if (changeStartup) await (next.auto_start ? enable() : disable())
       try {
         if (changed) await desktop.setPolicy(policy)
-        await persist({ ...next, queues: previous.queues })
+        const last_playback = next.restore_wallpapers
+          ? previous.restore_wallpapers && !layoutSaveFailed.value
+            ? previous.last_playback
+            : desktop.snapshot()
+          : {}
+        await persist({ ...next, queues: previous.queues, last_playback })
+        layoutSaveFailed.value = false
       } catch (error) {
         if (changed) await desktop.setPolicy(oldPolicy).catch(() => {})
         if (changeStartup) await (previous.auto_start ? enable() : disable())
@@ -328,6 +412,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     loadError,
     settings,
     settingsReady,
+    layoutSaveFailed,
+    rememberLayout: retryLayoutSave,
     supportsExceptions,
     setPauseException,
     power,

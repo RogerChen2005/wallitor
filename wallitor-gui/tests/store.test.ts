@@ -4,6 +4,7 @@ import { useWallpaperStore } from '@/store'
 import { locale } from '@/i18n'
 import {
   AUTO_PAUSE,
+  PING,
   REPOSITION,
   SWITCH,
   type PlaybackRequest,
@@ -12,6 +13,7 @@ import {
 import type { Cell } from '@/ts/types'
 import { playerLabel } from '@/store/player'
 import { trayState } from '@/ts/tray'
+import { diagnosticReport, recordDiagnostic } from '@/ts/diagnostics'
 
 const api = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -20,7 +22,8 @@ const api = vi.hoisted(() => ({
   unlisten: vi.fn(),
   getByLabel: vi.fn(),
   destroy: vi.fn(),
-  create: vi.fn()
+  create: vi.fn(),
+  once: vi.fn()
 }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: api.invoke }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: api.listen, emitTo: api.emitTo }))
@@ -30,7 +33,7 @@ vi.mock('@tauri-apps/api/webviewWindow', () => ({
     constructor(label: string, options: { url: string }) {
       api.create(label, options)
     }
-    once = vi.fn()
+    once = api.once
     destroy = api.destroy
   }
 }))
@@ -75,6 +78,7 @@ beforeEach(async () => {
   api.invoke.mockResolvedValueOnce(JSON.stringify(store.settings))
   await store.loadSettings()
   api.invoke.mockClear()
+  api.invoke.mockImplementation(async (cmd) => cmd === 'set_settings')
 })
 
 afterEach(() => vi.useRealTimers())
@@ -110,6 +114,7 @@ describe('tray controls', () => {
   it('keeps temporary controls out of saved settings and applies them to new screens', async () => {
     const store = useWallpaperStore()
     await start()
+    api.invoke.mockClear()
     await store.togglePlayback('pause')
     await store.togglePlayback('mute')
     expect(api.invoke).not.toHaveBeenCalled()
@@ -233,6 +238,7 @@ describe('wallpaper library', () => {
   it('blocks deletion until playback stops', async () => {
     const store = useWallpaperStore()
     await start()
+    api.invoke.mockClear()
     api.getByLabel.mockResolvedValue({ destroy: api.destroy })
     await expect(store.deleteWallpaper(cell)).rejects.toThrow('停止')
     expect(api.invoke).not.toHaveBeenCalled()
@@ -434,6 +440,213 @@ describe('multi-display playback', () => {
     })
     return { opened, requests, fail, store: useWallpaperStore() }
   }
+
+  it.each(['A', 'all', 'span'])(
+    'restores %s on restart with mute overrides and clears it on stop',
+    async (id) => {
+      const { store } = simulatePlayers()
+      await loadLibrary(store)
+      store.selectTarget(id)
+      await store.applyWallpaper(store.wpList[1], true)
+      const saved = JSON.stringify(store.settings)
+      expect(store.settings.last_playback).toEqual({ [id]: { id: playlist.ids[1], mute: true } })
+      expect(saved).not.toContain('resource')
+      store.$dispose()
+      setActivePinia(createPinia())
+      const next = simulatePlayers()
+      api.invoke.mockResolvedValueOnce(saved)
+      await next.store.loadSettings()
+      await loadLibrary(next.store)
+      expect(next.requests).toHaveLength(0)
+      await next.store.refreshDisplays()
+      expect(next.requests.map((r) => r.displayId)).toEqual(id === 'all' ? ['A', 'B'] : [id])
+      expect(next.requests.every((r) => r.id === playlist.ids[1] && r.mute)).toBe(true)
+      await loadLibrary(next.store)
+      expect(next.requests).toHaveLength(id === 'all' ? 2 : 1)
+      next.store.selectTarget(id)
+      await next.store.stopWallpaper()
+      expect(next.store.settings.last_playback).toEqual({})
+    }
+  )
+
+  it('resumes the selected queue item and saves the next one', async () => {
+    vi.useFakeTimers()
+    const { store, requests } = simulatePlayers()
+    const last_playback = { A: { id: playlist.ids[1], mute: false } }
+    api.invoke.mockResolvedValueOnce(
+      JSON.stringify({ ...store.settings, last_playback, queues: { A: playlist } })
+    )
+    await store.loadSettings()
+    await loadLibrary(store)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(requests.map((r) => r.id)).toEqual([playlist.ids[1]])
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(store.settings.last_playback.A.id).toBe(playlist.ids[0])
+    store.$dispose()
+  })
+
+  it('keeps disconnected targets, skips unknown IDs and clears records on opt-out', async () => {
+    const { store, requests } = simulatePlayers()
+    api.invoke.mockResolvedValueOnce([monitors[0]])
+    await store.refreshDisplays()
+    const last_playback = {
+      A: { id: '../unknown', mute: true },
+      B: { id: playlist.ids[0], mute: false }
+    }
+    api.invoke.mockResolvedValueOnce(
+      JSON.stringify({ ...store.settings, last_playback, check_updates: false })
+    )
+    await store.loadSettings()
+    await loadLibrary(store)
+    expect(requests).toHaveLength(0)
+    await store.refreshDisplays()
+    expect(requests).toHaveLength(1)
+    expect(requests[0]).toMatchObject({ displayId: 'B', mute: false })
+    await store.saveSettings({ ...store.settings, restore_wallpapers: false })
+    expect(store.settings.last_playback).toEqual({})
+    await store.applyWallpaper(store.wpList[1])
+    expect(store.settings.last_playback).toEqual({})
+    await store.saveSettings({ ...store.settings, restore_wallpapers: true })
+    expect(store.settings.last_playback.B.id).toBe(playlist.ids[0])
+    expect(store.settings.last_playback.A.id).toBe(playlist.ids[1])
+    expect(store.settings.check_updates).toBe(false)
+  })
+
+  it('preserves playback when saving fails and lets the user retry', async () => {
+    const { store } = simulatePlayers()
+    api.invoke.mockResolvedValueOnce(false)
+    await store.applyWallpaper(cell)
+    expect(store.activeFor('A')?.path).toBe(cell.path)
+    expect(store.layoutSaveFailed).toBe(true)
+    await store.rememberLayout()
+    expect(store.layoutSaveFailed).toBe(false)
+    expect(store.settings.last_playback.A.id).toBe(playlist.ids[0])
+  })
+
+  it('still starts explicitly enabled queues with layout restoration disabled', async () => {
+    vi.useFakeTimers()
+    const { store, requests } = simulatePlayers()
+    const prefs = {
+      ...store.settings,
+      restore_wallpapers: false,
+      queues: { A: playlist },
+      last_playback: { B: { id: playlist.ids[1], mute: true } }
+    }
+    api.invoke.mockResolvedValueOnce(JSON.stringify(prefs))
+    await store.loadSettings()
+    await loadLibrary(store)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(requests.map((r) => r.displayId)).toEqual(['A'])
+    expect(requests[0].id).toBe(playlist.ids[0])
+    store.$dispose()
+  })
+
+  it('backs off failed media restores and lets a manual refit retry immediately', async () => {
+    vi.useFakeTimers()
+    const { store, requests, fail } = simulatePlayers()
+    const prefs = { ...store.settings, last_playback: { B: { id: playlist.ids[1], mute: false } } }
+    fail.add('B')
+    api.invoke.mockResolvedValueOnce(JSON.stringify(prefs))
+    await store.loadSettings()
+    await loadLibrary(store)
+    await store.refreshDisplays()
+    await store.refreshDisplays()
+    expect(requests).toHaveLength(2)
+    fail.clear()
+    store.displayChanged()
+    await vi.advanceTimersByTimeAsync(250)
+    expect(store.activeFor('B')?.path).toBe(other.path)
+    expect(store.displayError).toBe('')
+    store.$dispose()
+  })
+
+  it('recreates a destroyed player promptly but ignores stale events and deliberate stops', async () => {
+    vi.useFakeTimers()
+    const { store, opened, requests } = simulatePlayers()
+    await store.applyWallpaper(cell)
+    const destroyed = api.once.mock.calls.find(([event]) => event === 'tauri://destroyed')![1]
+    api.invoke.mockImplementation(async (cmd) => (cmd === 'list_displays' ? monitors : true))
+    opened.delete(label)
+    destroyed()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(requests).toHaveLength(2)
+    destroyed()
+    expect(store.activeFor('A')?.path).toBe(cell.path)
+    await store.stopWallpaper()
+    api.once.mock.calls
+      .filter(([event]) => event === 'tauri://destroyed')
+      .at(-1)![1]()
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(requests).toHaveLength(2)
+    store.$dispose()
+  })
+
+  it.each([true, false])(
+    'ignores late destruction on a reused label after initial success = %s',
+    async (success) => {
+      const { store, opened, fail } = simulatePlayers()
+      if (success) await store.applyWallpaper(cell)
+      else {
+        fail.add('A')
+        await expect(store.applyWallpaper(cell)).rejects.toThrow('unavailable')
+        fail.clear()
+      }
+      const oldClose = api.once.mock.calls.find(([event]) => event === 'tauri://destroyed')![1]
+      opened.delete(label)
+      await store.applyWallpaper(other)
+      oldClose()
+      expect(store.activeFor('A')?.path).toBe(other.path)
+    }
+  )
+
+  it('replaces an unresponsive webview after a lightweight probe times out', async () => {
+    vi.useFakeTimers()
+    const { store, requests } = simulatePlayers()
+    await store.applyWallpaper(cell)
+    api.invoke.mockResolvedValue(monitors)
+    for (let i = 0; i < 5; i++) {
+      await vi.advanceTimersByTimeAsync(10_000)
+      await store.refreshDisplays()
+    }
+    expect(api.emitTo).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(10_000)
+    const checking = store.refreshDisplays()
+    await vi.advanceTimersByTimeAsync(5100)
+    await checking
+    expect(api.emitTo).toHaveBeenCalledWith(label, PING, expect.any(String))
+    expect(requests).toHaveLength(2)
+    expect(store.activeFor('A')?.path).toBe(cell.path)
+  })
+
+  it('limits exported events and omits media paths, titles and program names', async () => {
+    const { store, requests } = simulatePlayers()
+    await store.applyWallpaper(cell)
+    store.settings.pause_exceptions = ['Private.exe']
+    store.updatePause({
+      displayId: 'A',
+      reply: requests[0].reply,
+      state: {
+        maximized: true,
+        fullscreen: false,
+        battery: false,
+        sources: [
+          {
+            display: 'A',
+            pid: 42,
+            title: 'Private document',
+            program: 'Private.exe',
+            class: 'Test',
+            kind: 'maximized'
+          }
+        ]
+      }
+    })
+    for (let i = 0; i < 125; i++) recordDiagnostic('update', 'ok')
+    const report = diagnosticReport(store)
+    expect(report.events).toHaveLength(120)
+    expect(report.displays[0]).toMatchObject({ paused: true, media: 'video' })
+    expect(JSON.stringify(report)).not.toMatch(/Private|resource|1700000000|A\.mp4/)
+  })
 
   it('blocks writes until a successful settings retry and starts the recovered queue', async () => {
     setActivePinia(createPinia())

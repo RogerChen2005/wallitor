@@ -65,10 +65,15 @@ export interface RotationQueue {
 
 export type Language = 'zh-CN' | 'en'
 
+export type PlaybackLayout = Record<string, { id: string; mute: boolean }>
+
 export interface Settings {
   language: Language
   title_bar: 'win' | 'mac'
   auto_start: boolean
+  restore_wallpapers: boolean
+  last_playback: PlaybackLayout
+  check_updates: boolean
   auto_pause: boolean
   pause_fullscreen: boolean
   pause_battery: boolean

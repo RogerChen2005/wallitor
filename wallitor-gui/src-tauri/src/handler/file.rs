@@ -43,11 +43,20 @@ enum Language {
 }
 
 #[derive(Serialize, Deserialize)]
+struct SavedWallpaper {
+    id: String,
+    mute: bool,
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     language: Language,
     title_bar: String,
     auto_start: bool,
+    restore_wallpapers: bool,
+    last_playback: BTreeMap<String, SavedWallpaper>,
+    check_updates: bool,
     auto_pause: bool,
     pause_fullscreen: bool,
     pause_battery: bool,
@@ -63,6 +72,9 @@ impl Default for Settings {
             language: Language::default(),
             title_bar: String::from("win"),
             auto_start: false,
+            restore_wallpapers: true,
+            last_playback: BTreeMap::new(),
+            check_updates: true,
             auto_pause: true,
             pause_fullscreen: true,
             pause_battery: false,
@@ -190,6 +202,30 @@ pub async fn reset_invalid_settings() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upgrades_old_preferences_and_remembers_layout_and_update_opt_out() {
+        let mut settings = parse_settings(br#"{"version":"1.2.0","auto_start":false}"#).unwrap();
+        assert!(settings.restore_wallpapers && settings.check_updates);
+        assert!(!settings.auto_start);
+        assert!(settings.last_playback.is_empty());
+        settings.check_updates = false;
+        settings.last_playback.insert(
+            "all".into(),
+            SavedWallpaper {
+                id: "1700000000".into(),
+                mute: true,
+            },
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTING_PATH);
+        write_settings(&path, &settings).unwrap();
+        let loaded = load_settings(&path).unwrap();
+        assert_eq!(loaded.version, VERSION);
+        assert!(!loaded.check_updates);
+        assert_eq!(loaded.last_playback["all"].id, "1700000000");
+        assert!(loaded.last_playback["all"].mute);
+    }
 
     #[test]
     fn exceptions_upgrade_and_round_trip_only_executable_names() {
