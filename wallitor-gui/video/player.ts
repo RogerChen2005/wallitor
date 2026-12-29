@@ -52,7 +52,6 @@ function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
       if (!video.videoWidth || !video.videoHeight) throw new Error('wallitor:noVideo')
     },
     show() {
-      video.muted = request.mute
       document.body.append(video)
     },
     setMuted(mute) {
@@ -72,6 +71,8 @@ function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
 export class WallpaperPlayer {
   private current?: Surface
   private autoPause?: AutoPause
+  private muted = true
+  private muteAll = false
 
   constructor(
     private readonly readMedia: (id: string) => Promise<ArrayBuffer>,
@@ -83,6 +84,8 @@ export class WallpaperPlayer {
   setAutoPause(policy: PausePolicy) {
     this.current?.setFps(policy.fps)
     this.autoPause?.setPolicy(policy)
+    this.muteAll = !!policy.muteAll
+    this.current?.setMuted?.(this.muted || this.muteAll)
   }
 
   refreshCoverage() {
@@ -90,7 +93,8 @@ export class WallpaperPlayer {
   }
 
   setMuted(mute: boolean) {
-    this.current?.setMuted?.(mute)
+    this.muted = mute
+    this.current?.setMuted?.(mute || this.muteAll)
   }
 
   async switchTo(request: PlaybackRequest) {
@@ -129,6 +133,8 @@ export class WallpaperPlayer {
       this.notify?.({ displayId: request.displayId, reply: request.reply, state })
     )
     this.autoPause.setPolicy(request.autoPause)
+    this.muteAll = !!request.autoPause.muteAll
+    this.setMuted(request.mute)
   }
 
   dispose() {

@@ -11,6 +11,7 @@ import {
 } from '@/ts/playback'
 import type { Cell } from '@/ts/types'
 import { playerLabel } from '@/store/player'
+import { trayState } from '@/ts/tray'
 
 const api = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -77,6 +78,70 @@ beforeEach(async () => {
 })
 
 afterEach(() => vi.useRealTimers())
+
+describe('tray controls', () => {
+  it('updates menu labels and available commands with the active media and locale', async () => {
+    const store = useWallpaperStore()
+    expect(trayState(store)).toMatchObject({
+      canPause: false,
+      canAdvance: false,
+      canMute: false,
+      canRefit: false,
+      quit: '退出'
+    })
+    await start()
+    expect(trayState(store)).toMatchObject({ canPause: true, canMute: true, canRefit: true })
+    await store.togglePlayback('pause')
+    await store.togglePlayback('mute')
+    api.invoke.mockResolvedValue(true)
+    await store.saveSettings({ ...store.settings, language: 'en' })
+    expect(trayState(store)).toMatchObject({
+      pause: 'Resume all wallpapers',
+      mute: 'Restore video sound',
+      quit: 'Quit'
+    })
+    await store.stopWallpaper()
+    expect(trayState(store)).toMatchObject({ canPause: true, canMute: true, canRefit: false })
+    await store.togglePlayback('pause')
+    await store.togglePlayback('mute')
+    expect(trayState(store)).toMatchObject({ canPause: false, canMute: false })
+  })
+
+  it('keeps temporary controls out of saved settings and applies them to new screens', async () => {
+    const store = useWallpaperStore()
+    await start()
+    await store.togglePlayback('pause')
+    await store.togglePlayback('mute')
+    expect(api.invoke).not.toHaveBeenCalled()
+    api.invoke.mockResolvedValue(true)
+    await store.saveSettings({ ...store.settings, pause_battery: true })
+    const policy = { ...defaults, battery: true, manual: true, muteAll: true }
+    expect(api.emitTo).toHaveBeenLastCalledWith(label, AUTO_PAUSE, policy)
+    expect(store.settings).not.toHaveProperty('manual')
+    expect(store.settings).not.toHaveProperty('muteAll')
+    store.selectTarget('B')
+    const pending = store.applyWallpaper(cell)
+    await vi.waitFor(() => expect(api.create).toHaveBeenCalled())
+    const params = new URL(api.create.mock.calls[0][1].url, 'https://localhost').searchParams
+    expect(JSON.parse(params.get('request')!).autoPause).toEqual(policy)
+    api.listen.mock.calls[0][1]({ payload: {} })
+    await pending
+    await store.togglePlayback('pause')
+    expect(store.paused).toBe(false)
+    expect(store.muted).toBe(true)
+  })
+
+  it('rolls back session controls on failed delivery and allows retry', async () => {
+    const store = useWallpaperStore()
+    await start()
+    api.emitTo.mockRejectedValueOnce(new Error('lost window'))
+    await expect(store.togglePlayback('pause')).rejects.toThrow('lost window')
+    expect(store.paused).toBe(false)
+    expect(api.emitTo).toHaveBeenLastCalledWith(label, AUTO_PAUSE, defaults)
+    await store.togglePlayback('pause')
+    expect(store.paused).toBe(true)
+  })
+})
 
 describe('pause exceptions', () => {
   it('persists executable names without saving capabilities, titles or changing queues', async () => {

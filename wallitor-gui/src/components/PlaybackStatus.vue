@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ElDrawer, ElMessage } from 'element-plus'
-import { ChevronRight, MonitorCog, Pause, Play, X } from '@lucide/vue'
+import { ChevronRight, MonitorCog, Pause, Play, VolumeX, Volume2, X } from '@lucide/vue'
 import { errorMessage, t } from '@/i18n'
 import { useWallpaperStore } from '@/store'
 import { layout, reasons } from '@/ts/status'
@@ -12,6 +12,17 @@ defineProps<{ disabled: boolean }>()
 const store = useWallpaperStore()
 const visible = ref(false)
 const saving = ref(false)
+async function toggle(control: 'pause' | 'mute') {
+  if (saving.value) return
+  saving.value = true
+  try {
+    await store.togglePlayback(control)
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    saving.value = false
+  }
+}
 async function ignore(program: string) {
   if (saving.value) return
   saving.value = true
@@ -88,6 +99,7 @@ function choose(id: string) {
       <span>{{ status }}</span>
       <small v-if="paused.length">{{ paused[0].reasons[0].text }}</small>
     </span>
+    <VolumeX v-if="store.muted" :size="16" :aria-label="t('muteAll')" />
     <ChevronRight :size="14" />
   </button>
   <ElDrawer
@@ -103,6 +115,26 @@ function choose(id: string) {
         <X :size="18" />
       </button>
     </template>
+    <div v-if="store.hasPlayers || store.paused || store.muted" class="groups controls">
+      <button
+        v-if="store.hasPlayers || store.paused"
+        :disabled="disabled || saving"
+        :class="{ current: store.paused }"
+        @click="toggle('pause')"
+      >
+        <Play v-if="store.paused" /><Pause v-else />
+        {{ t(store.paused ? 'resumeAll' : 'pauseAll') }}
+      </button>
+      <button
+        v-if="store.hasVideo || store.muted"
+        :disabled="disabled || saving"
+        :class="{ current: store.muted }"
+        @click="toggle('mute')"
+      >
+        <Volume2 v-if="store.muted" /><VolumeX v-else />
+        {{ t(store.muted ? 'unmuteAll' : 'muteAll') }}
+      </button>
+    </div>
     <p class="hint">{{ t('layoutHint') }}</p>
     <div v-if="screens.length" class="desktop">
       <button
@@ -290,5 +322,15 @@ small,
   padding: 9px;
   border: 1px solid var(--bd-color);
   border-radius: 8px;
+}
+.controls {
+  margin-bottom: 12px;
+}
+.controls button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
 }
 </style>

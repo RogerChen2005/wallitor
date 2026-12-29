@@ -27,6 +27,11 @@ Wallitor 是 Windows 动态壁纸工具，支持本地视频和单文件 HTML。
 
 ### 1.2.1 源码预览
 
+**右键单击托盘图标** 可以显示主窗口、暂停或恢复全部壁纸、将所有视频静音、切换下一张、重新适配屏幕、打开设置或退出。左键单击仍会显示主窗口。
+
+- 手动暂停会冻结轮换倒计时。恢复后从剩余时间继续，全屏、最大化和电池规则仍然有效。暂停和全局静音只在本次运行中生效，也能在主窗口的播放状态面板中切换。取消全局静音会保留各屏原来的静音选择。
+- **下一张** 旁会显示目标。优先使用当前选中的轮换队列，若只有一条可用队列则使用该队列。手动暂停或无法确定目标时，此项不可用。
+
 - **休眠恢复**。收到 Windows 唤醒或显示变化通知后，Wallitor 会重新调整壁纸窗口，约 5 秒后再检查一次。屏幕布局未变时也能生效，正在播放的内容会继续播放。
 - **外接屏重连**。本次运行期间，拔掉屏幕后会关闭对应播放器。相同 Windows 设备名的屏幕重新连接时，恢复之前的壁纸和静音选择。换接口后设备名可能变化。停止所有播放、删除该壁纸或改用新的多屏布局会取消相应的恢复记录。
 - **暂停例外**。点击播放状态，再点触发窗口旁的 **忽略此应用**。也可在 **设置 → 性能 → 暂停例外** 选择程序、输入 `player.exe` 或移除条目。例外按完整文件名匹配，忽略大小写，对所有屏幕上的同名程序生效。其他窗口和电池暂停仍然有效。
@@ -60,6 +65,11 @@ Before upgrading, choose **Quit** in the system tray and back up `resource` and 
 - If settings cannot be read, saving preferences and starting queues are disabled. Use **Reload settings** after repairing the file. For a corrupt file, **Back up and reset** saves the original bytes as `settings-*.json.bak` beside the executable before restoring default settings and empty queues. Your wallpaper library stays intact.
 
 ## 1.2.1 source preview
+
+**Right-click the tray icon** to show Wallitor, pause or resume all wallpapers, mute videos, skip to the next wallpaper, refit players to displays, open Settings or quit. Left-click still shows the main window.
+
+- A manual pause freezes rotation countdowns. Resuming continues from the remaining time and respects automatic window and battery rules. Manual pause and global mute last only for this session. Both controls are also available in **Displays and playback**. Restoring video sound preserves individual mute choices.
+- **Next** names the selected running queue or the only eligible queue. It is disabled during manual pause or when the target is ambiguous.
 
 - **Wake and reconnect.** Wallitor refits existing players after Windows reports a resume or display change, even if display bounds match the last scan. It checks again about five seconds later while drivers settle.
 - **External displays.** Unplugging a display closes its player. Reconnecting the same Windows display device during this session restores its wallpaper and mute choice. Stopping all playback, deleting that wallpaper or replacing the layout with a new mirror or span clears the corresponding assignments.

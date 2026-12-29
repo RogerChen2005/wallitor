@@ -13,6 +13,8 @@ commands.allow = [
     "get_settings",
     "set_settings",
     "reset_invalid_settings",
+    "sync_tray",
+    "restore_main",
 ]
 
 [[permission]]

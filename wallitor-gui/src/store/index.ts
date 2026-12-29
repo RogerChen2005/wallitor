@@ -10,15 +10,6 @@ import { createDisplayRefresh } from './displayRefresh'
 import { createRotation } from './rotation'
 import { cleanTags } from '@/ts/library'
 
-function pausePolicy(settings: Settings): PausePolicy {
-  return {
-    maximized: settings.auto_pause,
-    fullscreen: settings.pause_fullscreen,
-    battery: settings.pause_battery,
-    fps: settings.fps_limit
-  }
-}
-
 function releaseCovers(items: Cell[]) {
   for (const { img } of items) if (img) URL.revokeObjectURL(img)
 }
@@ -81,6 +72,23 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     version: '1.2.1'
   })
 
+  const paused = ref(false)
+  const muted = ref(false)
+  function pausePolicy(
+    settings: Settings,
+    manual = paused.value,
+    muteAll = muted.value
+  ): PausePolicy {
+    return {
+      maximized: settings.auto_pause,
+      fullscreen: settings.pause_fullscreen,
+      battery: settings.pause_battery,
+      fps: settings.fps_limit,
+      ...(manual && { manual }),
+      ...(muteAll && { muteAll })
+    }
+  }
+
   const desktop = createDesktop(
     () => pausePolicy(settings.value),
     () => !!(settings.value.queues.all || settings.value.queues.span)
@@ -129,6 +137,25 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
 
   function checkIdle() {
     if (applying.value || busy || rotation.queueBusy.value) throw new Error(t('busy'))
+  }
+
+  async function togglePlayback(control: 'pause' | 'mute') {
+    checkIdle()
+    const nextPaused = control === 'pause' ? !paused.value : paused.value
+    const nextMuted = control === 'mute' ? !muted.value : muted.value
+    busy = true
+    try {
+      await desktop.setPolicy(pausePolicy(settings.value, nextPaused, nextMuted))
+      paused.value = nextPaused
+      muted.value = nextMuted
+      rotation.setPaused(nextPaused)
+    } catch (error) {
+      // One screen failing must not leave the others in a different mode.
+      await desktop.setPolicy(pausePolicy(settings.value)).catch(() => {})
+      throw error
+    } finally {
+      busy = false
+    }
   }
 
   const displayRefresh = createDisplayRefresh(async (force) => {
@@ -316,6 +343,12 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     displayError: computed(() => errorMessage(desktop.displayError.value)),
     refreshDisplays: displayRefresh.refresh,
     displayChanged: displayRefresh.notify,
+    paused,
+    muted,
+    togglePlayback,
+    hasPlayers: desktop.hasPlayers,
+    hasVideo: desktop.hasVideo,
+    trayTarget: rotation.trayTarget,
     isPlaying: desktop.isPlaying,
     playingOn: desktop.playingOn,
     currentPath: desktop.currentPath,

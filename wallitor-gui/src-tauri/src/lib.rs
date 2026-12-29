@@ -2,6 +2,7 @@ mod display_events;
 mod handler;
 mod reader;
 mod setup;
+mod tray;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -21,6 +22,8 @@ pub fn run() {
         handler::file::get_settings,
         handler::file::set_settings,
         handler::file::reset_invalid_settings,
+        tray::sync_tray,
+        tray::restore_main,
     ];
     tauri::Builder::default()
         .manage(handler::apply::PauseExceptions::default())

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope, ref } from 'vue'
+import { effectScope, reactive, ref } from 'vue'
 import type { Cell, Settings } from '@/ts/types'
 import { createRotation } from '@/store/rotation'
 
@@ -39,7 +39,7 @@ function setup(initial: Settings['queues'] = {}) {
   const library = ref(strings.map(entry))
   const target = ref('A')
   const paths = new Map<string, string>()
-  const connected = new Set(['A', 'B', 'all', 'span'])
+  const connected = reactive(new Set(['A', 'B', 'all', 'span']))
   const onBattery = vi.fn(async () => false)
   const persist = vi.fn(async (queues: Settings['queues']) => {
     settings.value.queues = queues
@@ -68,6 +68,42 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 describe('rotation queues', () => {
+  it('freezes all countdowns without saving or reviving disconnected queues', async () => {
+    const { rotation, paths, connected, persist, apply, scope } = setup({ A: start, B: start })
+    paths.set('A', '/library/a')
+    paths.set('B', '/library/b')
+    rotation.sync()
+    await vi.advanceTimersByTimeAsync(20_000)
+    rotation.setPaused(true)
+    expect(rotation.queueNextAt.value).toBe(0)
+    connected.delete('B')
+    rotation.sync()
+    await vi.advanceTimersByTimeAsync(120_000)
+    rotation.setPaused(false)
+    await vi.advanceTimersByTimeAsync(39_999)
+    expect(apply).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(apply).toHaveBeenCalledOnce()
+    expect(paths.get('A')).toBe('/library/b')
+    expect(paths.get('B')).toBe('/library/b')
+    expect(persist).not.toHaveBeenCalled()
+    scope.stop()
+  })
+
+  it('targets only the selected or sole active queue without changing the library selection', async () => {
+    const { rotation, target, connected, paths, scope } = setup({ A: start, B: start })
+    target.value = 'B'
+    expect(rotation.trayTarget.value).toBe('B')
+    target.value = 'span'
+    expect(rotation.trayTarget.value).toBe('')
+    connected.delete('A')
+    expect(rotation.trayTarget.value).toBe('B')
+    await rotation.advanceQueue(rotation.trayTarget.value)
+    expect(paths.get('B')).toBe('/library/a')
+    expect(target.value).toBe('span')
+    scope.stop()
+  })
+
   it('follows the edited order, wraps, and cancels its timer on pause', async () => {
     const { rotation, paths, apply } = setup()
     await rotation.saveQueue(start)

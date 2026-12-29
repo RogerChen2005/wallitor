@@ -270,6 +270,10 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
 
   return {
     displays,
+    hasPlayers: computed(() => active.size > 0),
+    hasVideo: computed(() =>
+      [...active.values()].some((cell) => cell.config.info.media_type !== 'html')
+    ),
     updatePause,
     forget,
     pauseFor: (id: string) => pauses.get(id),

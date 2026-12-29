@@ -19,6 +19,7 @@ export function layout(displays: Display[]) {
 
 export function reasons(state: PauseState, display?: string) {
   const lines: { text: string; program?: string }[] = []
+  if (state.manual) lines.push({ text: t('manualReason') })
   const sources = state.sources.filter((source) => !display || source.display === display)
   for (const source of sources) {
     const label = source.kind === 'maximized' ? t('maxReason') : t('fullReason')

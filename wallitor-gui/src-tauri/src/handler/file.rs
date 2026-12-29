@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::{fs, io, io::Write, path::Path};
 use tauri::ipc::Response;
-use tauri::{menu::MenuItem, State, Wry};
+use tauri::State;
 
 #[tauri::command]
 pub async fn get_file(path: String) -> Result<Response, String> {
@@ -40,17 +40,6 @@ enum Language {
     #[default]
     #[serde(rename = "zh-CN", other)]
     Chinese,
-}
-
-impl Language {
-    fn update_tray(self, quit: &MenuItem<Wry>) {
-        let label = match self {
-            Self::English => "Quit",
-            Self::Chinese => "退出",
-        };
-        // A tray refresh failure must not roll back a successful settings save.
-        let _ = quit.set_text(label);
-    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -141,11 +130,9 @@ fn load_settings(path: &Path) -> Result<Settings, String> {
 
 #[tauri::command]
 pub async fn get_settings(
-    quit: State<'_, MenuItem<Wry>>,
     exceptions: State<'_, super::apply::PauseExceptions>,
 ) -> Result<String, String> {
     let settings = load_settings(&get_absolute_path(SETTING_PATH)?)?;
-    settings.language.update_tray(&quit);
     exceptions.replace(&settings.pause_exceptions);
     let mut response =
         serde_json::to_value(&settings).map_err(|e| format!("wallitor:loadSettings|{e}"))?;
@@ -169,12 +156,10 @@ fn write_settings(path: &Path, settings: &Settings) -> Result<(), String> {
 #[tauri::command]
 pub async fn set_settings(
     settings: Settings,
-    quit: State<'_, MenuItem<Wry>>,
     exceptions: State<'_, super::apply::PauseExceptions>,
 ) -> Result<bool, String> {
     write_settings(&get_absolute_path(SETTING_PATH)?, &settings)?;
     exceptions.replace(&settings.pause_exceptions);
-    settings.language.update_tray(&quit);
     Ok(true)
 }
 
