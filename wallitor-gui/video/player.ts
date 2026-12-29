@@ -1,6 +1,8 @@
 import { AutoPause } from './autoPause'
 import { htmlSurface } from './html'
 import { VideoFrames } from './videoFrames'
+import { TrailRenderer } from './trail'
+import { normalizePersonalization, type Personalization } from '@/ts/personalization'
 import type {
   PausePolicy,
   PauseUpdate,
@@ -22,17 +24,25 @@ interface Surface extends Pick<HTMLVideoElement, 'paused' | 'play' | 'pause'> {
   show(): void
   setMuted?(mute: boolean): void
   setFps(fps: number): void
+  setOptions(options: Required<Personalization>): void
+  readonly cursorReady?: boolean
+  moveCursor?(point: [number, number] | null): void
   dispose(): void
 }
 
-function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
+function videoSurface(data: ArrayBuffer | string, request: PlaybackRequest): Surface {
   const extension = request.filename.split('.').pop()!.toLowerCase()
   const video = document.createElement('video')
   const frames = new VideoFrames(video)
   let fps = 0
   video.loop = true
   video.muted = true
-  video.src = URL.createObjectURL(new Blob([data], { type: formats[extension] }))
+  if (typeof data === 'string') {
+    video.crossOrigin = 'anonymous'
+    video.src = data
+  } else {
+    video.src = URL.createObjectURL(new Blob([data], { type: formats[extension] }))
+  }
   return {
     get paused() {
       return video.paused
@@ -51,6 +61,11 @@ function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
       fps = value
       if (!video.paused) frames.setFps(fps)
     },
+    setOptions(options) {
+      video.playbackRate = options.speed
+      video.volume = options.volume / 100
+      frames.setLayout(options)
+    },
     async prepare() {
       await video.play().catch(() => {
         throw new Error('wallitor:videoFailed')
@@ -66,7 +81,7 @@ function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
     dispose() {
       frames.dispose()
       video.pause()
-      URL.revokeObjectURL(video.src)
+      if (typeof data !== 'string') URL.revokeObjectURL(video.src)
       video.removeAttribute('src')
       video.load()
       video.remove()
@@ -76,26 +91,78 @@ function videoSurface(data: ArrayBuffer, request: PlaybackRequest): Surface {
 
 export class WallpaperPlayer {
   private current?: Surface
+  private currentId?: string
+  private options = normalizePersonalization()
+  private pending?: { id: string; options: Required<Personalization> }
+  private trail?: TrailRenderer
+  private trailFps = 0
+  private fps = 0
+  private paused = false
   private autoPause?: AutoPause
   private cancelPending?: () => void
   private muted = true
   private muteAll = false
 
   constructor(
-    private readonly readMedia: (id: string) => Promise<ArrayBuffer>,
+    private readonly readMedia: (
+      id: string,
+      kind: PlaybackRequest['kind']
+    ) => Promise<ArrayBuffer | string>,
     private readonly getCoverage: (policy: Omit<PausePolicy, 'fps'>) => Promise<WindowCoverage>,
     private readonly getPower: () => Promise<PowerStatus>,
-    private readonly notify?: (update: PauseUpdate) => void
+    private readonly notify?: (update: PauseUpdate) => void,
+    private readonly sampleCursor?: (fps: number) => void
   ) {}
 
+  setOptions(id: string, option: Personalization) {
+    const options = normalizePersonalization(option)
+    if (this.pending?.id === id) this.pending.options = options
+    if (!this.current || this.currentId !== id) return
+    this.options = options
+    this.current.setOptions(options)
+    this.configureTrail()
+  }
+
+  private configureTrail() {
+    const { trail } = this.options
+    const custom = trail.kind === 'custom'
+    const enabled =
+      this.current &&
+      !this.paused &&
+      trail.kind !== 'off' &&
+      trail.opacity > 0 &&
+      (!custom || this.current.cursorReady)
+    const fps = enabled ? Math.min(this.fps || 30, 30) : 0
+    if (enabled && !custom) {
+      this.trail ??= new TrailRenderer(document.body)
+      this.trail.configure(trail, fps)
+    } else {
+      this.trail?.clear()
+      this.trail = undefined
+    }
+    if (fps === this.trailFps) return
+    this.trailFps = fps
+    this.sampleCursor?.(fps)
+  }
+
+  moveCursor(point: [number, number] | null) {
+    if (!this.trailFps) return
+    if (this.options.trail.kind === 'custom') return this.current?.moveCursor?.(point)
+    if (point) this.trail?.move(...point)
+    else this.trail?.clear()
+  }
+
   setAutoPause(policy: PausePolicy) {
+    this.fps = policy.fps
     this.current?.setFps(policy.fps)
     this.autoPause?.setPolicy(policy)
     this.muteAll = !!policy.muteAll
     this.current?.setMuted?.(this.muted || this.muteAll)
+    this.configureTrail()
   }
 
   refreshCoverage() {
+    this.moveCursor(null)
     this.autoPause?.refresh()
   }
 
@@ -114,6 +181,8 @@ export class WallpaperPlayer {
       reject = fail
     })
     const cancel = () => reject(closed)
+    const pending = { id, options: normalizePersonalization(request.option) }
+    this.pending = pending
     this.cancelPending = cancel
     const timer = setTimeout(() => reject(timeout), Math.max(0, deadline - Date.now()))
     const checkCurrent = () => {
@@ -124,17 +193,20 @@ export class WallpaperPlayer {
     let next: Surface | undefined
     try {
       checkCurrent()
-      const data = await Promise.race([this.readMedia(id), interrupted])
+      const data = await Promise.race([this.readMedia(id, request.kind), interrupted])
       checkCurrent()
-      if (!data.byteLength) throw new Error('wallitor:emptyFile')
-      next =
-        request.kind === 'html'
-          ? htmlSurface(data, request.autoPause.fps)
-          : videoSurface(data, request)
+      if (typeof data !== 'string' && !data.byteLength) throw new Error('wallitor:emptyFile')
+      if (request.kind === 'html') {
+        if (typeof data === 'string') throw new Error('wallitor:mismatch')
+        next = htmlSurface(data, request.autoPause.fps, pending.options.params, request.filename)
+      } else {
+        next = videoSurface(data, request)
+      }
       // Keep the current wallpaper and its pause policy alive until the
       // candidate has started playback or acknowledged its first frame.
       await Promise.race([next.prepare(), interrupted])
       checkCurrent()
+      next.setOptions(pending.options)
       next.show()
       next.setFps(request.autoPause.fps)
     } catch (error) {
@@ -143,14 +215,21 @@ export class WallpaperPlayer {
     } finally {
       clearTimeout(timer)
       if (this.cancelPending === cancel) this.cancelPending = undefined
+      if (this.pending === pending) this.pending = undefined
     }
 
     this.dispose()
     this.current = next
-    this.autoPause = new AutoPause(next, this.getCoverage, this.getPower, (state) =>
+    this.currentId = id
+    this.options = pending.options
+    this.fps = request.autoPause.fps
+    this.autoPause = new AutoPause(next, this.getCoverage, this.getPower, (state) => {
+      this.paused = !!state
+      this.configureTrail()
       this.notify?.({ displayId: request.displayId, reply: request.reply, state })
-    )
+    })
     this.autoPause.setPolicy(request.autoPause)
+    this.configureTrail()
     this.muteAll = !!request.autoPause.muteAll
     this.setMuted(request.mute)
   }
@@ -158,9 +237,13 @@ export class WallpaperPlayer {
   dispose() {
     this.cancelPending?.()
     this.cancelPending = undefined
+    this.pending = undefined
     this.autoPause?.dispose()
     this.autoPause = undefined
     this.current?.dispose()
     this.current = undefined
+    this.currentId = undefined
+    this.paused = false
+    this.configureTrail()
   }
 }

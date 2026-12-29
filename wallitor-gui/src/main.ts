@@ -6,4 +6,7 @@ import '@/style/global.css'
 import App from './App.vue'
 import router from './router'
 
+// Cancel browser menus without swallowing the event that opens our own menu.
+window.addEventListener('contextmenu', (event) => event.preventDefault(), true)
+
 createApp(App).use(createPinia()).use(router).mount('#app')

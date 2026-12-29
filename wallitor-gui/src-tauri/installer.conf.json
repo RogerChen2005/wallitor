@@ -4,6 +4,15 @@
   "bundle": {
     "resources": {
       "target/release/wallitor-core.dll": "wallitor-core.dll",
+      "../../skills/wallitor/SKILL.md": "skills/wallitor/SKILL.md",
+      "../../skills/wallitor/templates/wallpaper.html": "skills/wallitor/templates/wallpaper.html",
+      "../../skills/wallitor/templates/comet/index.html": "skills/wallitor/templates/comet/index.html",
+      "../../skills/wallitor/templates/comet/style.css": "skills/wallitor/templates/comet/style.css",
+      "../../skills/wallitor/templates/comet/comet.js": "skills/wallitor/templates/comet/comet.js",
+      "../../docs/personalization.md": "docs/personalization.md",
+      "../../docs/wallpaper-package.md": "docs/wallpaper-package.md",
+      "../../docs/agent.md": "docs/agent.md",
+      "../node_modules/es-module-lexer/LICENSE": "LICENSE-es-module-lexer.txt",
       "../../LICENSE": "LICENSE.txt",
       "../../LICENSE-lucide.txt": "LICENSE-lucide.txt",
       "../../wallitor-core/LICENSE.txt": "LICENSE-wallitor-core.txt"

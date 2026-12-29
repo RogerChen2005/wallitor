@@ -16,7 +16,7 @@ const files = ref<string[]>([])
 const errors = ref(new Map<string, string>())
 const importing = ref(false)
 const progress = ref(0)
-const hasHtml = computed(() => files.value.some((path) => /\.html?$/i.test(path)))
+const hasHtml = computed(() => files.value.some((path) => /\.(?:html?|wallitor)$/i.test(path)))
 let active = false
 onActivated(() => {
   active = true
@@ -33,7 +33,7 @@ const listener = getCurrentWebview().onDragDropEvent(({ payload }) => {
   if (payload.type !== 'drop') return
   const accepted = droppedFiles(payload.paths)
   if (accepted.length !== payload.paths.length) ElMessage.warning(t('unsupportedDrop'))
-  if (accepted.length === 1) emit('open', accepted[0])
+  if (accepted.length === 1 && !/\.wallitor$/i.test(accepted[0]!)) emit('open', accepted[0])
   else if (accepted.length) {
     errors.value.clear()
     files.value = accepted
@@ -51,9 +51,13 @@ async function importBatch() {
   try {
     for (const media of files.value) {
       try {
-        const info = { media, name: mediaName(media), description: '', preview: '' }
-        const result = await invoke<string>('new_wallpaper', { info })
-        if (result !== 'Success') throw new Error(result)
+        if (/\.wallitor$/i.test(media)) {
+          await invoke('import_package', { path: media })
+        } else {
+          const info = { media, name: mediaName(media), description: '', preview: '' }
+          const result = await invoke<string>('new_wallpaper', { info })
+          if (result !== 'Success') throw new Error(result)
+        }
       } catch (err) {
         failures.set(media, errorMessage(err))
       }

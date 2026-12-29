@@ -1,0 +1,10 @@
+:root { --sky: #18265b }
+body {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 58% 126%, #d7a4c5, transparent 32%),
+    radial-gradient(ellipse at 58% 118%, #5e80bd 4%, var(--sky) 45%, #040917 94%);
+}
+canvas { display: block; width: 100%; height: 100% }

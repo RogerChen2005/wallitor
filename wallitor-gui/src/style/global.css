@@ -186,6 +186,10 @@ h2 {
   margin: 0;
 }
 
+.wallitor-drawer .wallpaper-details-body {
+  padding-bottom: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -8,7 +8,7 @@ import { layout, reasons } from '@/ts/status'
 import { isGroup } from '@/store/displays'
 import WallpaperCover from './WallpaperCover.vue'
 
-defineProps<{ disabled: boolean }>()
+defineProps<{ disabled: boolean; docked?: boolean }>()
 const store = useWallpaperStore()
 const visible = ref(false)
 const saving = ref(false)
@@ -86,7 +86,34 @@ function choose(id: string) {
 </script>
 
 <template>
+  <section v-if="docked" class="docked">
+    <div class="summary">
+      <h2>{{ t('screenMap') }}</h2>
+      <button :title="hint" :class="{ paused: paused.length }" @click="visible = true">
+        {{ status }} <ChevronRight :size="14" />
+      </button>
+    </div>
+    <div v-if="screens.length" class="desktop">
+      <button
+        v-for="screen in screens"
+        :key="screen.id"
+        class="monitor"
+        :class="{ selected: screen.selected }"
+        :style="screen.position"
+        :disabled="disabled"
+        :title="screen.label"
+        :aria-label="screen.label"
+        @click="choose(screen.id)"
+      >
+        <WallpaperCover v-if="screen.cell" :cell="screen.cell" />
+        <b>{{ screen.number }}</b>
+      </button>
+    </div>
+    <p v-else>{{ t('noDisplays') }}</p>
+    <small v-if="paused.length" class="paused">{{ paused[0].reasons[0]?.text }}</small>
+  </section>
   <button
+    v-else
     class="status"
     :class="{ paused: paused.length }"
     :title="hint"
@@ -196,6 +223,41 @@ function choose(id: string) {
 </template>
 
 <style scoped>
+.docked {
+  padding: 14px 0;
+  border: 0;
+  border-bottom: 1px solid var(--bd-color);
+}
+.docked .desktop {
+  max-width: 220px;
+  margin: 10px auto 0;
+}
+.docked .monitor b {
+  width: 22px;
+  height: 22px;
+  font-size: 14px;
+}
+.docked .summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.summary h2 {
+  font-size: 15px;
+  flex: none;
+}
+.summary button {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+}
+.summary svg {
+  vertical-align: middle;
+}
+
 .status,
 .name,
 .row,

@@ -10,6 +10,7 @@
     "core:event:allow-unlisten",
     "core:event:allow-emit-to",
     "dialog:allow-open",
+    "dialog:allow-save",
     "core:webview:allow-create-webview-window",
     "core:window:allow-get-all-windows",
     "core:window:allow-destroy",

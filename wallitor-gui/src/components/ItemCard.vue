@@ -1,11 +1,19 @@
 <template>
-  <article class="item-card" :class="{ current }" @contextmenu.prevent="menu">
+  <article
+    class="item-card"
+    :class="{ current, picked, selecting }"
+    @contextmenu.prevent="menu"
+    @keydown.shift.f10.prevent="menu"
+    @keydown.context-menu.prevent="menu"
+  >
     <button
       class="card-body"
       :title="cell.config.name"
       :aria-label="cell.config.name"
       :disabled="disabled"
+      :aria-pressed="picked"
       @click="emit('open')"
+      @dblclick="!selecting && !current && emit('apply')"
     >
       <WallpaperCover :cell="cell" />
       <span class="badges">
@@ -20,9 +28,11 @@
         <span v-else-if="cell.config.info.media_type === 'html'" class="html-badge">HTML</span>
         <span v-else class="html-badge">{{ t('video') }}</span>
       </span>
-      <span class="item-card-title">{{ cell.config.name }}</span>
+      <span v-if="selecting" class="pickmark"><Check v-if="picked" /></span
+      ><span class="item-card-title">{{ cell.config.name }}</span>
     </button>
     <button
+      v-if="!selecting"
       class="favorite"
       :class="{ marked: cell.config.favorite }"
       :aria-pressed="!!cell.config.favorite"
@@ -34,6 +44,7 @@
       <Star :size="16" :fill="cell.config.favorite ? 'currentColor' : 'none'" />
     </button>
     <button
+      v-if="!selecting"
       class="options"
       :aria-label="t('actionsFor', { name: cell.config.name })"
       :title="t('more')"
@@ -42,7 +53,7 @@
     >
       <Ellipsis :size="20" />
     </button>
-    <div class="actions">
+    <div v-if="!selecting" class="actions">
       <button
         v-if="canQueue"
         class="queue-button"
@@ -80,6 +91,8 @@ import type { Cell } from '@/ts/types'
 
 const props = defineProps<{
   cell: Cell
+  picked?: boolean
+  selecting?: boolean
   current: boolean
   playingOn: string
   target: string
@@ -111,9 +124,14 @@ const queueLabel = computed(() =>
   })
 )
 
-function menu(event: MouseEvent) {
+function menu(event: MouseEvent | KeyboardEvent) {
+  if (props.selecting) return
   const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  emit('menu', event.clientX || bounds.left, event.clientY || bounds.bottom)
+  emit(
+    'menu',
+    ('clientX' in event && event.clientX) || bounds.left,
+    ('clientY' in event && event.clientY) || bounds.bottom
+  )
 }
 </script>
 
@@ -133,7 +151,23 @@ function menu(event: MouseEvent) {
   box-shadow: 0 6px 18px rgb(12 30 58 / 18%);
 }
 
-.item-card.current {
+.pickmark {
+  position: absolute;
+  z-index: 2;
+  right: 12px;
+  top: 12px;
+  width: 23px;
+  height: 23px;
+  display: grid;
+  place-items: center;
+  border: 1px solid white;
+  border-radius: 7px;
+  background: rgb(10 20 34 / 55%);
+}
+.picked .pickmark {
+  background: #1567c6;
+}
+.item-card.picked {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

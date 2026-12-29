@@ -18,7 +18,11 @@ import { recordDiagnostic } from '@/ts/diagnostics'
 setLucideProps({ size: 16, strokeWidth: 1.6, nonScalingStroke: true })
 const theme = window.matchMedia('(prefers-color-scheme: dark)')
 const store = useWallpaperStore()
+import { startAgent } from '@/ts/agent'
+import { canRestart } from '@/ts/operations'
+
 useTray()
+onUnmounted(startAgent())
 const displayListener = listen('wallitor:display-change', () => store.displayChanged(), {
   target: 'main'
 })
@@ -83,7 +87,20 @@ onUnmounted(() => {
 <template>
   <ElConfigProvider :locale="locale === 'en' ? en : zhCN">
     <TitleBar />
-    <UpdateNotice v-if="store.settingsReady" :automatic="store.settings.check_updates" />
+    <UpdateNotice
+      v-if="store.settingsReady"
+      :automatic="store.settings.check_updates"
+      :silent="!!store.settings.silent_update"
+      :idle="
+        canRestart &&
+        !store.busy &&
+        !store.loading &&
+        !store.updating &&
+        !store.applying &&
+        !store.queueBusy &&
+        !store.layoutSaveFailed
+      "
+    />
     <section v-if="settingsError" class="settings-error" role="alert">
       <span>{{ t('settingsUnavailable') }} {{ settingsError }}</span>
       <ElButton size="small" :disabled="restoring" @click="loadSettings()">{{

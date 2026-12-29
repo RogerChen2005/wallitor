@@ -29,5 +29,9 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let icon = app.default_window_icon().ok_or("No application icon")?;
     win.set_icon(icon.clone())?;
     crate::tray::install(app, icon.clone())?;
+    crate::agent::start(app.handle().clone())?;
+    if !std::env::args_os().any(|arg| arg == "--tray" || arg == "--wallitor-update-tray") {
+        win.show()?;
+    }
     Ok(())
 }

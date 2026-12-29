@@ -4,9 +4,30 @@
   const schedule = window.requestAnimationFrame.bind(window)
   const cancel = window.cancelAnimationFrame.bind(window)
   const frames = new Map()
+  // The encoded attribute is data, never inserted into a script literal.
+  let params = JSON.parse(decodeURIComponent(document.currentScript.dataset.params || '{}'))
+  function publishParams() {
+    window.dispatchEvent(new CustomEvent('wallitor:params', { detail: params }))
+  }
   let id = 0
   let handle
   let paused = false
+  let customTrail = false
+  function publishCursor(detail) {
+    window.dispatchEvent(new CustomEvent('wallitor:cursor', { detail }))
+  }
+  // The parent receives this document's port at readiness. Only an explicit
+  // per-wallpaper opt-in enables custom trail events on this private channel.
+  const channel = window.MessageChannel && new window.MessageChannel()
+  if (channel) {
+    channel.port1.onmessage = ({ data: { type, detail } }) => {
+      if (type === 'wallitor:trail') {
+        if (customTrail && !detail) publishCursor(null)
+        customTrail = detail?.kind === 'custom'
+        window.dispatchEvent(new CustomEvent(type, { detail }))
+      } else if (type === 'wallitor:cursor' && customTrail && !paused) publishCursor(detail)
+    }
+  }
   let animations = []
   let interval = 0
   let nextFrame = 0
@@ -57,6 +78,11 @@
   }
   window.addEventListener('message', ({ source, data }) => {
     if (source !== parent) return
+    if (data?.type === 'wallitor:params') {
+      params = data.params
+      publishParams()
+      return
+    }
     if (data?.type === 'wallitor:fps') {
       setFps(data.fps)
       return
@@ -66,6 +92,7 @@
     if (paused === shouldPause) return
     paused = shouldPause
     if (paused) {
+      if (customTrail) publishCursor(null)
       stop()
       animations = document.getAnimations().filter((animation) => animation.playState === 'running')
       for (const animation of animations) animation.pause()
@@ -84,7 +111,14 @@
   window.addEventListener(
     'load',
     () => {
-      schedule(() => parent.postMessage(failed ? 'wallitor:failed' : 'wallitor:ready', '*'))
+      schedule(() => {
+        publishParams()
+        parent.postMessage(
+          failed ? 'wallitor:failed' : 'wallitor:ready',
+          '*',
+          channel && !failed ? [channel.port2] : []
+        )
+      })
     },
     { once: true }
   )

@@ -5,6 +5,7 @@ import type { Cell, PlaybackLayout, Settings } from '@/ts/types'
 import { recordDiagnostic } from '@/ts/diagnostics'
 import {
   AUTO_PAUSE,
+  OPTIONS,
   wallpaperId,
   type Display,
   type PausePolicy,
@@ -79,7 +80,10 @@ export function createDesktop(
         ...source,
         config: {
           ...source.config,
-          option: { mute: source.config.info.media_type === 'html' || item.mute }
+          option: {
+            ...source.config.option,
+            mute: source.config.info.media_type === 'html' || item.mute
+          }
         }
       }
       if (isGroup(target)) assigned.clear()
@@ -156,6 +160,22 @@ export function createDesktop(
       .join(locale.value === 'en' ? ', ' : '、')
   }
 
+  async function setStyle(path: string, option: Cell['config']['option'], save = false) {
+    const update = (item: Cell) => {
+      if (save && item.path === path)
+        item.config.option = { ...option, mute: item.config.option.mute }
+    }
+    if (mirror.value) update(mirror.value)
+    assigned.forEach(update)
+    await Promise.all(
+      [...active].map(async ([id, item]) => {
+        if (item.path !== path) return
+        update(item)
+        await emitTo(playerLabel(id), OPTIONS, { id: wallpaperId(path), option })
+      })
+    )
+  }
+
   async function setPolicy(value: PausePolicy) {
     const results = await Promise.allSettled(
       [...active.keys()].map((id) => emitTo(playerLabel(id), AUTO_PAUSE, value))
@@ -226,7 +246,9 @@ export function createDesktop(
 
   function copyFor(display: Display, cell: Cell): Cell {
     // Avoid multiple audio tracks when showing the same video on several screens.
-    return display.primary ? cell : { ...cell, config: { ...cell.config, option: { mute: true } } }
+    return display.primary
+      ? cell
+      : { ...cell, config: { ...cell.config, option: { ...cell.config.option, mute: true } } }
   }
 
   async function showAll(cell: Cell) {
@@ -401,6 +423,7 @@ export function createDesktop(
     isPlaying,
     playingOn,
     setPolicy,
+    setStyle,
     apply,
     applyQueued,
     stop,

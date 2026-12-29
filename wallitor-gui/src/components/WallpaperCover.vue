@@ -1,9 +1,29 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import type { Cell } from '@/ts/types'
 import landscape from '@/assets/landscape.svg'
 
 const props = defineProps<{ cell: Cell }>()
+import { loadCover } from '@/ts/covers'
+const image = ref<HTMLImageElement>()
+const visible = ref(false)
+let observer: IntersectionObserver | undefined
+onMounted(() => {
+  observer = new IntersectionObserver(
+    ([entry]) => {
+      visible.value = !!entry?.isIntersecting
+    },
+    { rootMargin: '140px' }
+  )
+  if (image.value) observer.observe(image.value)
+})
+onBeforeUnmount(() => observer?.disconnect())
+watch(
+  () => [visible.value, props.cell],
+  () => {
+    if (visible.value) void loadCover(props.cell)
+  }
+)
 const failed = ref(false)
 watch(
   () => props.cell.img,
@@ -28,8 +48,14 @@ const fallbackStyle = computed(() => {
 </script>
 
 <template>
-  <img v-if="cell.img && !failed" :src="cell.img" loading="lazy" alt="" @error="failed = true" />
-  <img v-else :src="landscape" :style="fallbackStyle" alt="" />
+  <img
+    ref="image"
+    :src="cell.img && !failed ? cell.img : landscape"
+    :style="!cell.img || failed ? fallbackStyle : undefined"
+    loading="lazy"
+    alt=""
+    @error="failed = true"
+  />
 </template>
 
 <style scoped>

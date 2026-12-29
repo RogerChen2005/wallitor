@@ -1,4 +1,17 @@
+import type { Personalization } from './personalization'
+
+export interface WallpaperProperty {
+  label: string
+  type: 'range' | 'toggle' | 'select' | 'color'
+  default: number | boolean | string
+  min?: number
+  max?: number
+  step?: number
+  options?: string[]
+}
 export interface wpConfig {
+  folder?: string
+  properties?: Record<string, WallpaperProperty>
   favorite?: boolean
   tags?: string[]
   name: string
@@ -12,10 +25,11 @@ export interface Info {
   created: number
   entry_point: string
 }
-export interface Option {
+export interface Option extends Personalization {
   mute: boolean
 }
 export interface Cell {
+  cover?: string
   img: string
   path: string
   config: wpConfig
@@ -58,6 +72,8 @@ export interface EditInfo {
 }
 
 export interface RotationQueue {
+  mode?: 'sequential' | 'shuffle' | 'schedule'
+  times?: Record<string, string>
   ids: string[]
   interval: number
   enabled: boolean
@@ -68,6 +84,8 @@ export type Language = 'zh-CN' | 'en'
 export type PlaybackLayout = Record<string, { id: string; mute: boolean }>
 
 export interface Settings {
+  silent_update?: boolean
+  shortcuts?: Partial<Record<'pause' | 'mute' | 'next' | 'open', string>>
   language: Language
   title_bar: 'win' | 'mac'
   auto_start: boolean

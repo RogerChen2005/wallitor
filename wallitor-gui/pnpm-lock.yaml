@@ -23,6 +23,9 @@ importers:
       element-plus:
         specifier: ^2.14.10
         version: 2.14.10(vue@3.5.48(typescript@6.0.3))
+      es-module-lexer:
+        specifier: 2.3.2
+        version: 2.3.2
       pinia:
         specifier: ^4.1.1
         version: 4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3))

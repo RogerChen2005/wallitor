@@ -13,6 +13,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted)
     runs-on: windows-2022
     timeout-minutes: 60
+    env:
+      TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
     outputs:
       commit: ${{ steps.tag.outputs.commit }}
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
@@ -72,9 +74,89 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  release:
+  # This job does not check out the repository, run build scripts or execute
+  # any downloaded package. Only the pinned signer receives the environment key.
+  sign:
     needs: package
-    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted && vars.TAURI_UPDATER_PUBLIC_KEY != ''
+    environment: wallitor-updater
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      artifact-id: ${{ steps.signature.outputs.artifact-id }}
+    steps:
+      - name: Verify the release commit was merged into main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILT_COMMIT: ${{ needs.package.outputs.commit }}
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$GITHUB_REF_NAME" --jq '.sha')
+          [[ "$current" == "$BUILT_COMMIT" ]]
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BUILT_COMMIT...main" --jq '.status')
+          [[ "$status" == identical || "$status" == ahead ]]
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          merge-multiple: true
+          path: assets
+      - name: Check the installer and fetch the pinned Tauri signer
+        run: |
+          set -euo pipefail
+          (cd assets && sha256sum "Wallitor_${GITHUB_REF_NAME}_amd64-setup.exe" "Wallitor_${GITHUB_REF_NAME}_amd64.zip" | diff -u SHA256SUMS.txt -)
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o signer.tgz https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-x86_64-unknown-linux-gnu.tgz
+          echo 'a7ce5f42f83c7c6d943b64497969a36d496ca7a10f5be1c4e231e4c29684a245  signer.tgz' | sha256sum -c -
+          tar -xzf signer.tgz
+          ./cargo-tauri signer sign --help | grep -q -- '--app-version'
+      - name: Sign the NSIS installer with its version
+        id: signer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            echo "::warning::No updater signing key. Only manual downloads will be published."
+            exit 0
+          fi
+          "$RUNNER_TEMP/cargo-tauri" signer sign --app-version "$GITHUB_REF_NAME" \
+            "assets/Wallitor_${GITHUB_REF_NAME}_amd64-setup.exe" >/dev/null
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: Verify signature with the embedded public key and generate the update manifest
+        if: steps.signer.outputs.signed == 'true'
+        env:
+          PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o minisign.tgz https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-linux.tar.gz
+          echo 'a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d  minisign.tgz' | sha256sum -c -
+          tar -xzf minisign.tgz minisign-linux/x86_64/minisign
+          tag="$GITHUB_REF_NAME"
+          installer="Wallitor_${tag}_amd64-setup.exe"
+          printf '%s' "$PUBLIC_KEY" | base64 -d > "$RUNNER_TEMP/wallitor.pub"
+          base64 -d "assets/$installer.sig" > "$RUNNER_TEMP/installer.minisig"
+          ./minisign-linux/x86_64/minisign -Vm "assets/$installer" -p "$RUNNER_TEMP/wallitor.pub" -x "$RUNNER_TEMP/installer.minisig"
+          [[ "$(awk -F '\t' '/^trusted comment:/ {print $NF}' "$RUNNER_TEMP/installer.minisig")" == "version:$tag" ]]
+          mkdir signed
+          cp "assets/$installer.sig" signed/
+          jq -n --arg version "$tag" --arg signature "$(cat "assets/$installer.sig")" \
+            --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/$installer" \
+            '{version:$version, platforms:{"windows-x86_64":{signature:$signature, url:$url}}}' > signed/latest.json
+      - uses: actions/upload-artifact@v7
+        id: signature
+        if: steps.signer.outputs.signed == 'true'
+        with:
+          name: Wallitor-updater-${{ github.sha }}
+          path: signed/*
+          if-no-files-found: error
+
+  release:
+    needs: [package, sign]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      github.event.created && !github.event.deleted && needs.package.result == 'success' &&
+      (needs.sign.result == 'success' || needs.sign.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -86,12 +168,19 @@ jobs:
           artifact-ids: ${{ needs.package.outputs.artifact-id }}
           merge-multiple: true
           path: assets
+      - uses: actions/download-artifact@v8
+        if: needs.sign.outputs.artifact-id != ''
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact-id }}
+          merge-multiple: true
+          path: signed
       - name: Publish the verified Windows packages
         working-directory: assets
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           BUILT_COMMIT: ${{ needs.package.outputs.commit }}
+          SIGNATURE_ID: ${{ needs.sign.outputs.artifact-id }}
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
@@ -109,5 +198,9 @@ jobs:
             echo "::notice::Release $tag already exists. Leaving its assets unchanged."
             exit 0
           fi
-          gh release create "$tag" "$installer" "$portable" SHA256SUMS.txt \
+          files=("$installer" "$portable" SHA256SUMS.txt)
+          if [[ -n "$SIGNATURE_ID" ]]; then
+            files+=("../signed/$installer.sig" ../signed/latest.json)
+          fi
+          gh release create "$tag" "${files[@]}" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Wallitor $tag"

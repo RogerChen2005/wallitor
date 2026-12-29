@@ -28,9 +28,22 @@ pub async fn del_folder(id: String) -> Result<bool, String> {
 
 #[derive(Serialize, Deserialize)]
 struct RotationQueue {
+    #[serde(default)]
+    mode: QueueMode,
+    #[serde(default)]
+    times: BTreeMap<String, String>,
     ids: Vec<String>,
     interval: u16,
     enabled: bool,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum QueueMode {
+    #[default]
+    Sequential,
+    Shuffle,
+    Schedule,
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -57,6 +70,8 @@ pub struct Settings {
     restore_wallpapers: bool,
     last_playback: BTreeMap<String, SavedWallpaper>,
     check_updates: bool,
+    silent_update: bool,
+    shortcuts: BTreeMap<String, String>,
     auto_pause: bool,
     pause_fullscreen: bool,
     pause_battery: bool,
@@ -75,6 +90,8 @@ impl Default for Settings {
             restore_wallpapers: true,
             last_playback: BTreeMap::new(),
             check_updates: true,
+            silent_update: false,
+            shortcuts: BTreeMap::new(),
             auto_pause: true,
             pause_fullscreen: true,
             pause_battery: false,
@@ -102,6 +119,29 @@ impl Settings {
         }
         if !matches!(self.fps_limit, 0 | 15 | 24 | 30 | 60) {
             return Err("wallitor:badFps".into());
+        }
+        for queue in self
+            .queues
+            .values()
+            .filter(|q| matches!(q.mode, QueueMode::Schedule))
+        {
+            let mut used = std::collections::HashSet::new();
+            for id in &queue.ids {
+                let time = queue.times.get(id).ok_or("wallitor:badSchedule")?;
+                if time.len() != 5
+                    || chrono::NaiveTime::parse_from_str(time, "%H:%M").is_err()
+                    || !time.bytes().enumerate().all(|(i, b)| {
+                        if i == 2 {
+                            b == b':'
+                        } else {
+                            b.is_ascii_digit()
+                        }
+                    })
+                    || !used.insert(time)
+                {
+                    return Err("wallitor:badSchedule".into());
+                }
+            }
         }
         if self
             .queues
@@ -202,6 +242,21 @@ pub async fn reset_invalid_settings() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validates_daily_schedule_and_defaults_to_opt_in_updates() {
+        let mut settings=parse_settings(br#"{"queues":{"all":{"ids":["a","b"],"enabled":true,"interval":15,"mode":"schedule","times":{"a":"00:00","b":"18:30"}}}}"#).unwrap();
+        assert!(!settings.silent_update);
+        for invalid in ["00:00", "23:60", "24:01", "3:50", ""] {
+            settings
+                .queues
+                .get_mut("all")
+                .unwrap()
+                .times
+                .insert("b".into(), invalid.into());
+            assert_eq!(settings.validate(), Err("wallitor:badSchedule".into()));
+        }
+    }
 
     #[test]
     fn upgrades_old_preferences_and_remembers_layout_and_update_opt_out() {
@@ -311,6 +366,8 @@ mod tests {
         settings.queues.insert(
             device.into(),
             RotationQueue {
+                mode: QueueMode::Sequential,
+                times: BTreeMap::new(),
                 ids: vec!["123".into(), "456".into()],
                 interval: 30,
                 enabled: true,
