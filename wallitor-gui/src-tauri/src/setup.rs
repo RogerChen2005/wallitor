@@ -8,7 +8,7 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
-pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
+pub fn init(app: &mut App, tray: bool) -> Result<(), Box<dyn std::error::Error>> {
     let win = app.get_webview_window("main").ok_or("No main window")?;
     crate::display_events::watch(&win);
     // Alt+F4 and taskbar Close must preserve the webview that owns the queues.
@@ -30,7 +30,7 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     win.set_icon(icon.clone())?;
     crate::tray::install(app, icon.clone())?;
     crate::agent::start(app.handle().clone())?;
-    if !std::env::args_os().any(|arg| arg == "--tray" || arg == "--wallitor-update-tray") {
+    if !tray {
         win.show()?;
     }
     Ok(())

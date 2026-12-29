@@ -41,6 +41,8 @@ jobs:
         with:
           node-version: 24
       - uses: microsoft/setup-msbuild@v2
+      - name: Refresh stable Rust for Windows handle inheritance support
+        run: rustup update stable --no-self-update
       - name: Install pinned frontend tools
         run: |
           $pnpmVersion = (Get-Content -Raw package.json | ConvertFrom-Json).packageManager

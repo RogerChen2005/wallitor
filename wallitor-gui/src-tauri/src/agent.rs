@@ -1,7 +1,6 @@
 //! One local CLI command at a time. Rust owns all file operations. Only the
 //! existing main WebView can select the playback target and confirm success.
 use crate::handler::wallpaper::library;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::{mpsc, Mutex};
@@ -10,33 +9,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 mod cli;
 mod pipe;
-pub use cli::run_cli;
-
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
-#[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
-enum Command {
-    List,
-    Displays,
-    Import {
-        path: String,
-        name: Option<String>,
-        description: String,
-        tags: Vec<String>,
-        cover: Option<String>,
-    },
-    Update {
-        id: String,
-        path: String,
-    },
-    Apply {
-        id: String,
-        display: Option<String>,
-    },
-    Export {
-        id: String,
-        path: String,
-    },
-}
+pub(super) use cli::run_cli;
+use cli::Command;
 
 #[derive(Default)]
 pub struct Mailbox(Mutex<Option<Pending>>);

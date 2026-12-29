@@ -1,22 +1,19 @@
 [package]
 name = "wallitor-gui"
 version = "1.3.0"
-default-run = "wallitor-gui"
 description = "Dynamic video and HTML wallpapers for Windows"
 edition = "2021"
+rust-version = "1.101"
 
 [lib]
 name = "wallitor_gui_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
-[[bin]]
-name = "wallitor-cli"
-path = "src/bin/wallitor-cli.rs"
-
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
+clap = { version = "4", default-features = false, features = ["derive", "std", "help", "usage", "error-context"] }
 regex = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 tauri = { version = "2.13.1", features = ["tray-icon"] }
@@ -36,6 +33,7 @@ windows-sys = { version = "0.101.0", features = [
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
+    "Win32_System_Console",
     "Win32_System_IO",
     "Win32_System_Pipes",
     "Win32_System_Registry",

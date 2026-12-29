@@ -10,6 +10,7 @@ use std::{
     os::windows::{
         fs::OpenOptionsExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        process::CommandExt,
     },
     path::PathBuf,
     process::Stdio,
@@ -92,15 +93,11 @@ fn user_sid(process: HANDLE) -> io::Result<String> {
     }
 }
 
-fn gui_path() -> io::Result<PathBuf> {
-    Ok(std::env::current_exe()?.with_file_name("wallitor-gui.exe"))
-}
-
 fn endpoint() -> io::Result<(String, String)> {
     // SAFETY: the current process pseudo handle is valid and is never closed.
     let sid = user_sid(unsafe { GetCurrentProcess() })?;
     let mut hash = DefaultHasher::new();
-    gui_path()?
+    std::env::current_exe()?
         .canonicalize()?
         .to_string_lossy()
         .to_lowercase()
@@ -170,7 +167,7 @@ fn verify_server(pipe: &File, sid: &str) -> io::Result<()> {
         ))?;
         let actual = PathBuf::from(String::from_utf16_lossy(&path[..length as usize]));
         if user_sid(process.as_raw_handle())? != sid
-            || actual.canonicalize()? != gui_path()?.canonicalize()?
+            || actual.canonicalize()? != std::env::current_exe()?.canonicalize()?
         {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -298,8 +295,11 @@ pub(super) fn request(command: &Command) -> io::Result<Value> {
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 if !started {
-                    std::process::Command::new(gui_path()?)
+                    // Redirecting stdio alone leaves the CLI's original
+                    // inheritable pipe handles open for the tray's lifetime.
+                    std::process::Command::new(std::env::current_exe()?)
                         .arg("--tray")
+                        .inherit_handles(false)
                         .stdin(Stdio::null())
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())
@@ -311,7 +311,10 @@ pub(super) fn request(command: &Command) -> io::Result<Value> {
             Err(e) => return Err(e),
         }
         if Instant::now() >= deadline {
-            return Err(io::Error::new(io::ErrorKind::TimedOut,"Wallitor is busy or another installation is running. Use the CLI beside the running app."));
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Wallitor is busy or another installation is running. Run the command with the same executable as the running app.",
+            ));
         }
         thread::sleep(Duration::from_millis(100));
     }

@@ -5,7 +5,41 @@ description: Create, validate, import, update, apply and export local Wallitor w
 
 # Wallitor
 
-Use `wallitor-cli.exe` from the same installation as `wallitor-gui.exe`. In an installed or portable copy, this skill lives in `skills/wallitor/` relative to the application directory. Resolve the CLI two directories above this file. If the skill was copied elsewhere, use a known installation path or locate the CLI on PATH. Run `--help` to verify the version. Quote Windows paths and pass each argument separately.
+Wallitor 1.3 integrates the CLI into `wallitor-gui.exe`. In an installed or portable copy, resolve `..\..\wallitor-gui.exe` relative to the directory containing this `SKILL.md`. If the skill was copied elsewhere, use the known installation path. When Wallitor is running, use the exact executable from that installation.
+
+## Run a command
+
+Pass the subcommand directly to `wallitor-gui.exe`. Running it without arguments opens the main window. The `--tray` flag starts the tray app. For automation, start with `--help` and read `version` and `usage`. Check `<command> --help` (for example, `import --help` or `help import`) for the installed version's options. Help, `--version` and `validate` run offline without starting the GUI. Other commands reuse the app or launch the same executable with `--tray`. Normal startup settings, including restoring playback and rotation, still apply.
+
+Invoke the executable directly with one argument per list element. Capture stdout as UTF-8 and parse one JSON object. Check both the exit code and `ok`. Surface `error` on failure and any `warning` on success. The optional trailing `--json` flag gives the same output. For example, run this Python snippet from the application directory.
+
+```python
+import json
+import subprocess
+from pathlib import Path
+
+exe = Path("wallitor-gui.exe").resolve(strict=True)
+
+def wallitor(*args):
+    result = subprocess.run([exe, *args], capture_output=True, encoding="utf-8")
+    reply = json.loads(result.stdout)
+    if result.returncode != 0 or not reply.get("ok"):
+        raise RuntimeError(reply.get("error") or result.stderr)
+    return reply
+
+info = wallitor("--help")
+print(info["version"], info["usage"])
+print(wallitor("import", "--help")["usage"])
+```
+
+In PowerShell, pipe the result to `ConvertFrom-Json` so the shell waits for the command and captures stdout. Check `$LASTEXITCODE` and `$reply.ok`. `Start-Process -Wait` can keep waiting for the tray process to exit.
+
+```powershell
+$exe = (Resolve-Path .\wallitor-gui.exe).Path
+$reply = & $exe list | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$reply.ok) { throw $reply.error }
+$reply.items
+```
 
 ## Author a page
 
@@ -24,7 +58,7 @@ Start with a dedicated directory containing `index.html` at its root. Place cont
 
 ## Use the library
 
-Every command writes one JSON object. Check the exit code, `ok`, `error` and optional `warning`. When writing from PowerShell, pipe output to `ConvertFrom-Json`. Use the CLI for all library changes. Never edit `resource`, `settings.json`, or internal IDs directly.
+Use the built-in commands for all library changes. Never edit `resource`, `settings.json`, or internal IDs directly.
 
 An agent sandbox can restrict local named pipes even for the same user. Keep authoring and validation local. For a requested library operation that cannot access the pipe, use the agent's normal approval flow for that specific CLI call. Keep the Windows user and the app's permissions unchanged.
 

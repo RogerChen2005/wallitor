@@ -98,13 +98,27 @@ Enlarge the window to keep the display map and wallpaper details on the right. S
 - Cursor trails default to off. Light, Stardust and Fireflies use up to 30 desktop samples per second and stop sampling on pause. Only HTML wallpapers with **Drawn by wallpaper** (`custom`) explicitly enabled receive pointer coordinates. Shared packages require a fresh opt-in. See [personalization and HTML events](docs/personalization.md).
 - Select multiple items to favorite, move into logical folders or add to a queue. Choose sequential, shuffle or daily schedules in local time. Global shortcuts can show Wallitor, pause or resume, mute or skip.
 
-### HTML projects, local agents and sharing
+### HTML projects
 
 Choose **HTML folder** and select a directory containing `index.html`. Use relative links to local CSS, JavaScript, images and fonts. Keep at most 256 files, 20 MiB each and 50 MiB total. Selecting just `index.html` imports only that file. Try the [Comet project](skills/wallitor/templates/comet/) or [standalone template](skills/wallitor/templates/wallpaper.html).
 
 Pages run in a sandbox that blocks external requests, including `fetch` and XHR even for local data. Embed data in HTML or scripts. Design for a non-interactive desktop. Wallitor suspends animation frame callbacks and running CSS animations on pause. Handle `wallitor:pause` and `wallitor:resume` on `window` for your own timers and reset elapsed time on resume.
 
-Both packages include `wallitor-cli.exe` and an [agent skill](skills/wallitor/SKILL.md). A local agent can validate offline, import a copy and update it by ID. HTML revisions take effect on the next `apply`. Stop active videos before replacing them. See the [CLI guide](docs/agent.md) and [`.wallitor` package format](docs/wallpaper-package.md) to share assets, custom covers and effects.
+### Command line and local agents
+
+Both packages use **one executable**, `wallitor-gui.exe`. Run it without arguments to open the main window, with `--tray` to start in the tray, or with a command to get one UTF-8 JSON object. In PowerShell, open the application directory and pipe the result to `ConvertFrom-Json` so the shell waits for the command and captures its output.
+
+```powershell
+$exe = (Resolve-Path .\wallitor-gui.exe).Path
+(& $exe --help | ConvertFrom-Json).usage
+(& $exe import --help | ConvertFrom-Json).usage
+& $exe validate .\skills\wallitor\templates\comet | ConvertFrom-Json
+& $exe list | ConvertFrom-Json
+```
+
+`--help`, `--version` and `validate` work offline without opening the GUI. `list`, `displays`, `import`, `update`, `apply` and `export` use the running app or start the same executable with `--tray`. If Wallitor is running, use the executable from that installation. A failed command returns a nonzero exit code and `ok: false`.
+
+Give a local agent the bundled [skill](skills/wallitor/SKILL.md) to import a copy and update it by ID. HTML revisions take effect on the next `apply`. Stop active videos before replacing them. See the [CLI guide](docs/agent.md) and [`.wallitor` package format](docs/wallpaper-package.md) to share assets, custom covers and effects.
 
 ### Download progress and automatic updates
 
@@ -116,7 +130,7 @@ Upgrade from 1.2.2 manually once. A per-user installation with an updater verifi
 
 ## Build on Windows x64
 
-Install Visual Studio 2022 with Desktop development with C++ (v143 and Windows SDK), stable Rust for MSVC, WebView2 Runtime, Node.js 24 and the pnpm version pinned in [package.json](wallitor-gui/package.json). From the repository root in Developer PowerShell for Visual Studio, build the GUI, CLI and native DLL.
+Install Visual Studio 2022 with Desktop development with C++ (v143 and Windows SDK), Rust 1.101 or later for MSVC, WebView2 Runtime, Node.js 24 and the pnpm version pinned in [package.json](wallitor-gui/package.json). From the repository root in Developer PowerShell for Visual Studio, build the app with its integrated CLI and the native DLL.
 
 ```powershell
 msbuild wallitor-core\wallitor-core.sln /m /p:Configuration=Release /p:Platform=x64
@@ -144,9 +158,11 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 
 Before release, test desktop icon interaction, switching between HTML and video, failed switches, resuming after disabling auto-pause, and source preservation after stop and deletion. Test short and long sleep with a display reconnected during sleep in all three layouts. Change the primary display during unmuted mirroring and check audio moves with it. Ignore one of two maximized apps, verify the other still pauses playback, then remove the exception.
 
-**Actions → Build Windows packages → Run workflow** builds and checks the bilingual NSIS installer and portable ZIP, validates both HTML templates with the bundled CLI and produces `SHA256SUMS.txt`. Manual runs upload unsigned artifacts only, even for tags.
+**Actions → Build Windows packages → Run workflow** builds and checks the bilingual NSIS installer and portable ZIP, validates all bundled HTML templates with `wallitor-gui.exe validate` and produces `SHA256SUMS.txt`. Manual runs upload unsigned artifacts only, even for tags.
 
-To package locally after the release build, use PowerShell 7.2+ in `wallitor-gui` with 7-Zip installed under Program Files. The script needs a new work directory. Its `assets` folder contains the three distribution files. Both packages include the GUI, CLI, DLL, licenses, guides, skill and templates.
+Both packages use the directory mappings in [installer.conf.json](wallitor-gui/src-tauri/installer.conf.json). Files under `skills/wallitor/` and `docs/` are included recursively. Keep private files and drafts outside those directories.
+
+To package locally after the release build, use PowerShell 7.2+ in `wallitor-gui` with 7-Zip installed under Program Files. The script needs a new work directory. Its `assets` folder contains the three distribution files. Both packages include `wallitor-gui.exe`, `wallitor-core.dll`, licenses, guides, the agent skill and templates.
 
 ```powershell
 pnpm tauri bundle --bundles nsis --config src-tauri/installer.conf.json
@@ -168,6 +184,8 @@ git push origin refs/tags/1.3.0
 ```
 
 ## Contributing and licenses
+
+Follow the [development guidelines](AGENTS.md). For reusable features, prefer existing APIs and maintained libraries over hand-written implementations.
 
 Issues and pull requests are welcome. For playback problems include Windows and WebView2 versions, display layout, video format and reproduction steps. See the [native core and Rust migration assessment](docs/core-rust-assessment.md).
 

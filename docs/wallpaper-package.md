@@ -42,4 +42,11 @@ project/images/moon.png
 
 Version 2 accepts up to eight directory levels below `project/`. Assets can use CSS, JS, MJS, PNG, JPG, JPEG, WebP, GIF, AVIF, SVG, WOFF, WOFF2, TTF and OTF. Text files must be UTF-8. Paths must stay inside the project. Hidden paths and `node_modules` are excluded. Review **all** included files before sharing, even unused assets.
 
-In PowerShell, run `.\wallitor-cli.exe validate .\Moonlight.wallitor` from the application directory to check a package without rendering it. Import creates a fresh library entry and resets custom cursor access to off. Only preview or apply HTML from a trusted author. See [local agents and HTML controls](agent.md) for command examples.
+From the application directory in PowerShell, use the built-in `validate` command to check a package offline without opening the GUI or rendering the wallpaper.
+
+```powershell
+$exe = (Resolve-Path .\wallitor-gui.exe).Path
+& $exe validate .\Moonlight.wallitor | ConvertFrom-Json
+```
+
+Import creates a fresh library entry and resets custom cursor access to off. Only preview or apply HTML from a trusted author. See [local agents and HTML controls](agent.md) for command examples.

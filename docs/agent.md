@@ -1,27 +1,42 @@
 # 本地 Agent 与壁纸创作 / Local agents and wallpaper authoring
 
-Wallitor 1.3 的命令行工具与 GUI 放在同一目录。将 [SKILL.md](../skills/wallitor/SKILL.md) 提供给本地 Agent，或让它直接阅读这个文件。安装版和便携版中的路径相对于应用目录为 `skills/wallitor/SKILL.md`，同目录下的 [templates/wallpaper.html](../skills/wallitor/templates/wallpaper.html) 是可独立运行的示例。若把技能复制到其他位置，请保留模板目录，并告知 Agent 所用安装目录。
+Wallitor 1.3 的图形界面和命令行共用 `wallitor-gui.exe`。无参数时打开主窗口，`--tray` 启动到托盘。要调用命令行，直接在程序名后加子命令。
+
+将 [SKILL.md](../skills/wallitor/SKILL.md) 提供给本地 Agent，或让它直接阅读这个文件。安装版和便携版均将技能放在应用目录的 `skills/wallitor/SKILL.md`，同目录下的 [templates/wallpaper.html](../skills/wallitor/templates/wallpaper.html) 是可独立运行的示例。若把技能复制到其他位置，请保留模板目录，并告知 Agent 所用安装目录。
 
 > 在我的项目里写一份蓝调月夜的单页 HTML 壁纸，支持调节月光颜色、波速和星光。使用 Wallitor CLI 校验并添加到壁纸库，告诉我 ID，保留当前桌面。
 
-## 首次导入
+## 在 PowerShell 中查看命令
 
-在应用目录打开 PowerShell。以下示例在临时目录保留一份可编辑源文件，并将副本导入壁纸库。CLI 不会修改源文件。
+在应用目录打开 PowerShell。若 Wallitor 已运行，请使用该实例所在目录的 `wallitor-gui.exe`。通过管道读取结果，让 PowerShell 等待命令结束。`Start-Process -Wait` 可能会一直等到托盘子进程退出。
 
 ```powershell
-$cli = (Resolve-Path .\wallitor-cli.exe).Path
+$exe = (Resolve-Path .\wallitor-gui.exe).Path
+$info = & $exe --help | ConvertFrom-Json
+$info.version
+$info.usage
+(& $exe import --help | ConvertFrom-Json).usage
+```
+
+用 `--help` 查看当前版本支持的命令，用 `<命令> --help` 查看参数。例如 `import --help` 和 `help import` 都会返回导入用法。查看帮助、查询版本（`--version`）和 `validate` 均可离线运行，不启动图形界面。其他命令通过当前 Windows 用户的本地命名管道联系应用。若程序尚未运行，会自动用同一个 EXE 加 `--tray` 启动，并沿用启动恢复、轮换和更新设置。
+
+每条命令向标准输出写入一个 UTF-8 编码的 JSON 对象。成功时退出码为零且 `ok` 为 `true`。失败时退出码非零，`ok` 为 `false`，请查看 `error`。若终端中的中文显示异常，可先执行 `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`。
+
+## 首次导入
+
+继续使用上面的 PowerShell 会话。以下示例在临时目录保留一份可编辑源文件，并将副本导入壁纸库。导入不会修改源文件或主动更换桌面。
+
+```powershell
 $work = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("wallitor-" + [guid]::NewGuid()))
 $page = Join-Path $work.FullName "Blue Hour.html"
 Copy-Item .\skills\wallitor\templates\wallpaper.html -Destination $page
-$check = & $cli validate $page | ConvertFrom-Json
-if (!$check.ok) { throw $check.error }
-$wallpaper = & $cli import $page --name "Blue Hour" --tag "Night" | ConvertFrom-Json
-if (!$wallpaper.ok) { throw $wallpaper.error }
+$check = & $exe validate $page | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$check.ok) { throw $check.error }
+$wallpaper = & $exe import $page --name "Blue Hour" --tag "Night" | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$wallpaper.ok) { throw $wallpaper.error }
 $wallpaper
-& $cli list
+& $exe list | ConvertFrom-Json
 ```
-
-`validate` 可离线运行。其余操作通过当前 Windows 用户的本地命名管道联系应用。如果尚未运行，CLI 会尝试从同目录启动 Wallitor 到托盘。程序启动时会遵循用户已有的启动恢复、轮换和更新设置。若已运行其他安装目录的 Wallitor，请使用该目录内的 CLI。
 
 如果 Agent 沙盒限制了管道访问，仍可先在沙盒内完成创作和 `validate`。入库时请通过 Agent 的授权机制允许本次 CLI 操作，或在当前用户的 PowerShell 中运行相同命令。无需管理员权限。修改或应用前，请先保存正在编辑的参数并关闭模态对话框。
 
@@ -30,11 +45,14 @@ $wallpaper
 **视频**会分段读取文件。在任一显示器上仍然播放或暂停时，`update` 会拒绝替换它。请先在对应显示器上停止播放或切换到其他壁纸。启动恢复、切换或轮换进行中如提示忙碌，等操作结束后再试。单文件或目录 HTML 会在载入时保留内存副本，更新后会在下次应用时显示新内容。
 
 ```powershell
-& $cli update $wallpaper.id $page
-$screens = & $cli displays | ConvertFrom-Json
+$updated = & $exe update $wallpaper.id $page | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$updated.ok) { throw $updated.error }
+$updated
+$screens = & $exe displays | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$screens.ok) { throw $screens.error }
 $screens.targets
-# 确定要更换桌面时才执行下一行
-& $cli apply $wallpaper.id --display $screens.selected
+# 确定要更换当前选中屏幕的壁纸时，取消下一行的注释
+# & $exe apply $wallpaper.id --display $screens.selected | ConvertFrom-Json
 ```
 
 ## HTML 目录项目 / Local CSS and JavaScript
@@ -44,14 +62,14 @@ $screens.targets
 ```powershell
 $project = Join-Path $work.FullName "Comet"
 Copy-Item -LiteralPath .\skills\wallitor\templates\comet -Destination $project -Recurse
-$check = & $cli validate $project | ConvertFrom-Json
-if (!$check.ok) { throw $check.error }
+$check = & $exe validate $project | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$check.ok) { throw $check.error }
 $check.files
 $check.bytes
-$comet = & $cli import $project --name "Comet" | ConvertFrom-Json
-if (!$comet.ok) { throw $comet.error }
+$comet = & $exe import $project --name "Comet" | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$comet.ok) { throw $comet.error }
 # 编辑本地源文件后更新同一条目
-& $cli update $comet.id $project
+& $exe update $comet.id $project | ConvertFrom-Json
 ```
 
 Use a dedicated project directory with `index.html` at its root. Pass that directory to `validate`, `import` and `update`. Reference files relative to the page or stylesheet. Keep parameter declarations in `index.html`. For example, load `./style.css` and `./comet.js` with ordinary HTML tags.
@@ -67,13 +85,19 @@ Use a dedicated project directory with `index.html` at its root. Pass that direc
 
 ## CLI reference
 
-The CLI runs on Windows and ships beside the GUI. The bundled [skill](../skills/wallitor/SKILL.md) and [template](../skills/wallitor/templates/wallpaper.html) live under `skills/wallitor` relative to the executable. Validation operates offline. Other commands contact the user's local Wallitor process and can start it in the tray. Normal startup preferences still apply. Only `apply` explicitly changes the playback target.
+Run `wallitor-gui.exe <command> [arguments]` from the installation you use. Without arguments the same executable opens the main window. `--tray` starts the app in the tray. The bundled [skill](../skills/wallitor/SKILL.md) and [template](../skills/wallitor/templates/wallpaper.html) live under `skills/wallitor` relative to the executable.
 
-Each command emits one JSON object. The final `--json` flag is optional. A zero exit code and `ok: true` indicate success. Failures return a nonzero code and `error`. Keep IDs as opaque strings. A receipt with an ID and a refresh warning means the library write succeeded. Check the library before retrying a timed-out import.
+Start with `--help` to discover commands in the installed version. Read `usage` from `<command> --help` for the exact options. Help, `--version` and `validate` work offline without opening the GUI. Other commands connect to the user's running copy or start the same executable with `--tray`. Normal startup preferences still apply. Only `apply` explicitly changes the playback target.
+
+Each command emits one UTF-8 JSON object on stdout. The final `--json` flag is optional. In PowerShell, use a pipeline such as `& $exe list | ConvertFrom-Json` to wait for the command and capture its output. `Start-Process -Wait` can wait for the tray process too. Agents can invoke the executable directly and capture stdout as shown in the [Python example](../skills/wallitor/SKILL.md#run-a-command).
+
+A zero exit code and `ok: true` indicate success. Failures return a nonzero code, `ok: false` and `error`. Keep IDs as opaque strings. A receipt with an ID and a refresh warning means the library write succeeded. Check the library before retrying a timed-out import.
 
 | Command | Result and scope |
 | --- | --- |
-| `--help` | Version and available commands |
+| `--help` | `version` and `usage` listing the available commands |
+| `--version` | Installed version |
+| `<command> --help` or `help <command>` | Command-specific usage and options, e.g. `import --help` |
 | `validate <path>` | Offline content checks and parsed properties for a file or project directory. No JavaScript execution or codec test |
 | `list` | Library `items` with IDs, names, types, folders, tags and favorite flags, plus an unreadable count |
 | `displays` | Native display geometry, available `targets` and the selected ID |
@@ -117,8 +141,9 @@ Range controls default to a minimum of 0, maximum of 100 and step of 1. Colors u
 
 ```powershell
 $bundle = Join-Path $work.FullName "Blue Hour.wallitor"
-& $cli export $wallpaper.id $bundle
-& $cli validate $bundle
+$saved = & $exe export $wallpaper.id $bundle | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$saved.ok) { throw $saved.error }
+& $exe validate $bundle | ConvertFrom-Json
 ```
 
 `.wallitor` 打包一份媒体或整个 HTML 项目、可选自定义封面、名称、描述、标签和个性化选项。导入会创建新 ID，HTML 自定义鼠标拖尾需由用户重新开启。自动生成的视频封面、个人收藏、文件夹、队列、屏幕布局和本地路径不写入包。视频上限为 2 GiB，单文件 HTML 和封面各 20 MiB。发布前请检查媒体、目录资源、封面和文字本身是否含敏感信息。

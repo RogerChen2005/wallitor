@@ -98,13 +98,27 @@ Wallitor 每 10 秒及主窗口重新获得焦点时检查屏幕布局。休眠�
 - 鼠标拖尾默认关闭。流光、星尘和萤火每秒最多采样 30 次，暂停播放时停止采样。只有用户为 HTML 壁纸明确开启 **由壁纸绘制**（`custom`），页面才会收到鼠标坐标。导入分享包后需重新开启。详见[个性化与 HTML 事件](docs/personalization.md)。
 - 多选后可批量收藏、移入逻辑文件夹或加入队列。轮换支持顺序、随机和按每天的本地时间切换。全局快捷键可显示主窗口、暂停或恢复、静音或切换下一张。
 
-### HTML 项目、本地 Agent 与分享
+### HTML 项目
 
 选择 **HTML 文件夹**，指定包含 `index.html` 的目录。可用相对路径引用本地 CSS、JavaScript、图片和字体。含入口在内最多 256 个文件，单个不超过 20 MiB，总计不超过 50 MiB。单独选择 `index.html` 只会导入该文件。可试用 [Comet 目录项目](skills/wallitor/templates/comet/)或[单文件模板](skills/wallitor/templates/wallpaper.html)。
 
 页面在沙盒中运行，外部请求被阻止，`fetch` 和 XHR 也无法读取本地数据。请将数据嵌入 HTML 或脚本。壁纸按全屏、无需点击的方式设计。暂停时，Wallitor 会挂起动画帧回调和运行中的 CSS 动画。若使用自定义定时器，请在 `window` 上监听 `wallitor:pause` 和 `wallitor:resume`，恢复后重置时间差。
 
-安装版和便携版均包含 `wallitor-cli.exe` 和 [Agent 技能](skills/wallitor/SKILL.md)。本地 Agent 可离线校验、导入副本，并按 ID 更新。HTML 修改会在下次 `apply` 时显示。替换视频前，请先停止对应的播放。详见 [CLI 使用指南](docs/agent.md)和 [`.wallitor` 壁纸包格式](docs/wallpaper-package.md)，可分享资源、自定义封面和个性化效果。
+### 命令行与本地 Agent
+
+安装版和便携版的图形界面与命令行都使用 **同一个 `wallitor-gui.exe`**。不带参数运行可打开主窗口，传入 `--tray` 可启动到托盘，传入子命令则返回一个 UTF-8 编码的 JSON 对象。在应用目录打开 PowerShell，将输出通过管道传给 `ConvertFrom-Json`，让终端等待命令结束并读取结果。
+
+```powershell
+$exe = (Resolve-Path .\wallitor-gui.exe).Path
+(& $exe --help | ConvertFrom-Json).usage
+(& $exe import --help | ConvertFrom-Json).usage
+& $exe validate .\skills\wallitor\templates\comet | ConvertFrom-Json
+& $exe list | ConvertFrom-Json
+```
+
+`--help`、`--version` 和 `validate` 可离线运行，不启动图形界面。`list`、`displays`、`import`、`update`、`apply` 和 `export` 会复用已运行的 Wallitor，或用同一程序加 `--tray` 启动托盘进程。若 Wallitor 已运行，请使用该实例所在目录的程序。命令失败时，退出码非零，返回 `ok: false`。
+
+将随包提供的 [Agent 技能](skills/wallitor/SKILL.md)交给本地 Agent，即可导入副本并按 ID 更新。HTML 修改会在下次 `apply` 时显示。替换视频前，请先停止对应的播放。详见 [CLI 使用指南](docs/agent.md)和 [`.wallitor` 壁纸包格式](docs/wallpaper-package.md)，可分享资源、自定义封面和个性化效果。
 
 ### 下载进度与自动更新
 
@@ -116,7 +130,7 @@ Wallitor 每 10 秒及主窗口重新获得焦点时检查屏幕布局。休眠�
 
 ## 在 Windows x64 上构建
 
-安装 Visual Studio 2022 并选择“使用 C++ 的桌面开发”（v143 和 Windows SDK），另需稳定版 Rust MSVC 工具链、WebView2 运行时、Node.js 24 和 [package.json](wallitor-gui/package.json) 指定的 pnpm 版本。在 Visual Studio 开发者 PowerShell 中，从仓库根目录构建图形界面、命令行工具和原生 DLL。
+安装 Visual Studio 2022 并选择“使用 C++ 的桌面开发”（v143 和 Windows SDK），另需 Rust 1.101 或更高版本的 MSVC 工具链、WebView2 运行时、Node.js 24 和 [package.json](wallitor-gui/package.json) 指定的 pnpm 版本。在 Visual Studio 开发者 PowerShell 中，从仓库根目录构建集成命令行的应用和原生 DLL。
 
 ```powershell
 msbuild wallitor-core\wallitor-core.sln /m /p:Configuration=Release /p:Platform=x64
@@ -144,9 +158,11 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 
 发布前请在 Windows 实测桌面图标交互、HTML 与视频互换、切换失败时保留原播放、关闭自动暂停后恢复播放，以及停止并删除后保留源文件。在三种屏幕布局下测试短时间和长时间休眠，期间断开并重连外接屏。在未静音的多屏同图模式下切换主屏，确认声音随之切换。让同一屏幕的两个程序都最大化，忽略其中一个，确认另一个仍能触发暂停，最后移除例外。
 
-从 **Actions → Build Windows packages → Run workflow** 可构建并检查双语 NSIS 安装包和便携 ZIP，使用随包 CLI 校验两份 HTML 模板，并生成 `SHA256SUMS.txt`。手动运行只上传未签名的构建产物，即使选中标签也一样。
+从 **Actions → Build Windows packages → Run workflow** 可构建并检查双语 NSIS 安装包和便携 ZIP，使用 `wallitor-gui.exe validate` 校验全部随包 HTML 模板，并生成 `SHA256SUMS.txt`。手动运行只上传未签名的构建产物，即使选中标签也一样。
 
-本地完成 Release 构建后，在 `wallitor-gui` 目录使用 PowerShell 7.2 或更高版本打包，7-Zip 需安装在 Program Files 下。脚本要求使用新的工作目录，三个分发文件位于其 `assets` 子目录。两种包均包含图形界面、CLI、DLL、许可证、指南、技能和模板。
+两种包共用 [installer.conf.json](wallitor-gui/src-tauri/installer.conf.json) 的目录映射，递归收录 `skills/wallitor/` 和 `docs/` 的内容。请将草稿和私人文件存放在这些目录之外。
+
+本地完成 Release 构建后，在 `wallitor-gui` 目录使用 PowerShell 7.2 或更高版本打包，7-Zip 需安装在 Program Files 下。脚本要求使用新的工作目录，三个分发文件位于其 `assets` 子目录。两种包均包含 `wallitor-gui.exe`、`wallitor-core.dll`、许可证、指南、Agent 技能和模板。
 
 ```powershell
 pnpm tauri bundle --bundles nsis --config src-tauri/installer.conf.json
@@ -168,6 +184,8 @@ git push origin refs/tags/1.3.0
 ```
 
 ## 贡献与许可
+
+请遵循[开发规范](AGENTS.md)。可复用的通用功能优先使用标准库、框架和已有依赖。需要新增依赖时，优先选择持续维护的成熟库，避免重复造轮子。
 
 欢迎提交 Issue 和 PR。报告播放问题时，请附上 Windows 与 WebView2 版本、显示器布局、视频格式和复现步骤。另见[原生核心与 Rust 迁移评估](docs/core-rust-assessment.md)。
 
