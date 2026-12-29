@@ -4,6 +4,8 @@ export function projectFolder(entry: string) {
   return /^(project(?:-[A-Za-z0-9]+)?)\/index\.html$/.exec(entry)?.[1]
 }
 
+export const noFolder = '\u0000'
+
 export interface LibraryFilters {
   type: 'all' | 'video' | 'html'
   folder?: string
@@ -18,7 +20,7 @@ export function cleanTags(tags: string[]) {
 export function filterWallpapers(items: Cell[], search: string, filters?: LibraryFilters) {
   const keyword = search.trim().toLowerCase()
   return items.filter(({ config }) => {
-    if (filters?.folder && (config.folder || '\u0000') !== filters.folder) return false
+    if (filters?.folder && (config.folder || noFolder) !== filters.folder) return false
     if (filters?.favorites && !config.favorite) return false
     if (
       filters?.type &&

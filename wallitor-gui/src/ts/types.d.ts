@@ -83,6 +83,8 @@ export interface RotationQueue {
 }
 
 export type Language = 'zh-CN' | 'en'
+export type LibraryLayout = 'comfortable' | 'compact' | 'list'
+export type LibrarySort = 'newest' | 'oldest' | 'name'
 
 export type PlaybackLayout = Record<string, { id: string; mute: boolean }>
 
@@ -91,6 +93,8 @@ export interface Settings {
   shortcuts?: Partial<Record<'pause' | 'mute' | 'next' | 'open', string>>
   language: Language
   title_bar: 'win' | 'mac'
+  library_layout: LibraryLayout
+  library_sort: LibrarySort
   auto_start: boolean
   restore_wallpapers: boolean
   last_playback: PlaybackLayout

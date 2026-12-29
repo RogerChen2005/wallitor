@@ -8,6 +8,7 @@ html {
   --panel: rgb(250 252 255 / 95%);
   --bg-hover-fill: rgb(86 116 159 / 12%);
   --accent: #1567c6;
+  --accent-fill: #dceaff;
   --danger: #bd3539;
   --titlebar-height: 50px;
   --shadow: 0 4px 12px rgb(23 44 80 / 8%);
@@ -24,6 +25,7 @@ html.dark {
   --panel: rgb(34 40 50 / 95%);
   --bg-hover-fill: rgb(156 174 198 / 16%);
   --accent: #85c6ff;
+  --accent-fill: #233e5d;
   --danger: #ff9195;
   --shadow: 0 4px 14px rgb(0 0 0 / 16%);
   --shadow-edge-glow: inset 0 1px 0 rgb(255 255 255 / 5%);

@@ -3,7 +3,7 @@ import { t } from '@/i18n'
 import type { wpConfig } from '@/ts/types'
 import type { Personalization } from '@/ts/personalization'
 import { editableStyle } from '@/ts/properties'
-import { RotateCcw, ChevronsUpDown } from '@lucide/vue'
+import { RotateCcw, ChevronRight } from '@lucide/vue'
 defineProps<{ config: wpConfig }>()
 const style = defineModel<Required<Personalization>>({ required: true })
 const dimensions = [
@@ -19,16 +19,16 @@ const trail = [
 </script>
 <template>
   <div class="effects">
-    <div class="row section">
+    <div class="section">
       <strong>{{ t('personalize') }}</strong>
       <button
-        class="restore"
+        class="icon-button"
         type="button"
         :aria-label="t('resetStyle')"
         :title="t('resetStyle')"
         @click="style = editableStyle(config, true)"
       >
-        <RotateCcw :size="15" />
+        <RotateCcw :size="17" />
       </button>
     </div>
     <template v-if="config.info.media_type !== 'html'">
@@ -76,7 +76,7 @@ const trail = [
       </label>
     </template>
     <details>
-      <summary><ChevronsUpDown :size="14" />{{ t('framing') }}</summary>
+      <summary><ChevronRight />{{ t('framing') }}</summary>
       <label v-for="[key, name, lo, hi, step] in dimensions" :key="key"
         >{{ t(name) }}
         <input type="range" :min="lo" :max="hi" :step="step" v-model.number="style[key]" />
@@ -108,34 +108,48 @@ const trail = [
 <style scoped>
 .effects {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
   font-size: 13px;
 }
-.row,
+.section,
 label,
 summary {
   display: flex;
   gap: 10px;
   align-items: center;
-  min-height: 28px;
+  min-height: 32px;
 }
-.row,
+.section,
 label {
   justify-content: space-between;
 }
-summary,
-.restore {
+summary {
   cursor: pointer;
+  gap: 6px;
+}
+summary,
+.icon-button {
+  color: var(--muted);
+}
+summary:hover,
+.icon-button:hover {
   color: var(--accent);
 }
+details[open] summary svg {
+  transform: rotate(90deg);
+}
+details label {
+  margin-top: 6px;
+}
 h3 {
-  margin: 6px 0 0;
+  margin: 0;
   font-size: 13px;
   color: var(--muted);
 }
 strong {
-  font-size: 15px;
+  font-size: 16px;
 }
 label span {
   max-width: 48%;
@@ -143,19 +157,33 @@ label span {
 }
 input,
 select {
-  accent-color: #2475d3;
+  accent-color: var(--accent);
+}
+input:enabled,
+select:enabled {
+  cursor: pointer;
 }
 input[type='range'] {
   min-width: 44px;
-  max-width: 142px;
+  max-width: 48%;
+  height: 24px;
   flex: 1;
   margin: 0 0 0 auto;
 }
 input[type='color'] {
-  width: 42px;
-  padding: 0;
-  border: 0;
+  width: 32px;
+  height: 32px;
+  padding: 3px;
+  border: 1px solid var(--bd-color);
+  border-radius: 50%;
   background: none;
+}
+input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+input[type='color']::-webkit-color-swatch {
+  border-radius: 50%;
+  border-color: var(--bd-color);
 }
 input[type='checkbox'] {
   width: 18px;
@@ -171,14 +199,16 @@ select {
   color: var(--text-color);
   font: inherit;
   border: 1px solid var(--bd-color);
-  border-radius: 7px;
-  background: var(--panel);
-  padding: 5px 8px;
-  width: 48%;
+  border-radius: 9px;
+  background: var(--surface);
+  padding: 7px 8px;
+  min-width: 0;
+  width: 53%;
+  text-overflow: ellipsis;
 }
 .section {
   border-top: 1px solid var(--bd-color);
-  padding-top: 10px;
-  margin-top: 10px;
+  padding-top: 12px;
+  margin-top: 14px;
 }
 </style>

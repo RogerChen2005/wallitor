@@ -10,7 +10,7 @@ import WallpaperCover from './WallpaperCover.vue'
 
 defineProps<{ disabled: boolean; docked?: boolean }>()
 const store = useWallpaperStore()
-const visible = ref(false)
+const visible = defineModel<boolean>('visible', { default: false })
 const saving = ref(false)
 async function toggle(control: 'pause' | 'mute') {
   if (saving.value) return
@@ -224,6 +224,7 @@ function choose(id: string) {
 
 <style scoped>
 .docked {
+  flex-shrink: 0;
   padding: 14px 0;
   border: 0;
   border-bottom: 1px solid var(--bd-color);

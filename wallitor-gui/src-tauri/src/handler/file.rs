@@ -61,6 +61,26 @@ enum Language {
     Chinese,
 }
 
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum LibraryLayout {
+    Compact,
+    List,
+    #[default]
+    #[serde(other)]
+    Comfortable,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum LibrarySort {
+    Oldest,
+    Name,
+    #[default]
+    #[serde(other)]
+    Newest,
+}
+
 #[derive(Serialize, Deserialize)]
 struct SavedWallpaper {
     id: String,
@@ -72,6 +92,8 @@ struct SavedWallpaper {
 pub struct Settings {
     language: Language,
     title_bar: String,
+    library_layout: LibraryLayout,
+    library_sort: LibrarySort,
     auto_start: bool,
     restore_wallpapers: bool,
     last_playback: BTreeMap<String, SavedWallpaper>,
@@ -92,6 +114,8 @@ impl Default for Settings {
         Settings {
             language: Language::default(),
             title_bar: String::from("win"),
+            library_layout: LibraryLayout::default(),
+            library_sort: LibrarySort::default(),
             auto_start: false,
             restore_wallpapers: true,
             last_playback: BTreeMap::new(),
@@ -262,6 +286,36 @@ pub async fn reset_invalid_settings() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn library_preferences_round_trip_and_default_on_legacy_or_unknown_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTING_PATH);
+        for (data, layout, sort) in [
+            (r#"{}"#, "comfortable", "newest"),
+            (
+                r#"{"library_layout":"compact","library_sort":"name"}"#,
+                "compact",
+                "name",
+            ),
+            (
+                r#"{"library_layout":"list","library_sort":"oldest"}"#,
+                "list",
+                "oldest",
+            ),
+            (
+                r#"{"library_layout":"unknown","library_sort":"other"}"#,
+                "comfortable",
+                "newest",
+            ),
+        ] {
+            let settings = parse_settings(data.as_bytes()).unwrap();
+            write_settings(&path, &settings).unwrap();
+            let saved = serde_json::to_value(load_settings(&path).unwrap()).unwrap();
+            assert_eq!(saved["library_layout"], layout);
+            assert_eq!(saved["library_sort"], sort);
+        }
+    }
 
     #[test]
     fn validates_daily_schedule_and_defaults_to_opt_in_updates() {

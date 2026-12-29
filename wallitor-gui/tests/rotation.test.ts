@@ -37,6 +37,8 @@ function setup(initial: Settings['queues'] = {}) {
     pause_exceptions: [],
     fps_limit: 0,
     title_bar: 'win',
+    library_layout: 'comfortable',
+    library_sort: 'newest',
     language: 'zh-CN',
     version: '1.2.2'
   })

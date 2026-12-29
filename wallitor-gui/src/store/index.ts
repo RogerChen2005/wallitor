@@ -75,6 +75,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   })
   const settings = ref<Settings>({
     title_bar: 'win',
+    library_layout: 'comfortable',
+    library_sort: 'newest',
     auto_pause: true,
     pause_fullscreen: true,
     auto_start: false,
@@ -489,6 +491,10 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       })
     }
     if (loaded.language !== 'en') loaded.language = 'zh-CN'
+    if (loaded.library_layout !== 'compact' && loaded.library_layout !== 'list')
+      loaded.library_layout = 'comfortable'
+    if (loaded.library_sort !== 'oldest' && loaded.library_sort !== 'name')
+      loaded.library_sort = 'newest'
     locale.value = loaded.language
     loaded.auto_start = await isEnabled().catch(() => loaded.auto_start)
     await desktop.setPolicy(pausePolicy(loaded))

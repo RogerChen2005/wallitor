@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWallpaperStore } from '@/store'
+import { useLibraryView } from '@/store/libraryView'
 import { locale } from '@/i18n'
 import {
   AUTO_PAUSE,
@@ -82,6 +83,62 @@ beforeEach(async () => {
 })
 
 afterEach(() => vi.useRealTimers())
+
+describe('library preferences', () => {
+  it.each([undefined, 'unknown'])('defaults legacy preference values (%s)', async (value) => {
+    const store = useWallpaperStore()
+    api.invoke.mockResolvedValueOnce(
+      JSON.stringify({ ...store.settings, library_layout: value, library_sort: value })
+    )
+    await store.loadSettings()
+    expect(store.settings).toMatchObject({ library_layout: 'comfortable', library_sort: 'newest' })
+  })
+
+  it('commits layout and sort together only after a successful settings write', async () => {
+    const store = useWallpaperStore()
+    const preferences = { library_layout: 'list', library_sort: 'name' } as const
+    api.invoke.mockResolvedValueOnce(false)
+    await expect(store.saveSettings({ ...store.settings, ...preferences })).rejects.toThrow()
+    expect(store.settings).toMatchObject({ library_layout: 'comfortable', library_sort: 'newest' })
+    await store.saveSettings({ ...store.settings, ...preferences })
+    expect(api.invoke).toHaveBeenLastCalledWith('set_settings', {
+      settings: expect.objectContaining(preferences)
+    })
+    expect(store.settings).toMatchObject(preferences)
+  })
+
+  it('combines sidebar filters, resets them together and sorts without reordering the library', () => {
+    const store = useWallpaperStore()
+    const library = useLibraryView()
+    store.wpList = [
+      { ...cell, config: { ...cell.config, name: 'View 10', folder: 'Sky' } },
+      { ...other, config: { ...other.config, name: 'View 2', folder: 'Sky', favorite: true } },
+      { ...cell, path: 'unfiled', config: { ...cell.config, name: 'Mountain', favorite: true } }
+    ]
+    library.query = 'view'
+    library.filters = { type: 'video', folder: 'Sky', favorites: true, tag: '' }
+    library.sort = 'name'
+    expect(library.folders).toEqual(['Sky'])
+    expect(library.items.map((item) => item.path)).toEqual([other.path])
+    library.resetFilters()
+    expect(library.filtered).toBe(false)
+    expect(library.items.map((item) => item.path)).toEqual(['unfiled', other.path, cell.path])
+    expect(store.wpList.map((item) => item.path)).toEqual([cell.path, other.path, 'unfiled'])
+  })
+
+  it('keeps temporary sorting until the saved default sort changes', async () => {
+    const store = useWallpaperStore()
+    const library = useLibraryView()
+    expect(library.sort).toBe('newest')
+    library.sort = 'oldest'
+    expect(store.settings.library_sort).toBe('newest')
+    expect(api.invoke).not.toHaveBeenCalled()
+    await store.saveSettings({ ...store.settings, library_layout: 'compact' })
+    expect(library.sort).toBe('oldest')
+    await store.saveSettings({ ...store.settings, library_sort: 'name' })
+    expect(library.sort).toBe('name')
+  })
+})
 
 describe('tray controls', () => {
   it('updates menu labels and available commands with the active media and locale', async () => {
