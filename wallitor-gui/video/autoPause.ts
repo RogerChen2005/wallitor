@@ -1,6 +1,6 @@
 import type { PausePolicy, PauseState, PowerStatus, WindowCoverage } from '@/ts/playback'
 
-type Triggers = Omit<PausePolicy, 'fps'>
+type Triggers = Pick<PausePolicy, 'maximized' | 'fullscreen' | 'battery'>
 
 // One timer checks this display and the power supply. Keep ownership of the
 // pause until the last enabled reason clears, even if another query failed.
@@ -26,7 +26,26 @@ export class AutoPause {
     this.notify?.(state)
   }
 
-  setPolicy({ maximized, fullscreen, battery }: PausePolicy) {
+  setPolicy({ maximized, fullscreen, battery, manual }: PausePolicy) {
+    if (manual) {
+      // Invalidate in-flight samples. On release, check all automatic reasons
+      // again before allowing a single frame or audio sample to resume.
+      clearTimeout(this.timer)
+      this.policy = undefined
+      if (!this.surface.paused) {
+        this.surface.pause()
+        this.pausedByUs = true
+      }
+      if (this.pausedByUs)
+        this.report({
+          manual: true,
+          maximized: false,
+          fullscreen: false,
+          battery: false,
+          sources: []
+        })
+      return
+    }
     if (
       this.policy?.maximized === maximized &&
       this.policy.fullscreen === fullscreen &&

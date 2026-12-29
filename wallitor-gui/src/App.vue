@@ -11,10 +11,15 @@ import { RouterView } from 'vue-router'
 import { ElButton, ElConfigProvider, ElMessage, ElMessageBox } from 'element-plus'
 import TitleBar from '@/components/TitleBar.vue'
 import { useWallpaperStore } from '@/store'
+import { useTray } from '@/ts/tray'
 
 setLucideProps({ size: 16, strokeWidth: 1.6, nonScalingStroke: true })
 const theme = window.matchMedia('(prefers-color-scheme: dark)')
 const store = useWallpaperStore()
+useTray()
+const displayListener = listen('wallitor:display-change', () => store.displayChanged(), {
+  target: 'main'
+})
 const statusListener = listen<PauseUpdate>(
   PAUSE_STATUS,
   ({ payload }) => store.updatePause(payload),
@@ -64,6 +69,7 @@ onBeforeMount(() => {
 })
 onUnmounted(() => {
   void statusListener.then((unlisten) => unlisten())
+  void displayListener.then((unlisten) => unlisten())
   theme.removeEventListener('change', updateTheme)
   window.removeEventListener('focus', store.refreshDisplays)
   clearInterval(refreshTimer)

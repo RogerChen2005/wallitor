@@ -1,4 +1,4 @@
-import { beforeEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWallpaperStore } from '@/store'
 import { locale } from '@/i18n'
@@ -11,6 +11,7 @@ import {
 } from '@/ts/playback'
 import type { Cell } from '@/ts/types'
 import { playerLabel } from '@/store/player'
+import { trayState } from '@/ts/tray'
 
 const api = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -74,6 +75,102 @@ beforeEach(async () => {
   api.invoke.mockResolvedValueOnce(JSON.stringify(store.settings))
   await store.loadSettings()
   api.invoke.mockClear()
+})
+
+afterEach(() => vi.useRealTimers())
+
+describe('tray controls', () => {
+  it('updates menu labels and available commands with the active media and locale', async () => {
+    const store = useWallpaperStore()
+    expect(trayState(store)).toMatchObject({
+      canPause: false,
+      canAdvance: false,
+      canMute: false,
+      canRefit: false,
+      quit: '退出'
+    })
+    await start()
+    expect(trayState(store)).toMatchObject({ canPause: true, canMute: true, canRefit: true })
+    await store.togglePlayback('pause')
+    await store.togglePlayback('mute')
+    api.invoke.mockResolvedValue(true)
+    await store.saveSettings({ ...store.settings, language: 'en' })
+    expect(trayState(store)).toMatchObject({
+      pause: 'Resume all wallpapers',
+      mute: 'Restore video sound',
+      quit: 'Quit'
+    })
+    await store.stopWallpaper()
+    expect(trayState(store)).toMatchObject({ canPause: true, canMute: true, canRefit: false })
+    await store.togglePlayback('pause')
+    await store.togglePlayback('mute')
+    expect(trayState(store)).toMatchObject({ canPause: false, canMute: false })
+  })
+
+  it('keeps temporary controls out of saved settings and applies them to new screens', async () => {
+    const store = useWallpaperStore()
+    await start()
+    await store.togglePlayback('pause')
+    await store.togglePlayback('mute')
+    expect(api.invoke).not.toHaveBeenCalled()
+    api.invoke.mockResolvedValue(true)
+    await store.saveSettings({ ...store.settings, pause_battery: true })
+    const policy = { ...defaults, battery: true, manual: true, muteAll: true }
+    expect(api.emitTo).toHaveBeenLastCalledWith(label, AUTO_PAUSE, policy)
+    expect(store.settings).not.toHaveProperty('manual')
+    expect(store.settings).not.toHaveProperty('muteAll')
+    store.selectTarget('B')
+    const pending = store.applyWallpaper(cell)
+    await vi.waitFor(() => expect(api.create).toHaveBeenCalled())
+    const params = new URL(api.create.mock.calls[0][1].url, 'https://localhost').searchParams
+    expect(JSON.parse(params.get('request')!).autoPause).toEqual(policy)
+    api.listen.mock.calls[0][1]({ payload: {} })
+    await pending
+    await store.togglePlayback('pause')
+    expect(store.paused).toBe(false)
+    expect(store.muted).toBe(true)
+  })
+
+  it('rolls back session controls on failed delivery and allows retry', async () => {
+    const store = useWallpaperStore()
+    await start()
+    api.emitTo.mockRejectedValueOnce(new Error('lost window'))
+    await expect(store.togglePlayback('pause')).rejects.toThrow('lost window')
+    expect(store.paused).toBe(false)
+    expect(api.emitTo).toHaveBeenLastCalledWith(label, AUTO_PAUSE, defaults)
+    await store.togglePlayback('pause')
+    expect(store.paused).toBe(true)
+  })
+})
+
+describe('pause exceptions', () => {
+  it('persists executable names without saving capabilities, titles or changing queues', async () => {
+    const store = useWallpaperStore()
+    const queues = { A: { ids: ['one', 'two'], interval: 4, enabled: false } }
+    api.invoke.mockResolvedValueOnce(
+      JSON.stringify({ ...store.settings, queues, supports_pause_exceptions: true })
+    )
+    await store.loadSettings()
+    api.invoke.mockResolvedValue(true)
+    await store.setPauseException('  Player.EXE ', true)
+    expect(store.settings.pause_exceptions).toEqual(['Player.EXE'])
+    expect(store.settings.queues).toEqual(queues)
+    expect(store.settings).not.toHaveProperty('supports_pause_exceptions')
+    await expect(store.setPauseException('PLAYER.exe', true)).rejects.toThrow('例外')
+    api.invoke.mockResolvedValueOnce(false)
+    await expect(store.setPauseException('player.exe', false)).rejects.toThrow('设置')
+    expect(store.settings.pause_exceptions).toEqual(['Player.EXE'])
+    await store.setPauseException('player.exe', false)
+    expect(store.settings.pause_exceptions).toEqual([])
+    expect(api.emitTo).not.toHaveBeenCalled()
+  })
+
+  it('keeps a legacy DLL from accepting ineffective exceptions', async () => {
+    const store = useWallpaperStore()
+    expect(store.supportsExceptions).toBe(false)
+    await expect(store.setPauseException('app.exe', true)).rejects.toThrow('dll')
+    expect(api.invoke).not.toHaveBeenCalled()
+  })
 })
 
 describe('language preferences', () => {
@@ -421,6 +518,161 @@ describe('multi-display playback', () => {
     store.selectTarget('A')
     await store.applyWallpaper(cell)
     expect(opened).toEqual(new Set([label]))
+  })
+
+  it.each(['B', 'all', 'span'])(
+    'refits %s after a long gap, rechecks once and keeps the same player',
+    async (id) => {
+      vi.useFakeTimers()
+      const { store, requests } = simulatePlayers()
+      api.invoke.mockResolvedValue(monitors)
+      store.selectTarget(id)
+      await store.applyWallpaper(cell)
+      const players = id === 'all' ? 2 : 1
+      const moves = () => api.emitTo.mock.calls.filter(([, event]) => event === REPOSITION)
+      await store.refreshDisplays()
+      expect(moves()).toHaveLength(0)
+      vi.setSystemTime(Date.now() + 31_000)
+      await store.refreshDisplays()
+      expect(moves()).toHaveLength(players)
+      await vi.advanceTimersByTimeAsync(4999)
+      expect(moves()).toHaveLength(players)
+      await vi.advanceTimersByTimeAsync(1)
+      await store.refreshDisplays()
+      expect(moves()).toHaveLength(2 * players)
+      expect(requests).toHaveLength(players)
+    }
+  )
+
+  it('coalesces rapid native events even if a short sleep leaves the same geometry', async () => {
+    vi.useFakeTimers()
+    const { store, requests } = simulatePlayers()
+    await store.applyWallpaper(cell)
+    api.invoke.mockResolvedValue(monitors)
+    store.displayChanged()
+    store.displayChanged()
+    await vi.advanceTimersByTimeAsync(250)
+    expect(api.emitTo).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(api.emitTo).toHaveBeenCalledTimes(2)
+    expect(requests).toHaveLength(1)
+    store.displayChanged()
+    store.$dispose()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(api.emitTo).toHaveBeenCalledTimes(2)
+  })
+
+  it('restores the manual assignment and mute override only on the same device', async () => {
+    const { store, opened, requests } = simulatePlayers()
+    store.selectTarget('B')
+    await store.applyWallpaper(other, false)
+    api.invoke.mockResolvedValueOnce([monitors[0], { ...monitors[1], id: 'C' }])
+    await store.refreshDisplays()
+    expect(opened.size).toBe(0)
+    expect(store.activeFor('C')).toBeUndefined()
+    api.invoke.mockResolvedValueOnce(monitors)
+    await store.refreshDisplays()
+    expect(requests).toHaveLength(2)
+    expect(requests[1]).toMatchObject({ displayId: 'B', id: '17000000009', mute: false })
+    expect(store.targetId).toBe('A')
+    store.selectTarget('B')
+    await store.stopWallpaper()
+    api.invoke.mockResolvedValueOnce([monitors[0]]).mockResolvedValueOnce(monitors)
+    await store.refreshDisplays()
+    await store.refreshDisplays()
+    expect(requests).toHaveLength(2)
+  })
+
+  it.each(['all', 'span', 'delete', 'stop'])(
+    'does not revive dormant assignments after %s',
+    async (action) => {
+      const { store, requests } = simulatePlayers()
+      store.selectTarget('B')
+      await store.applyWallpaper(other)
+      api.invoke.mockResolvedValueOnce([monitors[0]])
+      await store.refreshDisplays()
+      if (action === 'delete') {
+        api.invoke.mockResolvedValueOnce(true).mockResolvedValueOnce('{"files":{}}')
+        await store.deleteWallpaper(other)
+      } else if (action === 'stop') {
+        store.selectTarget('all')
+        expect(store.canStop).toBe(true)
+        await store.stopWallpaper()
+      } else {
+        store.selectTarget(action)
+        await store.applyWallpaper(cell)
+      }
+      api.invoke.mockResolvedValueOnce(monitors)
+      await store.refreshDisplays()
+      expect(requests.filter((r) => r.id === '17000000009')).toHaveLength(1)
+      expect(store.activeFor('B')?.path).toBe(action === 'all' ? cell.path : undefined)
+    }
+  )
+
+  it('does not lose assignments on a transient empty scan or one failed restore', async () => {
+    const { store, opened, requests, fail } = simulatePlayers()
+    store.selectTarget('B')
+    await store.applyWallpaper(cell)
+    api.invoke.mockResolvedValueOnce([])
+    await store.refreshDisplays()
+    expect(store.displayError).not.toBe('')
+    expect(opened.size).toBe(1)
+    api.invoke.mockResolvedValueOnce([monitors[0]]).mockResolvedValue(monitors)
+    await store.refreshDisplays()
+    fail.add('B')
+    await store.refreshDisplays()
+    expect(store.displayError).not.toBe('')
+    fail.clear()
+    await store.refreshDisplays()
+    expect(store.displayError).toBe('')
+    expect(requests).toHaveLength(3)
+    expect(store.activeFor('B')?.path).toBe(cell.path)
+  })
+
+  it('recreates a missing native window without restarting other players', async () => {
+    const { store, opened, requests } = simulatePlayers()
+    store.selectTarget('all')
+    await store.applyWallpaper(cell)
+    opened.delete(playerLabel('B'))
+    api.invoke.mockResolvedValueOnce([monitors[0], { ...monitors[1], width: 1500 }])
+    await store.refreshDisplays()
+    expect(requests.map((r) => r.displayId)).toEqual(['A', 'B', 'B'])
+    expect(opened.size).toBe(2)
+  })
+
+  it('transfers mirror audio only after the former primary is muted, without reloading', async () => {
+    const { store, requests } = simulatePlayers()
+    store.selectTarget('all')
+    await store.applyWallpaper(cell, false)
+    const reversed = monitors.map((d) => ({ ...d, primary: !d.primary })).reverse()
+    api.invoke.mockResolvedValue(reversed)
+    api.emitTo.mockRejectedValueOnce(new Error('still audible'))
+    await store.refreshDisplays()
+    expect(store.displayError).toContain('audible')
+    expect(api.emitTo).toHaveBeenCalledTimes(1)
+    expect(store.activeFor('B')?.config.option.mute).toBe(true)
+    api.emitTo.mockClear()
+    await store.refreshDisplays()
+    expect(api.emitTo.mock.calls.map(([, , data]) => [data.displayId, data.mute])).toEqual([
+      ['A', true],
+      ['B', false]
+    ])
+    expect(store.activeFor('B')?.config.option.mute).toBe(false)
+    expect(requests).toHaveLength(2)
+    expect(store.displayError).toBe('')
+  })
+
+  it('preserves a running queue deadline and the current item during a same-layout refit', async () => {
+    vi.useFakeTimers()
+    const { store, requests } = simulatePlayers()
+    await loadLibrary(store)
+    await store.saveQueue(playlist)
+    const deadline = store.queueNextAt
+    store.displayChanged()
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(store.queueNextAt).toBe(deadline)
+    expect(requests).toHaveLength(1)
+    await store.saveQueue({ ...playlist, enabled: false })
   })
 
   it('repositions connected players, drops disconnected screens and restores mirrored outputs', async () => {

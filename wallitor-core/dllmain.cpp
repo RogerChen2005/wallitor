@@ -18,3 +18,12 @@ extern "C" __declspec(dllexport) DWORD wallpaper_coverage_details(
     HWND player, BOOL span, CoverageSource* sources, DWORD capacity, DWORD enabled) {
     return detectWallpaperCoverage(player, span != FALSE, sources, capacity, enabled);
 }
+
+// Keep the details ABI intact for existing clients. Names are borrowed for
+// this synchronous enumeration only, including when checking a spanned player.
+extern "C" __declspec(dllexport) DWORD wallpaper_coverage_filtered(
+    HWND player, BOOL span, CoverageSource* sources, DWORD capacity, DWORD enabled,
+    LPCWSTR const* exceptions, DWORD count) {
+    return detectWallpaperCoverage(player, span != FALSE, sources, capacity, enabled,
+                                   exceptions, count);
+}

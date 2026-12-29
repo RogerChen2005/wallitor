@@ -288,12 +288,15 @@ function remove(id: string) {
         </div>
         <p class="schedule" role="status">
           <template v-if="!ready">{{ t('needTwo') }}</template>
+          <template v-else-if="store.paused">{{ t('manualReason') }}</template>
           <template v-else-if="nextTime">{{ t('nextTime', { time: nextTime }) }}</template>
           <template v-else>{{ t('autoSave') }}</template>
         </p>
-        <ElButton :disabled="busy || !ready" @click="run(() => store.advanceQueue())">{{
-          t('next')
-        }}</ElButton>
+        <ElButton
+          :disabled="busy || !ready || store.paused"
+          @click="run(() => store.advanceQueue())"
+          >{{ t('next') }}</ElButton
+        >
         <ElButton
           type="primary"
           :disabled="busy || (!ready && !store.queue.enabled)"

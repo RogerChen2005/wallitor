@@ -1,22 +1,14 @@
 import { t, errorMessage, locale } from '@/i18n'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
 import { wallpaperId, type PausePolicy, type Display, type PowerStatus } from '@/ts/playback'
 import type { Resource, ResourceDir, wpConfig, Cell, Settings } from '@/ts/types'
 import { createDesktop, isGroup } from './displays'
+import { createDisplayRefresh } from './displayRefresh'
 import { createRotation } from './rotation'
 import { cleanTags } from '@/ts/library'
-
-function pausePolicy(settings: Settings): PausePolicy {
-  return {
-    maximized: settings.auto_pause,
-    fullscreen: settings.pause_fullscreen,
-    battery: settings.pause_battery,
-    fps: settings.fps_limit
-  }
-}
 
 function releaseCovers(items: Cell[]) {
   for (const { img } of items) if (img) URL.revokeObjectURL(img)
@@ -73,11 +65,29 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     pause_fullscreen: true,
     auto_start: false,
     pause_battery: false,
+    pause_exceptions: [],
     fps_limit: 0,
     queues: {},
     language: 'zh-CN',
-    version: '1.2.0'
+    version: '1.2.1'
   })
+
+  const paused = ref(false)
+  const muted = ref(false)
+  function pausePolicy(
+    settings: Settings,
+    manual = paused.value,
+    muteAll = muted.value
+  ): PausePolicy {
+    return {
+      maximized: settings.auto_pause,
+      fullscreen: settings.pause_fullscreen,
+      battery: settings.pause_battery,
+      fps: settings.fps_limit,
+      ...(manual && { manual }),
+      ...(muteAll && { muteAll })
+    }
+  }
 
   const desktop = createDesktop(
     () => pausePolicy(settings.value),
@@ -86,8 +96,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   const power = ref<PowerStatus>({ onBattery: null, percent: null })
   let libraryReady = false
   const settingsReady = ref(false)
+  const supportsExceptions = ref(false)
   let busy = false
-  let refreshing = false
 
   async function refreshPower() {
     power.value = await invoke<PowerStatus>('power_status')
@@ -129,25 +139,43 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     if (applying.value || busy || rotation.queueBusy.value) throw new Error(t('busy'))
   }
 
-  async function refreshDisplays() {
-    if (refreshing) return
-    refreshing = true
+  async function togglePlayback(control: 'pause' | 'mute') {
+    checkIdle()
+    const nextPaused = control === 'pause' ? !paused.value : paused.value
+    const nextMuted = control === 'mute' ? !muted.value : muted.value
+    busy = true
+    try {
+      await desktop.setPolicy(pausePolicy(settings.value, nextPaused, nextMuted))
+      paused.value = nextPaused
+      muted.value = nextMuted
+      rotation.setPaused(nextPaused)
+    } catch (error) {
+      // One screen failing must not leave the others in a different mode.
+      await desktop.setPolicy(pausePolicy(settings.value)).catch(() => {})
+      throw error
+    } finally {
+      busy = false
+    }
+  }
+
+  const displayRefresh = createDisplayRefresh(async (force) => {
+    if (busy || applying.value || rotation.queueBusy.value) return false
     try {
       const displays = await invoke<Display[]>('list_displays')
-      if (busy || applying.value || rotation.queueBusy.value) return
+      if (busy || applying.value || rotation.queueBusy.value) return false
       busy = true
       try {
-        await desktop.update(displays)
-        rotation.sync()
+        await desktop.update(displays, force)
       } finally {
         busy = false
+        rotation.sync()
       }
     } catch (error) {
       desktop.displayError.value = error
-    } finally {
-      refreshing = false
     }
-  }
+    return true
+  })
+  onScopeDispose(displayRefresh.dispose)
 
   let generation = 0
   async function loadWallpapers() {
@@ -185,6 +213,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     busy = true
     try {
       if (!(await invoke<boolean>('del_folder', { id }))) throw new Error(t('deleteFailed'))
+      desktop.forget(cell.path)
       try {
         await rotation.forget(id)
       } finally {
@@ -237,7 +266,14 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
 
   async function loadSettings() {
     settingsReady.value = false
-    const loaded: Settings = JSON.parse(await invoke<string>('get_settings'))
+    const {
+      supports_pause_exceptions,
+      ...loaded
+    }: Settings & { supports_pause_exceptions?: boolean } = JSON.parse(
+      await invoke<string>('get_settings')
+    )
+    supportsExceptions.value = !!supports_pause_exceptions
+    loaded.pause_exceptions ??= []
     if (loaded.language !== 'en') loaded.language = 'zh-CN'
     locale.value = loaded.language
     loaded.auto_start = await isEnabled().catch(() => loaded.auto_start)
@@ -271,6 +307,18 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     }
   }
 
+  async function setPauseException(program: string, ignore: boolean) {
+    if (ignore && !supportsExceptions.value) throw new Error(t('incompatible'))
+    const name = program.trim()
+    const current = settings.value.pause_exceptions
+    const matches = (value: string) => value.toLowerCase() === name.toLowerCase()
+    if (ignore && current.some(matches)) throw new Error(t('alreadyIgnored'))
+    const pause_exceptions = ignore
+      ? [...current, name]
+      : current.filter((value) => !matches(value))
+    await saveSettings({ ...settings.value, pause_exceptions })
+  }
+
   return {
     wpList,
     tags,
@@ -280,6 +328,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     loadError,
     settings,
     settingsReady,
+    supportsExceptions,
+    setPauseException,
     power,
     refreshPower,
     displays: desktop.displays,
@@ -291,7 +341,14 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     targetLabel: desktop.targetLabel,
     selectTarget: desktop.selectTarget,
     displayError: computed(() => errorMessage(desktop.displayError.value)),
-    refreshDisplays,
+    refreshDisplays: displayRefresh.refresh,
+    displayChanged: displayRefresh.notify,
+    paused,
+    muted,
+    togglePlayback,
+    hasPlayers: desktop.hasPlayers,
+    hasVideo: desktop.hasVideo,
+    trayTarget: rotation.trayTarget,
     isPlaying: desktop.isPlaying,
     playingOn: desktop.playingOn,
     currentPath: desktop.currentPath,

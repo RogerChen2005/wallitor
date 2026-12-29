@@ -25,6 +25,7 @@ export interface CoverageSource {
 }
 
 export interface PauseState {
+  manual?: boolean
   battery: boolean
   maximized: boolean
   fullscreen: boolean
@@ -40,6 +41,9 @@ export interface PauseUpdate {
 export interface PausePolicy extends WindowConditions {
   battery: boolean
   fps: number
+  // Temporary overrides. Do not write them to settings or wallpaper metadata.
+  manual?: boolean
+  muteAll?: boolean
 }
 
 export interface PowerStatus {

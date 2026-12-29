@@ -314,8 +314,8 @@ async function remove(item?: Cell) {
         v-if="store.queue.enabled && store.queueItems.length >= 2"
         class="icon-button"
         :aria-label="t('next')"
-        :title="t('next')"
-        :disabled="busy"
+        :title="t(store.paused ? 'manualReason' : 'next')"
+        :disabled="busy || store.paused"
         @click="nextWallpaper"
       >
         <SkipForward />

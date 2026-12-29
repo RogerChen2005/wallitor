@@ -24,7 +24,10 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
   const owners = new Map<string, symbol>()
   const targetId = ref('')
   const displayError = shallowRef<unknown>('')
-  let mirror: Cell | undefined
+  const mirror = shallowRef<Cell>()
+  // Session-only assignments outlive a player destroyed by unplugging a screen.
+  // Never infer a match from monitor order or resolution.
+  const assigned = shallowReactive(new Map<string, Cell>())
 
   function updatePause({ displayId, reply, state }: PauseUpdate) {
     const loading = pending.get(displayId)
@@ -52,7 +55,8 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
     if (
       list.length > 1 ||
       hasGroupQueues() ||
-      mirror ||
+      mirror.value ||
+      assigned.size > active.size ||
       active.has('span') ||
       isGroup(targetId.value)
     ) {
@@ -77,7 +81,9 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
   }
   const currentPath = computed(() => pathFor(targetId.value))
   const canStop = computed(() =>
-    targetId.value === 'all' ? active.size > 0 : active.has(targetId.value)
+    targetId.value === 'all'
+      ? active.size > 0 || assigned.size > 0 || !!mirror.value
+      : active.has(targetId.value) || assigned.has(targetId.value)
   )
   function isPlaying(cell: Cell) {
     return [...active.values()].some((item) => item.path === cell.path)
@@ -129,6 +135,17 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
     clear(id)
   }
 
+  function leaveMirror() {
+    if (!mirror.value) return
+    mirror.value = undefined
+    for (const [id, cell] of active) assigned.set(id, cell)
+  }
+
+  function forget(path: string) {
+    for (const [id, cell] of assigned) if (cell.path === path) assigned.delete(id)
+    if (mirror.value?.path === path) mirror.value = undefined
+  }
+
   function copyFor(display: Display, cell: Cell): Cell {
     // Avoid multiple audio tracks when showing the same video on several screens.
     return display.primary ? cell : { ...cell, config: { ...cell.config, option: { mute: true } } }
@@ -162,15 +179,22 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
     if (id === 'span') {
       for (const key of [...active.keys()]) if (key !== 'span') await close(key)
     } else await close('span')
-    mirror = id === 'all' ? cell : undefined
+    if (isGroup(id)) {
+      assigned.clear()
+      mirror.value = id === 'all' ? cell : undefined
+    } else {
+      leaveMirror()
+      assigned.delete('span')
+    }
+    if (id !== 'all') assigned.set(id, cell)
   }
 
   async function applyQueued(id: string, cell: Cell) {
     // Resuming an existing mirror must not restart its video playback.
     if (
       id === 'all' &&
-      mirror?.path === cell.path &&
-      mirror.config.option.mute === cell.config.option.mute &&
+      mirror.value?.path === cell.path &&
+      mirror.value.config.option.mute === cell.config.option.mute &&
       pathFor(id) === cell.path
     )
       return
@@ -180,39 +204,78 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
   async function stop(id: string) {
     if (id === 'all') {
       for (const key of [...active.keys()]) await close(key)
-    } else await close(id)
-    mirror = undefined
+      assigned.clear()
+      mirror.value = undefined
+    } else {
+      await close(id)
+      leaveMirror()
+      assigned.delete(id)
+    }
   }
 
-  async function update(next: Display[]) {
+  async function update(next: Display[], force = false) {
     if (!next.length) throw new LocalizedError('noDisplays')
-    if (!displayError.value && JSON.stringify(next) === JSON.stringify(displays.value)) return
-    const previous = displays.value
+    const connected = (id: string) => id === 'span' || next.some((d) => d.id === id)
+    const missing = mirror.value
+      ? next.some((d) => !active.has(d.id))
+      : [...assigned.keys()].some((id) => connected(id) && !active.has(id))
+    if (
+      !force &&
+      !missing &&
+      !displayError.value &&
+      JSON.stringify(next) === JSON.stringify(displays.value)
+    )
+      return
     displays.value = next
     if (!isGroup(targetId.value) && !next.some((d) => d.id === targetId.value))
       targetId.value = (next.find((d) => d.primary) ?? next[0]).id
-    for (const key of [...active.keys()]) {
-      if (key !== 'span' && !next.some((d) => d.id === key)) await close(key)
-    }
-    for (const key of active.keys()) await reposition(key)
-    if (mirror) {
-      for (const display of next) {
-        const old = previous.find((d) => d.id === display.id)
-        const expected = copyFor(display, mirror)
-        if (
-          !active.has(display.id) ||
-          old?.primary !== display.primary ||
-          active.get(display.id)?.config.option.mute !== expected.config.option.mute
-        )
-          await show(display.id, expected)
+    const shared = mirror.value
+    const expected = shared
+      ? new Map(next.map((d) => [d.id, copyFor(d, shared)]))
+      : new Map([...assigned].filter(([id]) => connected(id)))
+
+    async function refit(id: string) {
+      const cell = expected.get(id)
+      if (!cell) return close(id)
+      if (active.has(id)) {
+        if (await reposition(id, cell.config.option.mute)) {
+          if (active.has(id)) active.set(id, cell)
+          return
+        }
+        clear(id)
       }
+      await show(id, cell)
     }
+
+    // Fit independent displays concurrently. Only the new audible mirror
+    // depends on the former primary being muted or closed successfully.
+    const ids = new Set([...active.keys(), ...expected.keys()])
+    const previousSpeaker =
+      shared &&
+      [...active].find(
+        ([id, cell]) => !cell.config.option.mute && expected.get(id)?.config.option.mute !== false
+      )?.[0]
+    const silenced = previousSpeaker ? refit(previousSpeaker) : undefined
+    const results = await Promise.allSettled(
+      [...ids].map(async (id) => {
+        if (id === previousSpeaker) return silenced
+        if (silenced && expected.get(id)?.config.option.mute === false) await silenced
+        await refit(id)
+      })
+    )
+    const failed = results.find((r) => r.status === 'rejected')
+    if (failed) throw failed.reason
     displayError.value = ''
   }
 
   return {
     displays,
+    hasPlayers: computed(() => active.size > 0),
+    hasVideo: computed(() =>
+      [...active.values()].some((cell) => cell.config.info.media_type !== 'html')
+    ),
     updatePause,
+    forget,
     pauseFor: (id: string) => pauses.get(id),
     activeFor: (id: string) => active.get(id),
     targets,

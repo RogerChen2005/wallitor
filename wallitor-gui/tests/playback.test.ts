@@ -46,6 +46,30 @@ afterEach(() => {
 })
 
 describe('automatic pause', () => {
+  it('holds a manual pause across stale checks and rechecks other causes before resuming', async () => {
+    const video = mockVideo()
+    video.paused = false
+    const old = deferred<WindowCoverage>()
+    const check = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue(none)
+    const notify = vi.fn()
+    const pause = new AutoPause(video, check, async () => unplugged, notify)
+    pause.setPolicy(both)
+    pause.setPolicy({ ...both, manual: true })
+    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ manual: true }))
+    old.resolve(none)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(check).toHaveBeenCalledOnce()
+    expect(video.paused).toBe(true)
+    pause.setPolicy(battery)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(video.play).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ battery: true }))
+    pause.setPolicy(none)
+    expect(video.play).toHaveBeenCalledOnce()
+    expect(notify).toHaveBeenLastCalledWith(null)
+    pause.dispose()
+  })
+
   it('reports only enabled causes and tracks window changes while already paused', async () => {
     const video = mockVideo()
     video.paused = false
@@ -355,6 +379,37 @@ describe('wallpaper replacement', () => {
     const player = new WallpaperPlayer(read, check, async () => pluggedIn)
     return { first, second, player, read, check, append, revoke, request }
   }
+
+  it('respects session controls across switches and restores the latest per-display mute choice', async () => {
+    const { player, first, second, request } = setup()
+    const session = { ...none, manual: true, muteAll: true }
+    await player.switchTo(request)
+    player.setAutoPause(session)
+    expect(first.paused && first.muted).toBe(true)
+    await player.switchTo({ ...request, mute: true, autoPause: session })
+    expect(second.paused && second.muted).toBe(true)
+    player.setAutoPause(none)
+    expect(second.paused).toBe(false)
+    expect(second.muted).toBe(true)
+    player.setAutoPause({ ...none, muteAll: true })
+    player.setMuted(false)
+    expect(second.muted).toBe(true)
+    player.setAutoPause(none)
+    expect(second.muted).toBe(false)
+    player.dispose()
+  })
+
+  it('can transfer mirror audio without reading or restarting the video', async () => {
+    const { player, request, first, read } = setup()
+    await player.switchTo(request)
+    player.setMuted(true)
+    expect(first.muted).toBe(true)
+    player.setMuted(false)
+    expect(first.muted).toBe(false)
+    expect(read).toHaveBeenCalledOnce()
+    expect(first.play).toHaveBeenCalledOnce()
+    player.dispose()
+  })
 
   it('uses the same coverage policy to pause and resume an HTML frame', async () => {
     const { player, request, read, check } = setup()

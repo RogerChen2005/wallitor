@@ -48,6 +48,18 @@ namespace {
         CoverageSource* sources;
         DWORD remaining;
         DWORD enabled;
+        LPCWSTR const* exceptions;
+        DWORD count;
+
+        bool ignores(LPCWSTR program) const {
+            if (!program[0]) return false;
+            for (DWORD i = 0; i < count; ++i) {
+                if (exceptions[i] &&
+                    CompareStringOrdinal(program, -1, exceptions[i], -1, TRUE) == CSTR_EQUAL)
+                    return true;
+            }
+            return false;
+        }
     };
 
     void describeWindow(CoverageSource& source, HWND window, DWORD kind, LPCWSTR display) {
@@ -142,11 +154,18 @@ namespace {
         }
         const DWORD kind = coverage::classify(search.display, candidate);
         auto& report = search.report;
-        // Preserve the first qualifying window in Z order for each enabled
-        // condition. Never attribute a pause to an ignored transparent overlay.
-        if ((kind & report.enabled) && !(search.result & kind) && report.remaining) {
-            describeWindow(*report.sources++, window, kind, search.device);
-            --report.remaining;
+        if (!kind || (search.result & kind)) return TRUE;
+        // Filter BEFORE aggregating coverage. A second window with the same
+        // kind behind an exception may still pause this display.
+        const bool record = (kind & report.enabled) && report.remaining;
+        if (record || report.count) {
+            CoverageSource source;
+            describeWindow(source, window, kind, search.device);
+            if (report.ignores(source.program)) return TRUE;
+            if (record) {
+                *report.sources++ = source;
+                --report.remaining;
+            }
         }
         search.result |= kind;
         return search.result != (coverage::Maximized | coverage::Fullscreen);
@@ -239,8 +258,10 @@ BOOL set_as_wallpaper(HWND player, const RECT& target) {
 }
 
 DWORD detectWallpaperCoverage(HWND player, bool span, CoverageSource* sources,
-                              DWORD capacity, DWORD enabled) {
-    Report report{ sources, sources ? capacity : 0, enabled };
+                              DWORD capacity, DWORD enabled,
+                              LPCWSTR const* exceptions, DWORD count) {
+    Report report{ sources, sources ? capacity : 0, enabled,
+                   exceptions, exceptions ? count : 0 };
     if (report.remaining) sources[0].kind = 0;
     if (!IsWindow(player) || ownerProcess(player) != GetCurrentProcessId()) {
         return coverage::Uncovered;

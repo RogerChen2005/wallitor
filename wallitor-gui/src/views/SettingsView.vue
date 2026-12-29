@@ -4,6 +4,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElOption, ElSelect, ElSwitch } from 'element-plus'
 import { useWallpaperStore } from '@/store'
+import PauseExceptions from '@/components/PauseExceptions.vue'
 import { ArrowLeft, ChevronDown } from '@lucide/vue'
 import type { Settings } from '@/ts/types'
 
@@ -118,6 +119,9 @@ async function save(change: Partial<Settings>) {
             :disabled="disabled"
             @change="save({ auto_pause: Boolean($event) })"
           />
+        </section>
+        <section>
+          <PauseExceptions v-model:saving="saving" :disabled="disabled" />
         </section>
         <section>
           <div>

@@ -1,6 +1,12 @@
 use super::get_absolute_path;
 use libloading::Library;
-use std::{ffi::c_void, mem::size_of, path::Path, ptr, sync::OnceLock};
+use std::{
+    ffi::c_void,
+    mem::size_of,
+    path::Path,
+    ptr,
+    sync::{OnceLock, RwLock},
+};
 use windows_sys::Win32::{
     Foundation::{LPARAM, RECT},
     Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW},
@@ -17,6 +23,27 @@ use windows_sys::Win32::{
 type SetWallpaper = unsafe extern "C" fn(*mut c_void, *const RECT) -> i32;
 type WallpaperCoverage = unsafe extern "C" fn(*mut c_void) -> u32;
 type CoverageDetails = unsafe extern "C" fn(*mut c_void, i32, *mut RawSource, u32, u32) -> u32;
+type FilteredCoverage =
+    unsafe extern "C" fn(*mut c_void, i32, *mut RawSource, u32, u32, *const *const u16, u32) -> u32;
+
+// Keep names in the native host. Player URLs and status messages do not need
+// a copy of the user's exception list.
+#[derive(Default)]
+pub struct PauseExceptions(RwLock<Vec<Vec<u16>>>);
+
+impl PauseExceptions {
+    pub fn replace(&self, names: &[String]) {
+        let values = names
+            .iter()
+            .map(|name| name.encode_utf16().chain([0]).collect())
+            .collect();
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = values;
+    }
+}
+
+pub fn supports_exceptions() -> bool {
+    Core::load().is_ok_and(|core| core.filtered.is_some())
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -266,6 +293,7 @@ struct Core {
     wallpaper_coverage: WallpaperCoverage,
     wallpaper_span_coverage: WallpaperCoverage,
     details: Option<CoverageDetails>,
+    filtered: Option<FilteredCoverage>,
 }
 
 static CORE: OnceLock<Core> = OnceLock::new();
@@ -288,6 +316,10 @@ impl Core {
             let library = Library::new(path)
                 .map_err(|err| format!("wallitor:missingDll|{} ({err})", path.display()))?;
             Self {
+                filtered: library
+                    .get::<FilteredCoverage>("wallpaper_coverage_filtered")
+                    .ok()
+                    .map(|f| *f),
                 // Older cores still provide the pause flags without window details.
                 details: library
                     .get::<CoverageDetails>("wallpaper_coverage_details")
@@ -344,6 +376,7 @@ pub async fn wallpaper_coverage(
     window: tauri::WebviewWindow,
     maximized: bool,
     fullscreen: bool,
+    exceptions: tauri::State<'_, PauseExceptions>,
 ) -> Result<WindowCoverage, String> {
     let hwnd = player_handle(&window)?;
     let core = Core::load()?;
@@ -354,15 +387,34 @@ pub async fn wallpaper_coverage(
         // SAFETY: RawSource consists entirely of integers, zero is a valid sentinel.
         let mut sources =
             vec![unsafe { std::mem::zeroed::<RawSource>() }; if span { 64 } else { 2 }];
-        // SAFETY: this synchronous DLL call writes at most capacity entries, retaining no pointers.
-        let flags = unsafe {
-            details(
-                hwnd,
-                i32::from(span),
-                sources.as_mut_ptr(),
-                sources.len() as u32,
-                enabled,
-            )
+        let capacity = sources.len() as u32;
+        let flags = if let Some(filtered) = core.filtered {
+            let names = exceptions.0.read().unwrap_or_else(|e| e.into_inner());
+            let pointers: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
+            // SAFETY: guard holds the NUL-terminated UTF-16 names for the full
+            // synchronous call. The DLL borrows both slices up to their lengths.
+            unsafe {
+                filtered(
+                    hwnd,
+                    i32::from(span),
+                    sources.as_mut_ptr(),
+                    capacity,
+                    enabled,
+                    pointers.as_ptr(),
+                    pointers.len() as u32,
+                )
+            }
+        } else {
+            // SAFETY: the legacy export writes at most capacity entries and retains no pointers.
+            unsafe {
+                details(
+                    hwnd,
+                    i32::from(span),
+                    sources.as_mut_ptr(),
+                    capacity,
+                    enabled,
+                )
+            }
         };
         let mut result = WindowCoverage::from(flags);
         if flags & enabled != 0 || (result.mixed && enabled == 3) {

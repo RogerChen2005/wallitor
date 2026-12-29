@@ -32,6 +32,8 @@ interface RotationHost {
 export function createRotation(host: RotationHost) {
   const pending = new Map<string, ReturnType<typeof setTimeout>>()
   const due = reactive(new Map<string, number>())
+  const remaining = new Map<string, number>()
+  let paused = false
   const errors = reactive(new Map<string, () => string>())
   const queueBusy = ref(false)
   const cells = computed(
@@ -47,9 +49,21 @@ export function createRotation(host: RotationHost) {
   const queueItems = computed(() => resolve(queue.value.ids))
   const queueError = computed(() => errors.get(host.target.value)?.() ?? '')
   const queueNextAt = computed(() => due.get(host.target.value) ?? 0)
+  const trayTarget = computed(() => {
+    const ready = Object.entries(queues.value)
+      .filter(
+        ([id, config]) => config.enabled && host.connected(id) && resolve(config.ids).length >= 2
+      )
+      .map(([id]) => id)
+    // Prefer the selected queue. A sole running queue is unambiguous even
+    // when the library is showing an individual screen of a mirrored layout.
+    if (ready.includes(host.target.value)) return host.target.value
+    return ready.length === 1 ? ready[0] : ''
+  })
   let disposed = false
 
   function cancel(id: string) {
+    remaining.delete(id)
     clearTimeout(pending.get(id))
     pending.delete(id)
     due.delete(id)
@@ -60,6 +74,10 @@ export function createRotation(host: RotationHost) {
     const config = queues.value[id]
     if (disposed || !config?.enabled || !host.connected(id) || !host.ready()) return
     const ms = delay ?? config.interval * 60_000
+    if (paused) {
+      remaining.set(id, ms)
+      return
+    }
     due.set(id, Date.now() + ms)
     pending.set(
       id,
@@ -67,21 +85,32 @@ export function createRotation(host: RotationHost) {
     )
   }
 
+  function setPaused(value: boolean) {
+    if (value === paused) return
+    paused = value
+    if (paused) {
+      for (const [id, at] of [...due]) schedule(id, Math.max(0, at - Date.now()))
+    } else {
+      for (const [id, delay] of [...remaining]) schedule(id, delay)
+    }
+  }
+
   // Reconcile on startup, library reload and monitor hotplug. Never reset
   // a running countdown simply because the user navigated to another view.
   function sync() {
-    for (const id of pending.keys()) {
+    for (const id of [...pending.keys(), ...remaining.keys()]) {
       if (!queues.value[id]?.enabled || !host.connected(id)) cancel(id)
     }
     if (!host.ready()) return
     for (const [id, config] of Object.entries(queues.value)) {
-      if (!config.enabled || pending.has(id) || !host.connected(id)) continue
+      if (!config.enabled || pending.has(id) || remaining.has(id) || !host.connected(id)) continue
       schedule(id, host.pathFor(id) ? undefined : 0)
     }
   }
   onScopeDispose(() => {
     disposed = true
     for (const id of pending.keys()) cancel(id)
+    remaining.clear()
   })
 
   async function playNext(id: string, config: RotationQueue) {
@@ -124,7 +153,7 @@ export function createRotation(host: RotationHost) {
   }
 
   function cancelInactive(next: Queues) {
-    for (const id of pending.keys()) if (!next[id]?.enabled) cancel(id)
+    for (const id of [...pending.keys(), ...remaining.keys()]) if (!next[id]?.enabled) cancel(id)
   }
 
   // Playback and deletion may have completed before a settings write fails.
@@ -188,13 +217,14 @@ export function createRotation(host: RotationHost) {
     }
   }
 
-  async function advanceQueue() {
-    const id = host.target.value
+  async function advanceQueue(id = host.target.value) {
     check(id)
+    const config = queues.value[id]
+    if (!config) throw new LocalizedError('noNext')
     queueBusy.value = true
     try {
-      await playNext(id, queue.value)
-      if (!queue.value.enabled) await stopConflicts(id)
+      await playNext(id, config)
+      if (!config.enabled) await stopConflicts(id)
       schedule(id)
     } finally {
       queueBusy.value = false
@@ -227,6 +257,8 @@ export function createRotation(host: RotationHost) {
     queueBusy,
     queueError,
     queueNextAt,
+    setPaused,
+    trayTarget,
     saveQueue,
     advanceQueue,
     sync,

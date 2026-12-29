@@ -10,4 +10,5 @@ struct CoverageSource {
 static_assert(sizeof(CoverageSource) == 1360);
 
 DWORD detectWallpaperCoverage(HWND player, bool span, CoverageSource* sources = nullptr,
-                              DWORD capacity = 0, DWORD enabled = 0);
+                              DWORD capacity = 0, DWORD enabled = 0,
+                              LPCWSTR const* exceptions = nullptr, DWORD count = 0);
