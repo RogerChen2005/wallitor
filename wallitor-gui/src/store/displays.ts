@@ -25,6 +25,8 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
   const targetId = ref('')
   const displayError = shallowRef<unknown>('')
   let mirror: Cell | undefined
+  let lastCheck = Date.now()
+  let recheckAt = Infinity
 
   function updatePause({ displayId, reply, state }: PauseUpdate) {
     const loading = pending.get(displayId)
@@ -186,7 +188,13 @@ export function createDesktop(policy: () => PausePolicy, hasGroupQueues: () => b
 
   async function update(next: Display[]) {
     if (!next.length) throw new LocalizedError('noDisplays')
-    if (!displayError.value && JSON.stringify(next) === JSON.stringify(displays.value)) return
+    // A reconnect during sleep can leave the same layout. Refit now and once it settles.
+    const now = Date.now()
+    const afterGap = now - lastCheck > 30_000
+    lastCheck = now
+    if (afterGap) recheckAt = now + 5_000
+    else if (now >= recheckAt) recheckAt = Infinity
+    else if (!displayError.value && JSON.stringify(next) === JSON.stringify(displays.value)) return
     const previous = displays.value
     displays.value = next
     if (!isGroup(targetId.value) && !next.some((d) => d.id === targetId.value))
