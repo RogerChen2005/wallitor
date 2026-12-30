@@ -50,7 +50,7 @@ uv run .\skills\wallitor\scripts\preview.py .\skills\wallitor\templates\comet --
 
 ### 内置壁纸
 
-选择 **添加到壁纸库** 即可复制示例及封面。试试[潮汐时钟](examples/tide-clock.html)，让时钟跟随 Windows 主题、显示 CPU 和内存使用率，让波浪随声音律动。**动态预览** 使用模拟数据。在独立浏览器中也能打开[示例文件](examples)，但无法读取 Wallitor API。
+选择 **添加到壁纸库** 即可复制示例及封面。试试[潮汐时钟](examples/tide-clock.html)，让彩色磨砂玻璃随 Windows 主题切换明暗，显示 CPU 和内存使用率。开启音频频谱后，秒刻度会随声音起伏。**动态预览** 使用模拟数据。在独立浏览器中也能打开[示例文件](examples)，但无法读取 Wallitor API。
 
 [![潮汐时钟中的模拟频谱和系统读数](wallitor-gui/src/assets/examples/tide-clock.jpg)](examples/tide-clock.html)
 

@@ -49,7 +49,7 @@
 </script>
 ```
 
-在 **添加壁纸 → 内置示例 → 潮汐时钟** 中选择 **添加到壁纸库**，即可试用[完整示例](https://github.com/r3turNO/wallitor/blob/main/examples/tide-clock.html)。它能根据 Windows 显示语言排版日期，跟随系统主题，显示 CPU、内存和电量，让波浪随声音律动，还会移动时钟来避开图标。每项效果可独立开启，关闭所有可选权限仍能显示时间。
+在 **添加壁纸 → 内置示例 → 潮汐时钟** 中选择 **添加到壁纸库**，即可试用[完整示例](https://github.com/r3turNO/wallitor/blob/main/examples/tide-clock.html)。彩色磨砂玻璃随系统主题切换明暗。时钟能按 Windows 显示语言排版日期，显示 CPU、内存和电量，避开桌面图标。启用音频频谱后，秒刻度随声音起伏。每项效果可独立开启，关闭所有可选权限仍能显示时间。
 
 ## 声明所需数据
 

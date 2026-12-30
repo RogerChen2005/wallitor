@@ -49,7 +49,7 @@ Save this as `clock.html` and import it with **Add wallpaper**. The clock works 
 </script>
 ```
 
-For the complete sample, choose **Add wallpaper → Built-in samples → Tide Clock → Add to library**. [Tide Clock](https://github.com/r3turNO/wallitor/blob/main/examples/tide-clock.html) formats the date in the Windows display language, follows the theme, shows CPU, memory and battery usage, animates with sound and moves the clock away from icons. Each effect works independently. The wallpaper still shows the time with every optional switch off.
+For the complete sample, choose **Add wallpaper → Built-in samples → Tide Clock → Add to library**. [Tide Clock](https://github.com/r3turNO/wallitor/blob/main/examples/tide-clock.html) renders frosted glass in the Windows theme, formats the date in the display language, shows CPU, memory and battery usage and moves the clock away from icons. With audio enabled, the second marks turn into a spectrum. Each effect works independently. The wallpaper still shows the time with every optional switch off.
 
 ## Declare only the data you use
 

@@ -321,7 +321,7 @@ export default {
   startRotation: '开始轮换',
   bloom: '流光',
   tideClock: '潮汐时钟',
-  tideClockHint: '波浪间的时钟可随声音律动。可在数据权限中开启音频频谱、系统状态和图标避让。',
+  tideClockHint: '彩色磨砂玻璃环绕时钟缓缓漂浮。开启音频频谱后，秒刻度会随声音起伏。',
   bloomHint: '光影沿着起伏的立体丝带流动，可调节色彩、流动速度和亮度。',
   gargantua: '卡冈图雅',
   gargantuaHint: '黑洞的引力弯曲了星光，金色吸积盘在视界边缘流动。',

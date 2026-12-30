@@ -50,7 +50,7 @@ Open **Assets** on the [release page](https://github.com/r3turNO/wallitor/releas
 
 ### Built-in wallpapers
 
-Choose **Add to library** to copy a sample and its cover. Try [Tide Clock](examples/tide-clock.html) to see the clock follow the Windows theme, display CPU and memory usage, and animate to sound. **Live preview** uses simulated data. A standalone browser can open the [example files](examples) but has no Wallitor API.
+Choose **Add to library** to copy a sample and its cover. [Tide Clock](examples/tide-clock.html) surrounds the time with frosted glass that follows the Windows theme. It can show CPU and memory usage and turn the second marks into an audio spectrum. **Live preview** uses simulated data. A standalone browser can open the [example files](examples) but has no Wallitor API.
 
 [![Tide Clock with a simulated spectrum and system readings](wallitor-gui/src/assets/examples/tide-clock.jpg)](examples/tide-clock.html)
 

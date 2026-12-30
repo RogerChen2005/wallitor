@@ -334,7 +334,7 @@ export default {
   bloom: 'Bloom',
   tideClock: 'Tide Clock',
   tideClockHint:
-    'A clock above rolling waves. Enable audio, system stats or icon avoidance in Data permissions.',
+    'Frosted glass floats around the clock. Enable audio spectrum to turn the second marks into a waveform.',
   bloomHint: 'Light flows along undulating 3D ribbons. Adjust the tint, speed and brightness.',
   gargantua: 'Gargantua',
   gargantuaHint: 'Starlight bends around a black hole as a golden disk swirls along its horizon.',

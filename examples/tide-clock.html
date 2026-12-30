@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -9,29 +9,31 @@
         box-sizing: border-box;
       }
       :root {
-        --ink: #effdff;
-        --tone: #a9d8ee;
-        --sub: #cce6f6;
-
-        --size: min(80vh, 82vw);
-        font-family: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
-        color-scheme: dark;
-      }
-      :root[data-theme='light'] {
-        --ink: #142c49;
-        --tone: #335872;
-        --sub: #254765;
+        --ink: #101b35;
+        --muted: #405477;
+        --tone: #526890;
+        --size: min(74vh, 83vw);
         color-scheme: light;
+        font-family: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --ink: #f3f7ff;
+        --muted: #bccbef;
+        --tone: #a2b8ed;
       }
       body {
         margin: 0;
-        background: #091529;
+        background: #f4f8ff;
         color: var(--ink);
         overflow: hidden;
         user-select: none;
       }
-      main,
-      #sea {
+      :root[data-theme='dark'] body {
+        background: #0c1431;
+      }
+      #studio,
+      main {
         position: fixed;
         inset: 0;
         width: 100%;
@@ -39,59 +41,77 @@
       }
       #dial {
         position: absolute;
+        top: 49%;
         left: 50%;
-        top: 48%;
         width: var(--size);
-        height: var(--size);
         transform: translate(-50%, -50%);
         transition:
-          left 0.75s cubic-bezier(0.22, 0.74, 0.22, 1),
-          top 0.75s cubic-bezier(0.22, 0.74, 0.22, 1),
-          width 0.65s,
-          height 0.65s;
+          left 0.88s cubic-bezier(0.22, 0.74, 0.22, 1),
+          top 0.88s cubic-bezier(0.22, 0.74, 0.22, 1),
+          width 0.75s ease;
         container-type: inline-size;
-      }
-      #ring,
-      #face {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-      }
-      #face {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 1.25cqw;
+        display: grid;
+        justify-items: center;
         text-align: center;
         font-variant-numeric: tabular-nums;
       }
       #date {
-        font-size: 3.15cqw;
-        font-weight: 500;
-        letter-spacing: 0.18em;
-        margin-left: 0.18em;
-        color: var(--sub);
+        font-weight: 600;
+        font-size: 3.65cqw;
+        white-space: pre;
+        letter-spacing: 0.135em;
+        padding-left: 0.135em;
+        color: var(--muted);
       }
       time {
-        font:
-          300 19cqw/1.08 'Segoe UI Variable Display',
-          'Segoe UI Light',
-          'Segoe UI',
-          sans-serif;
-        letter-spacing: -0.045em;
-        font-variant-numeric: tabular-nums;
-        margin-left: -0.04em;
-      }
-      #metrics {
         display: flex;
         align-items: center;
-        color: var(--sub);
-        gap: 2.65cqw;
-        min-height: 5cqw;
-        font-size: 2.55cqw;
-        font-weight: 500;
+        gap: 2.7cqw;
+        font:
+          600 31cqw/1.14 'Segoe UI Variable Display',
+          'Segoe UI',
+          sans-serif;
+        letter-spacing: -0.033em;
+        padding-right: 0.033em;
+        font-variant-numeric: tabular-nums;
+      }
+      #colon {
+        position: relative;
+        width: 0.133em;
+        height: 0.42em;
+        font-size: inherit;
+        line-height: 0;
+        color: transparent;
+        transform: translate(0.027em, 0.074em);
+      }
+      #colon::before,
+      #colon::after {
+        content: '';
+        position: absolute;
+        inset: 0 0 auto;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        background: radial-gradient(circle at 30% 20%, #c8fbff, #29caff 35%, #185cfa 83%, #628fff);
+        box-shadow:
+          inset 0 0.009em 0.009em #fff6,
+          0 0.028em 0.06em #2473f233;
+      }
+      #colon::after {
+        inset: auto 0 0;
+        background: radial-gradient(circle at 30% 20%, #ded3ff, #907aff 36%, #5835e7 85%, #be82ff);
+      }
+      #spectrum {
+        width: 55cqw;
+        height: 8cqw;
+        margin-top: 2.2cqw;
+      }
+      #metrics {
+        margin-top: 2.65cqw;
+        display: flex;
+        color: var(--muted);
+        gap: 3.6cqw;
+        font-size: 2.85cqw;
+        font-weight: 600;
       }
       #metrics:empty {
         display: none;
@@ -99,11 +119,11 @@
       #metrics span {
         display: flex;
         align-items: center;
-        gap: 0.95cqw;
+        gap: 0.86cqw;
       }
       #metrics svg {
-        width: 3.2cqw;
-        height: 3.2cqw;
+        width: 3.45cqw;
+        height: 3.45cqw;
         color: var(--tone);
       }
       @media (prefers-reduced-motion: reduce) {
@@ -127,27 +147,495 @@
     </script>
   </head>
   <body>
-    <canvas id="sea" aria-hidden="true"></canvas>
+    <canvas id="studio" aria-hidden="true"></canvas>
     <main>
       <div id="dial">
-        <canvas id="ring" aria-hidden="true"></canvas>
-        <div id="face">
-          <div id="date"></div>
-          <time id="time">--:--</time>
-          <div id="metrics"></div>
-        </div>
+        <div id="date"></div>
+        <time id="time"
+          ><span id="hours">--</span><span id="colon">:</span><span id="minutes">--</span></time
+        >
+        <canvas id="spectrum" width="1100" height="160" aria-hidden="true"></canvas>
+        <div id="metrics"></div>
       </div>
     </main>
     <script>
       'use strict'
       const renderTide = (() => {
+        // Stage units are film pixels. Anchor each group to its own corner
+        // so portrait and ultrawide screens keep the center clear.
+        function pieces(w, h, t, bass, treble) {
+          const { sin, cos } = Math
+          const a = t * 0.26
+          const x = 107 + cos(a) * 27,
+            y = 116 + sin(a) * 20
+          const u = w - 164 + 32 * sin(a * 0.77),
+            v = h - 94 + 34 * cos(1.1 * a)
+          const orb = (x, y, r, ink, edge) => [1, x, y, [r, r, r], [0.22, 0.6, 0.5 * a], ink, edge]
+          const loop = (x, y, r, b, spin, ink, edge, kind = 0) => [
+            kind,
+            x,
+            y,
+            [r, b, b],
+            spin,
+            ink,
+            edge
+          ]
+          const pane = (x, y, r, depth, spin, ink, edge) => [
+            5.7,
+            x,
+            y,
+            [r, r * 0.97, depth],
+            spin,
+            ink,
+            edge
+          ]
+          return [
+            [
+              pane(
+                x + 64,
+                y - 65,
+                236,
+                35,
+                [0.4 + 0.18 * cos(0.93 * a), -0.5, 0.68 + 0.18 * cos(a)],
+                '#5e39e7',
+                '#9576fa'
+              ),
+              orb(
+                w - 418 + 31 * sin(a + 1.5),
+                200 + 26 * cos(a),
+                97 + 8 * bass,
+                '#ffbc34',
+                '#ff5026'
+              ),
+              loop(
+                u + 95,
+                v + 46,
+                295,
+                63,
+                [0.48 + 0.26 * cos(a * 0.61), 0.5, -0.3 + 0.31 * sin(a)],
+                '#1497ff',
+                '#6331fb'
+              ),
+              orb(306 + 20 * cos(a), h - 181 + 36 * cos(a), 115 + 9 * treble, '#2746fa', '#9947fa')
+            ],
+            [
+              pane(
+                x - 2,
+                y - 8,
+                228,
+                35,
+                [0.48, -0.47 + 0.16 * sin(a), 0.26 + 0.21 * cos(a)],
+                '#0759ff',
+                '#62dcff'
+              ),
+              loop(
+                w - 139,
+                80 + 18 * sin(a * 0.9),
+                161 + 6 * bass,
+                48,
+                [-0.75 + 0.2 * sin(a), 0.39, 0.04 + 0.43 * cos(0.67 * a)],
+                '#ff443f',
+                '#ffae16'
+              ),
+              loop(
+                85,
+                h - 62 - 28 * sin(a),
+                224 + 9 * bass,
+                70,
+                [0.73, 0.44 + 0.17 * cos(a), -0.54 + 0.45 * sin(0.65 * a)],
+                '#1aabff',
+                '#03e0be'
+              ),
+              orb(
+                w - 535 + 26 * cos(a),
+                h - 211 + 19 * sin(a),
+                32 + 5 * treble,
+                '#ff8842',
+                '#ffca16'
+              )
+            ],
+            [
+              pane(
+                x - 72,
+                y + 53,
+                220,
+                34,
+                [0.56 + 0.13 * sin(a), -0.66, -0.24 + 0.2 * cos(a)],
+                '#19d4ff',
+                '#0068dc'
+              ),
+              orb(454 + 30 * cos(a), 190 + 29 * sin(a), 37 + 6 * treble, '#0c91ff', '#23ffe3'),
+              loop(
+                u - 25,
+                v + 4,
+                247 + 10 * bass,
+                81,
+                [0.49 + 0.29 * cos(0.97 * a), 0.48 + 0.19 * sin(a), 0.47 * a + 0.14 * bass],
+                '#7120fc',
+                '#418bff',
+                -1
+              ),
+              orb(u - 92, v - 97 - 14 * bass, 84 + 6 * bass, '#0080fb', '#14daef'),
+              orb(467 + 22 * sin(a), h - 252 + 17 * cos(a), 29 + 6 * treble, '#ff51c0', '#6033fe')
+            ]
+          ]
+        }
+
+        // A reusable matte cyclorama with broad pools of light and contact shadows.
+        function plate(w, h, dark) {
+          const canvas = document.createElement('canvas')
+          const s = Math.min(1, 1152 / Math.max(w, h))
+          canvas.width = Math.max(1, Math.round(w * s))
+          canvas.height = Math.max(1, Math.round(h * s))
+          const c = canvas.getContext('2d')
+          c.scale(canvas.width / w, canvas.height / h)
+          const base = c.createLinearGradient(0, 0, 0, h)
+          base.addColorStop(0, dark ? '#101735' : '#fbfdff')
+          base.addColorStop(1, dark ? '#080f26' : '#e4efff')
+          c.fillStyle = base
+          c.fillRect(0, 0, w, h)
+          function pool(x, y, r, light, night) {
+            const brush = c.createRadialGradient(x, y, 0, x, y, r)
+            const color = dark ? night : light
+            brush.addColorStop(0, color)
+            brush.addColorStop(1, color.slice(0, 7) + '00')
+            c.fillStyle = brush
+            c.fillRect(x - r, y - r, 2 * r, 2 * r)
+          }
+          pool(0.03 * w, 0, 0.75 * h, '#b6eaffba', '#1b60afad')
+          pool(0.86 * w, 0.06 * h, 0.63 * h, '#fff6c889', '#a44e6464')
+          pool(0, h, 0.7 * h, '#9bdefcbb', '#00669f94')
+          pool(w, h, 0.75 * h, '#c0b7ffb0', '#4828afaf')
+          pool(140, 194, 322, '#4864ed65', '#3339e088')
+          pool(w - 456, 223, 201, '#ff906d58', '#e2693449')
+          pool(w - 218, h - 140, 399, '#8d49ee63', '#762df586')
+          pool(257, h - 147, 296, '#0079cc53', '#0badcf56')
+          return canvas
+        }
+
+        // WebGL 2 port of the Wallitor film's glass material. Sheets are
+        // superellipsoids. The twisted torus uses an elliptical cross-section.
+        const vertex = `#version 300 es
+          precision highp float;
+          layout(location=0) in vec2 st;
+          uniform vec2 stage;
+          uniform vec3 spin, dims, center;
+          uniform float shape;
+          out vec3 worldN;
+          out vec3 view;
+          out vec3 orig;
+          vec3 rot(vec3 p){
+            vec3 c=cos(spin),s=sin(spin);
+            p.yz=mat2(c.x,s.x,-s.x,c.x)*p.yz;
+            p.xz=mat2(c.y,s.y,-s.y,c.y)*p.xz;
+            p.xy=mat2(c.z,s.z,-s.z,c.z)*p.xy;
+            return p;
+          }
+          vec3 powS(vec3 a,float p){return sign(a)*pow(max(abs(a),vec3(.0000001)),vec3(p));}
+          void main(){
+            float a=st.x*6.2831853;
+            // Make the seam exact before the fractional power on the flat faces.
+            if(st.x==1. && shape>0.) a=0.;
+            float b=st.y*6.2831853;
+            vec3 R=vec3(cos(a),sin(a),0.);
+            vec3 Q=vec3(0.,0.,1.);
+            vec3 P;
+            if(shape<=0.){
+              vec3 ring=R*cos(b)+Q*sin(b);
+              if(shape<-.5){
+                float l=a*1.5;
+                vec3 v=R*cos(l)+Q*sin(l), w=Q*cos(l)-R*sin(l);
+                float amp=sin(a*3.)*.18;
+                P=dims.x*(R+amp*Q)+dims.y*(v*cos(b)+.52*w*sin(b));
+                vec3 tangent=vec3(-R.y,R.x,.54*cos(a*3.))*dims.x+1.5*dims.y*(w*cos(b)-.52*v*sin(b));
+                worldN=rot(normalize(cross(tangent,-v*sin(b)+.52*w*cos(b))));
+              }else{
+                P=dims.x*R+dims.y*ring;
+                worldN=rot(ring);
+              }
+              orig=vec3(R.xy,cos(b));
+            }else{
+              b=.5*b-1.5707963;
+              vec3 pt=R*cos(b)+Q*sin(b);
+              float p=1./shape;
+              orig=powS(pt,p)*step(vec3(.000001),abs(pt));
+              P=orig*dims;
+              worldN=rot(normalize(powS(pt,2.-p)/dims));
+            }
+            vec3 pos=rot(P);
+            view=vec3(0.,0.,-2500.)-pos;
+            float w=1.+pos.z/2500.;
+            vec2 xy=(2.*(center.xy+pos.xy/w)/stage-1.)*vec2(1.,-1.);
+            gl_Position=vec4(xy*w,(center.z+pos.z*.000017)*w,w);
+          }`
+        const fragment = `#version 300 es
+          precision highp float;
+          uniform sampler2D plate;
+          uniform vec2 resolution;
+          uniform vec3 ink,edge;
+          uniform vec3 dims;
+          uniform vec2 stage;
+          uniform float night;
+          uniform float shape;
+          in vec3 worldN;
+          in vec3 view;
+          in vec3 orig;
+          out vec4 frag;
+          float satin(vec2 p){
+            vec3 h=fract(vec3(p.xyx)*vec3(.1077,.1099,.1135));
+            h+=dot(h,h.yzx+31.3);
+            return fract((h.x+h.y)*h.z);
+          }
+          float band(float x,float width) {return exp2(-x*x/width/width);}
+          void main(){
+            vec3 n=normalize(worldN),v=normalize(view);
+            if(dot(n,v)<0.)n=-n;
+            vec3 R=reflect(-v,n);
+            float ndv=clamp(dot(n,v),0.,1.);
+            float rim=1.-ndv;
+            float f=pow(rim,3.);
+            float thickness=shape<=0.?dims.y:min(dims.z,min(dims.x,dims.y));
+            float depth=clamp(thickness/110.,.05,2.);
+            vec2 screenUV=gl_FragCoord.xy/resolution;
+            vec3 direction=refract(-v,n,1./1.455);
+            vec2 shift=(direction.xy-.14*n.xy)*min(180.,thickness*1.6)*(.48+.52*ndv)*vec2(1.,-1.)/stage;
+            float grain=satin(gl_FragCoord.xy)-.5;
+            float blur=clamp(log2(2.+depth*5.5+rim*3.)+grain*.32+log2(resolution.y/stage.y),.5,4.99);
+            vec2 offset=screenUV+shift;
+            vec3 through=vec3(textureLod(plate,offset+shift*.073,blur).r,textureLod(plate,offset,blur).g,textureLod(plate,offset-shift*.073,blur).b);
+            float flow=smoothstep(-.85,1.,dot(orig,vec3(.53,.72,-.45))+.31*R.x-.22*R.y);
+            vec3 tint=mix(ink,edge,flow);
+            float curve=smoothstep(-1.,1.,n.y+n.x*.36);
+            // Tinted transmission with comparatively clear center and stronger edge absorption.
+            float absorption=(.215+.16*curve+.21*rim+.095*depth);
+            float caustic=band(ndv-.31,.12);
+            absorption+=caustic*.15;
+            vec3 dye=mix(vec3(1.),tint,clamp(absorption,0.,.91));
+            vec3 col=through*dye+.044*tint;
+            col=mix(col,tint,.10+.15*rim);
+            // Light leaking from the back of a tinted piece on a dark set.
+            col+=night*(tint*(.34+.22*rim+.095*curve)+vec3(.03,.025,.06)*caustic);
+            float softbox=band(R.x*.72+R.y*.67+.72,.29);
+            float fill=band(R.x*.28-R.y*.67+.48,.245);
+            float steel=band(R.x*.82-R.y*.39-.52,.074);
+            float stripe=band(R.x*.52+R.y*.89+.91,.08);
+            vec3 frost=mix(vec3(.99,.997,1.),tint,.07);
+            col=mix(col,frost,.28*softbox+.15*fill+.135*steel+.16*stripe);
+            col+=vec3(.084,.097,.107)*pow(max(dot(R,normalize(vec3(-.6,-.6,-.73))),0.),5.);
+            col+=vec3(.037,.069,.082)*caustic;
+            col+=.047*vec3(.65+.4*sin(5.*R.x+1.),.45+.44*cos(6.*R.y),.73)*f;
+            col=mix(col,vec3(1.),smoothstep(.28,.995,rim)*.87);
+            col+=grain*(.029+.009*rim);
+            frag=vec4(col,1.);
+          }`
+
+        function glassRenderer(gl) {
+          function program(v, f) {
+            const handle = gl.createProgram()
+            for (const [type, source] of [
+              [gl.VERTEX_SHADER, v],
+              [gl.FRAGMENT_SHADER, f]
+            ]) {
+              const part = gl.createShader(type)
+              gl.shaderSource(part, source)
+              gl.compileShader(part)
+              if (!gl.getShaderParameter(part, gl.COMPILE_STATUS))
+                throw Error(gl.getShaderInfoLog(part))
+              gl.attachShader(handle, part)
+              gl.deleteShader(part)
+            }
+            gl.linkProgram(handle)
+            if (!gl.getProgramParameter(handle, gl.LINK_STATUS))
+              throw Error(gl.getProgramInfoLog(handle))
+            return handle
+          }
+          const glass = program(vertex, fragment)
+          const studio = program(
+            `#version 300 es
+    out vec2 uv;
+    void main(){
+      uv=vec2((gl_VertexID << 1) & 2,gl_VertexID & 2);
+      gl_Position=vec4(2.*uv-1.,0.,1.);
+    }`,
+            `#version 300 es
+    precision highp float;
+    in vec2 uv;
+    uniform sampler2D backdrop;
+    out vec4 frag;
+    void main(){
+      float dither=fract(dot(vec2(.75488,.56984),gl_FragCoord.xy))-.5;
+      frag=vec4(texture(backdrop,uv).rgb+dither*.006,1.);
+    }`
+          )
+          const uniform = Object.fromEntries(
+            ['stage', 'resolution', 'shape', 'center', 'dims', 'spin', 'ink', 'edge', 'night'].map(
+              (name) => [name, gl.getUniformLocation(glass, name)]
+            )
+          )
+          // One indexed parametric grid for all the surfaces.
+          const cols = 112,
+            rows = 40
+          const grid = [],
+            indices = []
+          for (let j = 0; j <= rows; j++) {
+            for (let i = 0; i <= cols; i++) {
+              grid.push(i / cols, j / rows)
+              if (i === cols || j === rows) continue
+              const k = j * (cols + 1) + i
+              indices.push(k, k + 1, k + cols + 1, k + 1, k + cols + 2, k + cols + 1)
+            }
+          }
+          gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(grid), gl.STATIC_DRAW)
+          gl.enableVertexAttribArray(0)
+          gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW)
+          const image = gl.createTexture(),
+            capture = gl.createTexture()
+          const target = gl.TEXTURE_2D
+          for (const tex of [image, capture]) {
+            gl.bindTexture(target, tex)
+            gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+            gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+            gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+          }
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
+          const colors = new Map()
+          const rgb = (color) => {
+            if (!colors.has(color))
+              colors.set(
+                color,
+                color
+                  .slice(1)
+                  .match(/../g)
+                  .map((v) => parseInt(v, 16) / 255)
+              )
+            return colors.get(color)
+          }
+          return {
+            prepare(background, w, h, dark) {
+              const { width, height } = gl.canvas
+              gl.viewport(0, 0, width, height)
+              gl.useProgram(glass)
+              gl.uniform2f(uniform.stage, w, h)
+              gl.uniform2f(uniform.resolution, width, height)
+              gl.uniform1f(uniform.night, dark ? 1 : 0)
+              gl.bindTexture(target, image)
+              gl.texImage2D(target, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, background)
+              gl.generateMipmap(target)
+              gl.bindTexture(target, capture)
+              gl.texImage2D(target, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+              gl.texParameteri(
+                target,
+                gl.TEXTURE_MAX_LEVEL,
+                Math.min(5, Math.floor(Math.log2(Math.max(width, height))))
+              )
+            },
+            paint(layers) {
+              gl.disable(gl.DEPTH_TEST)
+              gl.clear(gl.DEPTH_BUFFER_BIT)
+              gl.useProgram(studio)
+              gl.bindTexture(target, image)
+              gl.drawArrays(gl.TRIANGLES, 0, 3)
+              gl.useProgram(glass)
+              gl.enable(gl.DEPTH_TEST)
+              let z = 0.9
+              for (let i = 0; i < layers.length; i++) {
+                // Capture only between layers. Mip levels approximate frosted
+                // transmission without running a blur kernel on every fragment.
+                if (i > 0) {
+                  gl.bindTexture(target, capture)
+                  gl.copyTexSubImage2D(target, 0, 0, 0, 0, 0, gl.canvas.width, gl.canvas.height)
+                  gl.generateMipmap(target)
+                }
+                for (const [shape, x, y, dims, spin, ink, edge] of layers[i]) {
+                  gl.uniform1f(uniform.shape, shape)
+                  z -= 0.08
+                  gl.uniform3f(uniform.center, x, y, z)
+                  gl.uniform3fv(uniform.dims, dims)
+                  gl.uniform3fv(uniform.spin, spin)
+                  gl.uniform3fv(uniform.ink, rgb(ink))
+                  gl.uniform3fv(uniform.edge, rgb(edge))
+                  gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0)
+                }
+              }
+            }
+          }
+        }
+
+        // Offline preview and machines without WebGL use the same composition.
+        // Cache the painted studio and only animate the small spectrum on top.
+        function flatRenderer(ctx) {
+          let backing, w, h, night
+          return {
+            prepare(plate, width, height, dark) {
+              backing = plate
+              w = width
+              h = height
+              night = dark
+              ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0)
+            },
+            paint(layers) {
+              ctx.drawImage(backing, 0, 0, w, h)
+              for (const [shape, x, y, [r, b], spin, a, c] of layers.flat()) {
+                ctx.save()
+                ctx.translate(x, y)
+                ctx.rotate(spin[2])
+                ctx.lineWidth = 2.4
+                ctx.strokeStyle = '#ffffffab'
+                const path = new Path2D()
+                let g
+                if (shape === 1) {
+                  path.arc(0, 0, r, 0, Math.PI * 2)
+                  g = ctx.createRadialGradient(-r * 0.4, -r * 0.5, 0, 0, 0, r)
+                  g.addColorStop(0, '#ffffffde')
+                  g.addColorStop(0.36, a + '87')
+                  g.addColorStop(0.77, c + 'b9')
+                  g.addColorStop(0.93, c + '98')
+                  g.addColorStop(1, '#ffffffbc')
+                } else {
+                  const f = shape > 0 ? r : r + b
+                  if (shape > 0) {
+                    ctx.scale(Math.cos(spin[1]), Math.cos(spin[0]))
+                    path.roundRect(-r, -b, r * 2, b * 2, 58)
+                  } else {
+                    const ry = r * Math.cos(spin[0]) * Math.cos(spin[1])
+                    path.ellipse(0, 0, f, ry + b, 0, 0, Math.PI * 2)
+                    path.moveTo(r - b, 0)
+                    path.ellipse(0, 0, r - b, Math.max(5, ry - b), 0, 0, Math.PI * 2, true)
+                  }
+                  g = ctx.createLinearGradient(-f, -f * 0.53, f, f * 0.61)
+                  g.addColorStop(0, a + 'cf')
+                  g.addColorStop(0.16, '#e1faff98')
+                  g.addColorStop(0.34, a + 'a2')
+                  g.addColorStop(0.56, c + '93')
+                  g.addColorStop(0.76, '#dbfaff9c')
+                  g.addColorStop(1, c + 'cf')
+                }
+                ctx.fillStyle = g
+                ctx.shadowColor = a + (night ? '97' : '60')
+                ctx.shadowBlur = Math.min(50, r * 0.3)
+                ctx.shadowOffsetY = r * 0.11
+                ctx.fill(path)
+                ctx.shadowColor = 'transparent'
+                ctx.stroke(path)
+                ctx.clip(path)
+                ctx.lineWidth = shape === 1 ? r * 0.17 : 22
+                ctx.strokeStyle = '#ffffff46'
+                ctx.stroke(path)
+                ctx.restore()
+              }
+            }
+          }
+        }
+
         const el = (id) => document.getElementById(id)
-        const root = document.documentElement
-        const dial = el('dial')
-        const frame = el('ring')
-        const sea = el('sea')
-        const state = { 'system.language': 'zh-CN', 'system.theme': 'dark' }
-        const tau = Math.PI * 2
+        const root = document.documentElement,
+          dial = el('dial'),
+          wave = el('spectrum')
+        const state = {}
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)')
         let frozen = false,
           request = 0,
           previous = 0,
@@ -159,87 +647,7 @@
           'M2 6h20v12H2zM6 10v4m4-4v4m4-4v4m4-4v4M6 18v2m12-2v2',
           'M2 6h18v12H2zM22 10v4M6 10h9v4H6z'
         ]
-        function surface(canvas, w, h) {
-          const scale = Math.min(devicePixelRatio || 1, 2, Math.sqrt(3000000 / (w * h)))
-          canvas.width = Math.max(1, Math.round(w * scale))
-          canvas.height = Math.max(1, Math.round(h * scale))
-          const ctx = canvas.getContext('2d')
-          ctx.scale(canvas.width / w, canvas.height / h)
-          return ctx
-        }
-        function paintSky() {
-          const w = innerWidth,
-            h = innerHeight
-          if (!w || !h) return
-          const c = surface(sea, w, h),
-            light = state['system.theme'] === 'light'
-          const grad = c.createLinearGradient(0, 0, w * 0.1, h)
-          const stops = light
-            ? ['#b5d7f1', '#eeecdf', '#ffdab5', '#8ccfc9', '#3d89ac']
-            : ['#050c20', '#112846', '#114868', '#33678a', '#091525']
-          stops.forEach((color, i) => grad.addColorStop([0, 0.38, 0.63, 0.81, 1][i], color))
-          c.fillStyle = grad
-          c.fillRect(0, 0, w, h)
-          const glow = (x, y, r, color) => {
-            const wash = c.createRadialGradient(x * w, y * h, 0, x * w, y * h, r * w)
-            wash.addColorStop(0, color)
-            wash.addColorStop(1, color.slice(0, 7) + '00')
-            c.fillStyle = wash
-            c.fillRect(0, 0, w, h)
-          }
-          glow(0.05, 0.49, 0.36, light ? '#f7ffffbc' : '#1a99ad63')
-          glow(0.89, 0.61, 0.38, light ? '#fff6cceb' : '#967bdc88')
-          glow(0.53, 0.39, 0.4, light ? '#fffce892' : '#0718289c')
-          let seed = 728
-          const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-          c.fillStyle = '#fff'
-          for (let i = 0; i < 510; i++) {
-            c.globalAlpha = rng() * (light ? 0.25 : 0.68)
-            const r = rng() ** 4 * 1.35 + 0.31
-            c.beginPath()
-            c.arc(rng() * w, rng() * h * 0.77, r, 0, tau)
-            c.fill()
-          }
-          c.globalAlpha = 1
-          // Layered translucent contours are cached and only repainted on theme or size changes.
-          for (let j = 0; j < 5; j++) {
-            const color = (
-              light
-                ? ['#87c9cc', '#63b7c4', '#408db1', '#367c9c', '#194766']
-                : ['#479cb8', '#297a98', '#184f77', '#0e3256', '#071933']
-            )[j]
-            const contour = (x, f) => {
-              const p = x / w,
-                t = p * 5.7 + j * 1.37
-              return (
-                h *
-                (0.63 +
-                  j * 0.076 +
-                  Math.sin(t) * 0.068 +
-                  Math.sin(t * 1.88 + j) * 0.023 +
-                  Math.cos((p - 0.49) * Math.PI) * 0.104 +
-                  f * (0.028 + 0.056 * (1 + Math.cos(5 * p + j))))
-              )
-            }
-            const fill = c.createLinearGradient(0, h * (0.52 + j * 0.077), 0, h)
-            fill.addColorStop(0, color + 'b9')
-            fill.addColorStop(1, color)
-            c.beginPath()
-            c.moveTo(0, h)
-            for (let x = 0; x <= w + 3; x += 3) c.lineTo(x, contour(x, 0))
-            c.lineTo(w, h)
-            c.fillStyle = fill
-            c.fill()
-            for (let k = 0; k <= 24; k++) {
-              c.beginPath()
-              for (let x = 0; x <= w + 3; x += 3) c.lineTo(x, contour(x, k / 24))
-              c.lineWidth = k === 0 ? 1 : 0.65
-              c.strokeStyle =
-                k === 0 ? (light ? '#ffffffac' : '#95f2ffa0') : light ? '#f2fcff47' : '#acf3ff35'
-              c.stroke()
-            }
-          }
-        }
+
         function text() {
           const locale = state['system.language'] || 'zh-CN'
           const zh = locale.startsWith('zh')
@@ -247,21 +655,21 @@
           const local = state.clock?.unixMs
           if (!Number.isFinite(local)) {
             el('date').textContent = zh ? '潮汐' : 'TIDE'
-            el('time').textContent = '--:--'
+            el('hours').textContent = el('minutes').textContent = '--'
+            el('time').removeAttribute('datetime')
+            lastSeconds = 0
             return
           }
           const d = new Date(local)
           const two = (n) => String(n).padStart(2, '0')
-          el('time').textContent = two(d.getHours()) + ':' + two(d.getMinutes())
+          el('hours').textContent = two(d.getHours())
+          el('minutes').textContent = two(d.getMinutes())
           el('time').dateTime = d.toISOString()
           lastSeconds = d.getSeconds()
-          el('date').textContent = new Intl.DateTimeFormat(locale, {
-            weekday: 'short',
-            month: zh ? 'long' : 'short',
-            day: 'numeric'
-          })
-            .format(d)
-            .toUpperCase()
+          const format = (options) => new Intl.DateTimeFormat(locale, options).format(d)
+          const day = format({ month: zh ? 'long' : 'short', day: 'numeric' })
+          const weekday = format({ weekday: zh ? 'long' : 'short' })
+          el('date').textContent = (day + '  ·  ' + weekday).toUpperCase()
         }
         function metrics() {
           const load = state['system.load'],
@@ -285,150 +693,199 @@
             box.append(badge)
           })
         }
+
         function arrange() {
           const list = state['desktop.icons'] || []
           const w = innerWidth,
             h = innerHeight
-          const normal = Math.min(0.8 * h, 0.82 * w)
+          const normal = Math.min(0.74 * h, 0.83 * w)
           let best = { cost: Infinity }
-          for (const [x, y, s] of [
-            [0.5, 0.48, 1],
-            [0.68, 0.48, 0.89],
-            [0.32, 0.48, 0.89],
-            [0.5, 0.29, 0.56],
-            [0.5, 0.65, 0.56],
-            [0.74, 0.48, 0.62],
-            [0.26, 0.48, 0.62]
-          ]) {
-            const r = normal * s * 0.46
-            if (x * w - r < 0 || x * w + r > w || y * h - r < 0 || y * h + r > h) continue
-            let cost = (1 - s) * 4 + Math.abs(x - 0.5) + Math.abs(y - 0.48)
-            for (const box of list) {
-              const dx = w * Math.max(box.x - x, 0, x - box.x - box.width)
-              const dy = h * Math.max(box.y - y, 0, y - box.y - box.height)
-              cost += Math.max(0, 1 - Math.hypot(dx, dy) / r) * 10
+          // Score the actual text block, not the whole decorative background.
+          const candidates = [
+            [0.5, 0.49, 1],
+            [0.59, 0.49, 0.98],
+            [0.41, 0.49, 0.98],
+            [0.68, 0.49, 0.9],
+            [0.32, 0.49, 0.9],
+            [0.5, 0.3, 0.82],
+            [0.5, 0.68, 0.82],
+            [0.74, 0.48, 0.72],
+            [0.26, 0.48, 0.72]
+          ]
+          if (h > 1.4 * w) candidates.push([0.5, 0.24, 0.73], [0.5, 0.75, 0.73])
+          for (const [x, y, s] of candidates) {
+            const d = normal * s
+            const halfX = d * 0.404,
+              halfY = d * 0.324
+            if (x * w < d / 2 || x * w + d / 2 > w || y * h < halfY || y * h + halfY > h) continue
+            let cost = (1 - s) * 4 + Math.abs(x - 0.5) + Math.abs(y - 0.49)
+            for (const b of list) {
+              const dx = w * Math.max(b.x - x, 0, x - b.x - b.width)
+              const dy = h * Math.max(b.y - y, 0, y - b.y - b.height)
+              cost += 10 * Math.max(0, 1 - Math.max(dx / halfX, dy / halfY))
             }
             if (cost < best.cost) best = { x, y, s, cost }
           }
           if (!Number.isFinite(best.cost)) return
           dial.style.left = best.x * 100 + '%'
           dial.style.top = best.y * 100 + '%'
-          dial.style.width = dial.style.height = normal * best.s + 'px'
+          dial.style.width = normal * best.s + 'px'
         }
-        let ctx
+        const ink = wave.getContext('2d')
+        ink.scale(2, 2)
+        function spectrum() {
+          const dark = root.dataset.theme === 'dark'
+          const signal = state['audio.spectrum']
+          const active = signal?.level > 0.003
+          const g = ink.createLinearGradient(0, 0, 550, 0)
+          const colors = dark
+            ? ['#35edd9', '#52bdff', '#809dff', '#c88cff']
+            : ['#00bca6', '#008bff', '#4255f6', '#9635ee']
+          colors.forEach((col, i) => g.addColorStop(i / 3, col))
+          ink.clearRect(0, 0, 550, 80)
+          ink.lineCap = 'round'
+          ink.lineWidth = 5.4
+          // A row of 60 second marks opens into a wave when sound is available.
+          for (let i = 0; i < 60; i++) {
+            const p = i / 59
+            const bin = Math.abs(2 * p - 1) * 31,
+              k = Math.floor(bin)
+            const v = bands[k] + (bands[Math.min(31, k + 1)] - bands[k]) * (bin - k)
+            const amp = active
+              ? Math.min(35, v * 43 * (0.36 + 0.64 * Math.sin(Math.PI * p)))
+              : i === lastSeconds
+                ? 6
+                : 0
+            const x = 5 + p * 540
+            ink.strokeStyle = g
+            ink.globalAlpha = active || i <= lastSeconds ? 1 : 0.24
+            ink.beginPath()
+            ink.moveTo(x, 40 - amp)
+            ink.lineTo(x, 40 + amp + 0.05)
+            ink.stroke()
+          }
+          ink.globalAlpha = 1
+        }
+        let canvas = el('studio'),
+          renderer,
+          gpu = false,
+          w = 0,
+          h = 0
+        function software() {
+          const next = canvas.cloneNode(false)
+          canvas.replaceWith(next)
+          canvas = next
+          gpu = false
+          renderer = flatRenderer(canvas.getContext('2d'))
+          resize()
+        }
+        function buildStudio() {
+          if (!w || !h || !renderer) return
+          const dark = root.dataset.theme === 'dark'
+          renderer.prepare(plate(w, h, dark), w, h, dark)
+          renderer.paint(pieces(w, h, phase, 0, 0))
+        }
         function resize() {
-          paintSky()
+          if (!innerWidth || !innerHeight) return
+          const scale = Math.min(innerWidth / 1250, innerHeight / 1080)
+          w = innerWidth / scale
+          h = innerHeight / scale
+          const ratio = Math.min(
+            devicePixelRatio || 1,
+            Math.sqrt((gpu ? 1680000 : 1200000) / (innerWidth * innerHeight))
+          )
+          canvas.width = Math.max(1, Math.round(innerWidth * ratio))
+          canvas.height = Math.max(1, Math.round(innerHeight * ratio))
+          buildStudio()
           arrange()
-          const d = Math.min(0.8 * innerHeight, 0.82 * innerWidth)
-          if (!d) return
-          ctx = surface(frame, d, d)
-          ctx.translate(d / 2, d / 2)
-          ctx.scale(d / 1000, d / 1000)
-          redraw()
-        }
-        function draw() {
-          if (!ctx) return
-          const c = ctx,
-            light = state['system.theme'] === 'light'
-          c.clearRect(-500, -500, 1000, 1000)
-          const spectrum = state['audio.spectrum']
-          const halo = c.createRadialGradient(0, 0, 40, 0, 0, 495)
-          halo.addColorStop(0, light ? '#fffefd70' : '#06172a50')
-          halo.addColorStop(0.58, light ? '#fffdfa85' : '#08182d54')
-          halo.addColorStop(0.7, light ? '#fff3e447' : '#6dfff622')
-          halo.addColorStop(1, light ? '#fff3e400' : '#6dfff600')
-          c.fillStyle = halo
-          c.fillRect(-500, -500, 1000, 1000)
-          const grad = c.createLinearGradient(-340, -370, 360, 320)
-          const colors = light
-            ? ['#157b9f', '#179985', '#4978b8', '#874baa']
-            : ['#7dbaff', '#85ffe7', '#d4f9ff', '#a698ff']
-          colors.forEach((col, i) => grad.addColorStop(i / 3, col))
-          c.lineCap = 'round'
-          c.strokeStyle = grad
-          const circle = (r, a, b, width, alpha) => {
-            c.globalAlpha = alpha
-            c.lineWidth = width
-            c.beginPath()
-            c.arc(0, 0, r, a, b)
-            c.stroke()
-          }
-          circle(314, 0, tau, 1.3, 0.34)
-          circle(294, 0, tau, 1.2, 0.3)
-          circle(294, -tau / 4, -tau / 4 + (tau * lastSeconds) / 60, 3, 0.96)
-          for (let k = 0; k < 32; k++) bands[k] += ((spectrum?.bands[k] || 0) - bands[k]) * 0.26
-          const count = 192
-          for (let i = 0; i < count; i++) {
-            const angle = (tau * i) / count - tau / 4
-            const bin = (1 - Math.cos(angle + tau / 4)) * 15.5
-            const j = Math.floor(bin),
-              mix = bin - j
-            const amp = bands[j] * (1 - mix) + bands[Math.min(31, j + 1)] * mix
-            const r =
-              329 +
-              8 +
-              Math.sin(angle * 5 + phase * 0.65) * 4 +
-              (i % 4 === 0 ? 9 : 0) +
-              amp * (113 + 14 * Math.cos(angle * 7 - phase * 1.6))
-            c.lineWidth = 4.25
-            c.globalAlpha = 0.58 + 0.39 * Math.min(1, amp * 1.9)
-            c.beginPath()
-            c.moveTo(326 * Math.cos(angle), 326 * Math.sin(angle))
-            c.lineTo(r * Math.cos(angle), r * Math.sin(angle))
-            c.stroke()
-          }
-          c.globalAlpha = 1
-          c.fillStyle = light ? '#226976' : '#fff'
-          const marker = tau * (lastSeconds / 60 - 0.25)
-          c.beginPath()
-          c.arc(Math.cos(marker) * 294, Math.sin(marker) * 294, 5.5, 0, tau)
-          c.fill()
+          spectrum()
         }
         function tick(now) {
           request = 0
-          if (frozen) return
-          const animated = state['audio.spectrum']?.level > 0.003
-          if (!animated || now - previous >= 1000 / 31) {
-            phase += Math.min(0.08, (now - previous) / 1000)
+          if (frozen || document.hidden) return
+          const signal = state['audio.spectrum']
+          const moving = gpu && !reduced.matches && window.wallitor?.apiVersion === 1
+          const active = signal?.level > 0.003
+          if (
+            reduced.matches ||
+            !previous ||
+            now - previous >= 1000 / (active ? 31 : 25) ||
+            (!active && !moving)
+          ) {
+            const dt = previous ? Math.min(0.1, (now - previous) / 1000) : 0.04
             previous = now
-            draw()
+            let bass = 0,
+              treble = 0
+            for (let k = 0; k < 32; k++) {
+              const v = active ? signal.bands[k] : 0
+              bands[k] = reduced.matches
+                ? v
+                : bands[k] + (v - bands[k]) * (1 - Math.exp(-dt * (v > bands[k] ? 18 : 7)))
+              if (k < 6) bass += bands[k] / 6
+              if (k >= 20) treble += bands[k] / 12
+            }
+            if (moving) {
+              phase += dt
+              renderer.paint(pieces(w, h, phase, bass, treble))
+            }
+            spectrum()
           }
-          if (animated) request = requestAnimationFrame(tick)
+          if (moving || (active && !reduced.matches)) request = requestAnimationFrame(tick)
         }
         function redraw() {
-          if (frozen) return
-          if (!state['audio.spectrum']?.level) bands.fill(0)
-          if (!request) request = requestAnimationFrame(tick)
+          if (!frozen && !document.hidden && !request) request = requestAnimationFrame(tick)
+        }
+        function stop() {
+          cancelAnimationFrame(request)
+          request = previous = 0
         }
         const render = (key, snapshot) => {
           const value = snapshot.status === 'ready' ? snapshot.value : null
           if (key === 'playback') {
             frozen = !!value?.paused
             if (frozen) {
-              cancelAnimationFrame(request)
-              request = 0
+              stop()
               return
             }
-            previous = 0
           }
-          if (snapshot.status === 'paused') return
-          if (key !== 'playback' && state[key] === value) return
-          if (key === 'audio.spectrum' && !value?.level && !state[key]?.level) return
+          if (snapshot.status === 'paused' || (key !== 'playback' && state[key] === value)) return
           state[key] = value
           if (key === 'clock' || key === 'system.language') text()
           if (['system.load', 'system.language', 'system.power'].includes(key)) metrics()
           if (key === 'system.theme') {
-            root.dataset.theme = value === 'light' ? 'light' : 'dark'
-            paintSky()
+            const theme = value === 'dark' ? 'dark' : 'light'
+            if (root.dataset.theme !== theme) {
+              root.dataset.theme = theme
+              buildStudio()
+            }
           }
           if (key === 'desktop.icons') arrange()
+          if (key === 'audio.spectrum' && !value?.level) bands.fill(0)
           redraw()
         }
+        try {
+          // The back buffer must have the same RGBA format as the refraction texture.
+          const gl = canvas.getContext('webgl2', {
+            alpha: true,
+            antialias: true,
+            powerPreference: 'low-power'
+          })
+          if (gl) {
+            renderer = glassRenderer(gl)
+            gpu = true
+            canvas.addEventListener('webglcontextlost', software, { once: true })
+            resize()
+          } else software()
+        } catch (error) {
+          console.warn('Glass renderer unavailable', error)
+          software()
+        }
         addEventListener('resize', resize)
-        resize()
+        document.addEventListener('visibilitychange', () => (document.hidden ? stop() : redraw()))
+        reduced.addEventListener('change', redraw)
+        addEventListener('pagehide', stop, { once: true })
         return render
       })()
-
       // System data comes exclusively from Rust. Without the API the artwork stays static.
       if (window.wallitor?.apiVersion === 1) {
         const channels = [
