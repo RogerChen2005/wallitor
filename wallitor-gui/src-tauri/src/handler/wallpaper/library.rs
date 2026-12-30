@@ -144,6 +144,33 @@ pub(crate) fn validate(path: &Path) -> Result<Value, String> {
     Ok(json!({"type":kind, "properties":props}))
 }
 
+// The offline preview consumes the exact payload the player would receive.
+// Parse controls from that same snapshot, even if the author is still editing.
+pub(crate) fn preview_snapshot(path: &Path, destination: &Path) -> Result<Value, String> {
+    let (bytes, mut report) = if check_source(path)?.is_dir() {
+        let data = project_bundle::snapshot(path).map_err(|e| e.to_string())?;
+        let props = properties::from_html(&data.bytes[data.entry]).map_err(|e| e.to_string())?;
+        (
+            data.bytes,
+            json!({"type":"html","project":true,"properties":props,
+            "files":data.files,"bytes":data.source_bytes}),
+        )
+    } else if media_type(path) == Some("html") {
+        let bytes = read_html(path).map_err(|e| e.to_string())?;
+        let props = properties::from_html(&bytes).map_err(|e| e.to_string())?;
+        (bytes, json!({"type":"html","properties":props}))
+    } else {
+        return Err("Snapshot requires a single HTML file or an HTML project directory".into());
+    };
+    let folder = destination.parent().ok_or("Missing snapshot directory")?;
+    let mut tmp = tempfile::NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
+    tmp.write_all(&bytes).map_err(|e| e.to_string())?;
+    tmp.persist_noclobber(destination)
+        .map_err(|e| e.to_string())?;
+    report["snapshot"] = json!(destination);
+    Ok(report)
+}
+
 pub(crate) fn add(
     path: &Path,
     name: Option<String>,

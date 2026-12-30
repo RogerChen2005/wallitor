@@ -77,6 +77,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   const settings = ref<Settings>({
     title_bar: 'win',
     ui_font: '',
+    desktop_backend: 'auto',
     library_layout: 'comfortable',
     library_sort: 'newest',
     auto_pause: true,
@@ -90,7 +91,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     fps_limit: 0,
     queues: {},
     language: 'zh-CN',
-    version: '1.3.2'
+    version: '1.3.3'
   })
 
   const paused = ref(false)
@@ -115,7 +116,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   const desktop = createDesktop(
     () => pausePolicy(settings.value),
     () => !!(settings.value.queues.all || settings.value.queues.span),
-    () => displayRefresh.playerLost()
+    () => displayRefresh.playerLost(),
+    () => settings.value.desktop_backend
   )
   const power = ref<PowerStatus>({ onBattery: null, percent: null })
   let libraryReady = false
@@ -518,6 +520,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     }
     if (loaded.language !== 'en') loaded.language = 'zh-CN'
     loaded.ui_font = normalizeUiFont(loaded.ui_font)
+    loaded.desktop_backend ??= 'auto'
     if (loaded.library_layout !== 'compact' && loaded.library_layout !== 'list')
       loaded.library_layout = 'comfortable'
     if (loaded.library_sort !== 'oldest' && loaded.library_sort !== 'name')
@@ -558,6 +561,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
             : desktop.snapshot()
           : {}
         await persist({ ...next, queues: previous.queues, last_playback })
+        if (previous.desktop_backend !== next.desktop_backend) displayRefresh.notify()
         if (!next.restore_wallpapers) desktop.discardPending()
         layoutSaveFailed.value = false
       } catch (error) {
@@ -611,6 +615,9 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     refreshPower,
     displays: computed(() => (screensAvailable.value ? desktop.displays.value : [])),
     updatePause: desktop.updatePause,
+    updateHost: desktop.updateHost,
+    hostFor: desktop.hostFor,
+    inspectHosts: desktop.inspectHosts,
     pauseFor: desktop.pauseFor,
     activeFor: desktop.activeFor,
     targets: computed(() => (screensAvailable.value ? desktop.targets.value : [])),

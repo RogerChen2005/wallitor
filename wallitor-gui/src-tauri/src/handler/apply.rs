@@ -1,4 +1,7 @@
 use super::get_absolute_path;
+mod desktop;
+pub(crate) use desktop::DesktopBackend;
+use desktop::DesktopStatus;
 use libloading::Library;
 use std::{
     ffi::c_void,
@@ -297,6 +300,8 @@ struct Core {
     _library: Library,
     set_wallpaper: SetWallpaper,
     attached: Option<SetWallpaper>,
+    set_backend: Option<desktop::SetBackend>,
+    desktop_status: Option<desktop::ReadStatus>,
     wallpaper_coverage: WallpaperCoverage,
     wallpaper_span_coverage: WallpaperCoverage,
     details: Option<CoverageDetails>,
@@ -323,6 +328,14 @@ impl Core {
             let library = Library::new(path)
                 .map_err(|err| format!("wallitor:missingDll|{} ({err})", path.display()))?;
             Self {
+                set_backend: library
+                    .get::<desktop::SetBackend>("set_wallpaper_backend")
+                    .ok()
+                    .map(|f| *f),
+                desktop_status: library
+                    .get::<desktop::ReadStatus>("wallpaper_desktop_status")
+                    .ok()
+                    .map(|f| *f),
                 attached: library
                     .get::<SetWallpaper>("wallpaper_attached")
                     .ok()
@@ -367,28 +380,28 @@ pub async fn set_wallpaper(
     window: tauri::WebviewWindow,
     display_id: String,
     probe: Option<bool>,
+    backend: Option<DesktopBackend>,
 ) -> Result<bool, String> {
-    let hwnd = player_handle(&window)?;
-    let core = Core::load()?;
-    if (player_suffix(window.label()) == Some(SPAN)) != (display_id == SPAN) {
-        return Err("wallitor:modeMismatch".into());
-    }
-    let _dpi = PhysicalPixels::enter()?;
-    let bounds = target_bounds(&displays()?, &display_id)?;
+    let backend = backend.unwrap_or_default();
     if probe.unwrap_or(false) {
-        // Older cores only support explicit refits. Keep their existing
-        // heartbeat behavior rather than moving a healthy window every poll.
-        // SAFETY: same HWND and borrowed RECT contract as set_wallpaper_rect.
-        return Ok(core
-            .attached
-            .is_none_or(|check| unsafe { check(hwnd, &bounds) != 0 }));
+        return desktop::probe(&window, &display_id, backend);
     }
-    // SAFETY: the DLL validates the calling HWND and borrows the physical RECT
-    // only during the call. Web content cannot specify its own coordinates.
-    if unsafe { (core.set_wallpaper)(hwnd, &bounds) } == 0 {
-        return Err("wallitor:desktopFailed".into());
-    }
+    // SetParent, Explorer messaging and delayed worker creation stay off
+    // both Tauri's UI thread and the asynchronous command executor.
+    let player = window.clone();
+    tauri::async_runtime::spawn_blocking(move || desktop::attach(&player, &display_id, backend))
+        .await
+        .map_err(|_| "wallitor:desktopFailed".to_owned())??;
+    crate::display_events::track_host(&window);
     Ok(true)
+}
+
+#[tauri::command]
+pub async fn desktop_status(
+    window: tauri::WebviewWindow,
+    display_id: String,
+) -> Result<DesktopStatus, String> {
+    desktop::status(&window, &display_id)
 }
 
 #[tauri::command]

@@ -1,5 +1,13 @@
 import { updaterZh } from './updater'
 export default {
+  desktopLayoutUnavailable: '暂时无法读取桌面图标布局。',
+  desktopHost: '桌面挂载',
+  desktopHint:
+    '自动模式优先使用 WorkerW。若壁纸无法显示，可在新版 Windows 上试用 Progman。更改会重新适配所有屏幕。',
+  hostAuto: '自动（推荐）',
+  hostUnknown: '未识别',
+  hostLost: '桌面挂载已失效或位置不匹配。',
+  hostOccluded: '其他桌面窗口可能遮住了壁纸。请检查是否同时运行了其他壁纸软件。',
   trailCustom: '由壁纸绘制',
   chooseProject: 'HTML 文件夹',
   projectHint:
@@ -137,11 +145,10 @@ export default {
   layoutWriteFailed: '未能保存当前布局，下次启动可能恢复旧壁纸。',
   about: '版本与诊断',
   checkStartup: '启动时检查更新',
-  checkHint: '启动时从 GitHub 检查正式版。关闭提示后仍可点击标题栏下载按钮。',
+  checkHint: '启动时从 GitHub 检查正式版。发现新版后，可从标题栏或此处直接开始更新。',
   checkNow: '立即检查',
-  updateAvailable: 'Wallitor {version} 可用',
-  viewRelease: '查看新版',
-  dismissUpdate: '关闭更新提示',
+  startUpdate: '更新至 {version}',
+  updateInProgress: '正在更新…',
   latestVersion: '当前已是最新版本',
   updateFailed: '暂时无法检查更新，请稍后重试。',
   openReleaseFailed: '无法打开 GitHub 发布页面。',

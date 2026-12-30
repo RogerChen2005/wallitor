@@ -81,6 +81,8 @@ enum LibrarySort {
     Newest,
 }
 
+use super::apply::DesktopBackend;
+
 #[derive(Serialize, Deserialize)]
 struct SavedWallpaper {
     id: String,
@@ -96,6 +98,7 @@ pub struct Settings {
     ui_font: String,
     library_layout: LibraryLayout,
     library_sort: LibrarySort,
+    desktop_backend: DesktopBackend,
     auto_start: bool,
     restore_wallpapers: bool,
     last_playback: BTreeMap<String, SavedWallpaper>,
@@ -119,6 +122,7 @@ impl Default for Settings {
             ui_font: String::new(),
             library_layout: LibraryLayout::default(),
             library_sort: LibrarySort::default(),
+            desktop_backend: DesktopBackend::default(),
             auto_start: false,
             restore_wallpapers: true,
             last_playback: BTreeMap::new(),
@@ -289,6 +293,24 @@ pub async fn reset_invalid_settings() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_backend_defaults_and_round_trips() {
+        for input in ["{}", r#"{"desktop_backend":"future"}"#] {
+            assert!(matches!(
+                parse_settings(input.as_bytes()).unwrap().desktop_backend,
+                DesktopBackend::Auto
+            ));
+        }
+        for mode in ["auto", "workerw", "progman"] {
+            let data = serde_json::json!({"desktop_backend":mode});
+            let settings = parse_settings(data.to_string().as_bytes()).unwrap();
+            assert_eq!(
+                serde_json::to_value(&settings).unwrap()["desktop_backend"],
+                mode
+            );
+        }
+    }
 
     #[test]
     fn ui_font_round_trips_and_invalid_names_do_not_reset_other_settings() {

@@ -59,6 +59,30 @@ const label = playerLabel('A')
 const other = { ...cell, path: cell.path + '9' }
 const defaults = { maximized: true, fullscreen: true, battery: false, fps: 0 }
 
+it('keeps host diagnostics with the acknowledged player and strips external metadata', async () => {
+  const store = useWallpaperStore()
+  const pending = store.applyWallpaper(cell)
+  await vi.waitFor(() => expect(api.create).toHaveBeenCalled())
+  const { reply, backend } = JSON.parse(
+    new URL(api.create.mock.calls[0][1].url, 'https://example.test').searchParams.get('request')!
+  )
+  expect(backend).toBe('auto')
+  const status = {
+    backend: 'workerw' as const,
+    attached: true,
+    possibleOcclusion: true,
+    title: 'do not export'
+  }
+  store.updateHost({ displayId: 'A', reply, status })
+  api.listen.mock.calls[0][1]({ payload: {} })
+  await pending
+  store.updateHost({ displayId: 'A', reply: 'stale', status: { ...status, attached: false } })
+  expect(store.hostFor('A')?.attached).toBe(true)
+  const report = diagnosticReport(store)
+  expect(JSON.stringify(report)).not.toContain(status.title)
+  expect(report.displays[0]!.host?.possibleOcclusion).toBe(true)
+})
+
 async function start(cellToPlay = cell) {
   const store = useWallpaperStore()
   const pending = store.applyWallpaper(cellToPlay)

@@ -4,7 +4,25 @@ Wallitor 在 Windows 桌面图标后播放本地视频和 HTML 动态壁纸。�
 
 [English](README.md) · [下载 Windows x64 版](https://github.com/r3turNO/wallitor/releases/latest) · [从源码构建](#在-windows-x64-上构建)
 
-**[Wallitor 1.3.2](https://github.com/r3turNO/wallitor/releases/tag/1.3.2)** 新增侧边栏、文件夹预览和内置壁纸[「流光」](examples/bloom.html)。可直接在壁纸库切换排列方式，按 **F2** 重命名文件夹或壁纸。
+![Wallitor 壁纸库居中显示在内置「春溪垂钓」壁纸上](.github/images/wallitor-zh-CN.png)
+
+## 与其他开源动态壁纸项目对比
+
+[Wallitor 1.3.2 安装包](https://github.com/r3turNO/wallitor/releases/tag/1.3.2)只有 **5.45 MiB**（5,716,842 字节）。视频和 HTML 共同使用系统 WebView2。图形界面与 [JSON 命令行](docs/agent.md)共用同一个可执行文件，本地 Agent 可以离线校验项目、按 ID 更新壁纸，再应用到指定屏幕。
+
+| 项目与版本 | Windows 下载文件 | 适用场景 |
+| --- | --- | --- |
+| [Wallitor 1.3.2](https://github.com/r3turNO/wallitor/releases/tag/1.3.2) | x64 安装包 **5.45 MB** · 便携 ZIP **7.81 MB** | 在限制网络请求的沙盒中播放本地 HTML 项目，逐张调整个性化参数，查看各屏触发暂停的应用。 |
+| [Lively Wallpaper 2.2.1.0](https://github.com/lively-community/lively/releases/tag/v2.2.1.0) | 完整安装包 `lively_setup_x86_full_v2210.exe` **208 MB** | 播放网页和视频，可选不同播放器和视频滤镜。 |
+| [AutoWall 1.13](https://github.com/SegoCode/AutoWall/releases/tag/1.13) | `AutoWall.zip` **274 MB** | 播放 GIF、视频和网页，可通过配置文件调整 mpv。 |
+
+表中大小沿用各版本 GitHub 附件的标注。请将安装包与安装包、ZIP 与 ZIP 对比。各项目捆绑的引擎、运行库和示例不同，数据不含单独安装的依赖，不能据此判断安装占用、内存或 GPU 开销。
+
+**1.3.3 开发版** 支持选择[桌面挂载方式](docs/desktop-host.md)、逐屏查看疑似遮挡，并可[同时预览多个尺寸的 HTML 壁纸](docs/agent.md)。安装了 uv 和 Edge 的开发者可在安装目录执行以下命令。
+
+```powershell
+uv run .\skills\wallitor\scripts\preview.py .\skills\wallitor\templates\comet --size 1280x720 --size 720x1280 --watch
+```
 
 ## 安装与首次使用
 
@@ -84,7 +102,7 @@ Wallitor 每 10 秒及主窗口重新获得焦点时检查屏幕布局。休眠�
 
 ### 更新与本地文件
 
-Wallitor 会在启动时匿名检查 GitHub 正式版，离线时静默跳过。在 **设置 → 版本与诊断** 可关闭启动检查，或点 **立即检查**。选择 **查看新版** 打开 GitHub，手动下载并安装。
+Wallitor 会在启动时匿名检查 GitHub 正式版，离线时静默跳过。在 **设置 → 版本与诊断** 可关闭启动检查，或点 **立即检查**。发现新版后，单击标题栏下载按钮或设置中的 **更新至 …** 即可开始更新。便携版和缺少公钥的版本会打开 GitHub 发布页。
 
 升级前请从托盘 **退出**，备份 `wallitor-gui.exe` 旁的以下两项。若更换目录，请一并复制到新位置。升级便携版时请替换完整程序包，确保 EXE 与 DLL 匹配。旧版 DLL 缺少暂停例外和窗口详情支持。
 
@@ -138,7 +156,7 @@ $exe = (Resolve-Path .\wallitor-gui.exe).Path
 
 已发布的 1.3.0 安装包及更早版本需要先手动升级到内置更新公钥的版本。带更新验证公钥的当前用户安装版支持应用内下载和安装。**后台自动更新** 默认关闭，可在 **设置 → 版本与诊断** 中与启动检查一起开启。
 
-- 悬停标题栏进度环，可查看已接收的字节数和验证状态。关闭新版提示后保留下载按钮。**暂不更新** 会取消传输或丢弃已验证的安装包。再次单击下载按钮可重新下载，仅授权本次更新，原偏好保持不变。
+- 悬停标题栏进度环，可查看已接收的字节数和验证状态。**暂不更新** 会取消传输或丢弃已验证的安装包，标题栏恢复下载按钮。再次单击可重新下载，仅授权本次更新，原偏好保持不变。
 - 签名和版本验证通过后，自动更新会等到空闲 30 秒且进行中的操作结束。手动授权的更新只需等当前操作结束。程序随后退出、安装并重启。原先隐藏或最小化的窗口会回到托盘。
 - 便携版和未配置公钥的版本会打开 GitHub 发布页。下载、验证或启动安装器失败时保留手动下载链接，验证未通过的安装包不会运行。详见[自动更新指南](docs/automatic-updates.md)。
 

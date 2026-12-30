@@ -5,13 +5,13 @@ import en from 'element-plus/es/locale/lang/en'
 import zhCN from 'element-plus/es/locale/lang/zh-cn'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { PAUSE_STATUS, type PauseUpdate } from '@/ts/playback'
+import { DESKTOP_STATUS, PAUSE_STATUS, type DesktopUpdate, type PauseUpdate } from '@/ts/playback'
 import { setLucideProps, X } from '@lucide/vue'
 import { RouterView } from 'vue-router'
 import { ElButton, ElConfigProvider, ElMessage, ElMessageBox } from 'element-plus'
 import LibrarySidebar from '@/components/LibrarySidebar.vue'
 import TitleBar from '@/components/TitleBar.vue'
-import UpdateNotice from '@/components/UpdateNotice.vue'
+import { useUpdateLifecycle } from '@/ts/useUpdateLifecycle'
 import { useWallpaperStore } from '@/store'
 import { useTray } from '@/ts/tray'
 import { uiFontStack } from '@/ts/uiFont'
@@ -21,9 +21,9 @@ setLucideProps({ size: 16, strokeWidth: 1.6, nonScalingStroke: true })
 const theme = window.matchMedia('(prefers-color-scheme: dark)')
 const store = useWallpaperStore()
 import { startAgent } from '@/ts/agent'
-import { canRestart } from '@/ts/operations'
 
 useTray()
+useUpdateLifecycle(store)
 onUnmounted(startAgent())
 const displayListener = listen('wallitor:display-change', () => store.displayChanged(), {
   target: 'main'
@@ -34,6 +34,11 @@ const statusListener = listen<PauseUpdate>(
   { target: 'main' }
 )
 const settingsError = ref('')
+const hostListener = listen<DesktopUpdate>(
+  DESKTOP_STATUS,
+  ({ payload }) => store.updateHost(payload),
+  { target: 'main' }
+)
 const restoring = ref(false)
 watchEffect(() => {
   document.documentElement.lang = locale.value
@@ -82,6 +87,7 @@ onBeforeMount(() => {
 })
 onUnmounted(() => {
   void statusListener.then((unlisten) => unlisten())
+  void hostListener.then((unlisten) => unlisten())
   void displayListener.then((unlisten) => unlisten())
   theme.removeEventListener('change', updateTheme)
   window.removeEventListener('focus', store.refreshDisplays)
@@ -92,20 +98,6 @@ onUnmounted(() => {
 <template>
   <ElConfigProvider :locale="locale === 'en' ? en : zhCN">
     <TitleBar />
-    <UpdateNotice
-      v-if="store.settingsReady"
-      :automatic="store.settings.check_updates"
-      :silent="!!store.settings.silent_update"
-      :idle="
-        canRestart &&
-        !store.busy &&
-        !store.loading &&
-        !store.updating &&
-        !store.applying &&
-        !store.queueBusy &&
-        !store.layoutSaveFailed
-      "
-    />
     <section v-if="settingsError" class="settings-error" role="alert">
       <span>{{ t('settingsUnavailable') }} {{ settingsError }}</span>
       <ElButton size="small" :disabled="restoring" @click="loadSettings()">{{

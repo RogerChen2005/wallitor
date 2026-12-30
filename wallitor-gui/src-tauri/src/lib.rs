@@ -2,6 +2,7 @@ mod agent;
 mod cursor;
 mod diagnostics;
 mod display_events;
+mod host_events;
 mod handler;
 mod reader;
 mod sandbox;
@@ -60,6 +61,7 @@ pub fn run() -> ExitCode {
         handler::file::del_folder,
         handler::wallpaper::new_wallpaper,
         handler::apply::set_wallpaper,
+        handler::apply::desktop_status,
         handler::wallpaper::edit_wallpaper,
         handler::wallpaper::set_favorite,
         handler::apply::wallpaper_coverage,

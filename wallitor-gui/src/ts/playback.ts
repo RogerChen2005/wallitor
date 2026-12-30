@@ -7,6 +7,18 @@ export const REPOSITION = 'wallitor:reposition'
 export const PING = 'wallitor:ping'
 export const AUTO_PAUSE = 'wallitor:auto-pause'
 export const PAUSE_STATUS = 'wallitor:pause-status'
+export const DESKTOP_STATUS = 'wallitor:desktop-status'
+export type DesktopBackend = 'auto' | 'workerw' | 'progman'
+export interface DesktopStatus {
+  backend: 'workerw' | 'progman' | 'unknown'
+  attached: boolean
+  possibleOcclusion: boolean
+}
+export interface DesktopUpdate {
+  displayId: string
+  reply: string
+  status: DesktopStatus
+}
 export const TIMEOUT = 30_000
 
 interface WindowConditions {
@@ -65,6 +77,7 @@ export interface Display {
 }
 
 export interface PlaybackRequest {
+  backend?: DesktopBackend
   reply: string
   displayId: string
   id: string

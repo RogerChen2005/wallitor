@@ -39,4 +39,4 @@ commands.allow = [
 [[permission]]
 identifier = "play-wallpapers"
 description = "Read library media, attach the player and detect windows covering its screen."
-commands.allow = ["get_media", "set_wallpaper", "wallpaper_coverage", "power_status", "set_cursor_trail"]
+commands.allow = ["get_media", "set_wallpaper", "desktop_status", "wallpaper_coverage", "power_status", "set_cursor_trail"]

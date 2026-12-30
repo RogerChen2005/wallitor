@@ -1,4 +1,5 @@
 #include "../coverage.h"
+#include "../desktop.h"
 #include <cstdio>
 
 using namespace coverage;
@@ -39,6 +40,22 @@ constexpr Case cases[] = {
 };
 
 int main() {
+    using namespace desktop;
+    static_assert(Worker == 1 && Progman == 2 && Attached == 4 && Occluded == 8,
+                  "Desktop status bits shared with Rust");
+    static_assert(choose(Auto, true, true, true) == Worker, "prefer WorkerW");
+    static_assert(choose(Auto, false, true, false) == Auto, "wait for WorkerW");
+    static_assert(choose(Auto, false, true, true) == Progman, "raised fallback");
+    static_assert(choose(Auto, false, false, true) == Auto, "no unverified fallback");
+    static_assert(choose(Worker, false, true, true) == Auto, "honor forced WorkerW");
+    static_assert(choose(Progman, true, false, true) == Auto, "no forced Progman on classic desktop");
+    static_assert(choose(Progman, true, true, false) == Progman, "explicit raised desktop");
+    static_assert(choose(9, true, true, true) == Auto, "reject unknown options");
+    static_assert(opaqueLayer(true, true, 255), "opaque layered cover");
+    static_assert(!opaqueLayer(false, true, 255), "unknown per-pixel alpha");
+    static_assert(!opaqueLayer(true, false, 255), "color key");
+    static_assert(!opaqueLayer(true, true, 0), "transparent");
+    static_assert(!opaqueLayer(true, true, 254), "partly transparent");
     static_assert(matches({ -2562, -358, 2, 1078 }, left.monitor), "DPI rounding");
     static_assert(!matches({ -2560, -360, 1920, 1080 }, left.monitor), "old span");
     static_assert(!matches({ 3, 0, 1923, 1080 }, screen), "shifted player");

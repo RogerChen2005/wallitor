@@ -13,7 +13,7 @@ import { completion, sizeLabel } from '@/ts/progress'
 import { t } from '@/i18n'
 
 const expanded = ref(false)
-const deferred = computed(() => updatePhase.value === 'deferred')
+const canStart = computed(() => updatePhase.value === 'idle')
 const percent = computed(() => {
   if (
     updatePhase.value === 'ready' ||
@@ -30,7 +30,7 @@ const summary = computed(() => {
   return percent.value == null ? fraction : percent.value + '% · ' + fraction
 })
 const label = computed(() => {
-  const key = deferred.value
+  const key = canStart.value
     ? silentUpdateAvailable.value
       ? 'downloadNow'
       : 'downloadAtGitHub'
@@ -44,16 +44,16 @@ const label = computed(() => {
   return t(key, { version: availableUpdate.value ?? '' })
 })
 watch(updatePhase, (phase) => {
-  if (phase === 'notice' || phase === 'deferred') expanded.value = false
+  if (phase === 'idle') expanded.value = false
 })
 function activate() {
-  if (deferred.value) void startManualUpdate()
+  if (canStart.value) void startManualUpdate()
   else expanded.value = !expanded.value
 }
 </script>
 <template>
   <div
-    v-if="availableUpdate && updatePhase !== 'notice'"
+    v-if="availableUpdate"
     class="update-anchor"
     @mouseenter="expanded = true"
     @mouseleave="expanded = false"
@@ -65,7 +65,7 @@ function activate() {
     @keydown.esc.stop="expanded = false"
   >
     <button class="indicator" :aria-label="label" :aria-expanded="expanded" @click="activate">
-      <Download v-if="deferred" :size="18" />
+      <Download v-if="canStart" :size="18" />
       <svg
         v-else
         viewBox="0 0 24 24"
@@ -91,7 +91,7 @@ function activate() {
     </button>
     <div v-if="expanded" class="pop">
       <strong>{{ label }}</strong>
-      <template v-if="!deferred">
+      <template v-if="!canStart">
         <div class="numbers">{{ summary }}</div>
         <button v-if="updatePhase !== 'installing'" @click="deferUpdate">
           {{ t('deferUpdate') }}

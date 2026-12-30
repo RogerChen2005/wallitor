@@ -42,7 +42,7 @@ it('coalesces automatic and manual requests and reports the result only once', a
   expect(checkingUpdates.value).toBe(false)
 })
 
-it('only opens the fixed release page on demand and preserves the notice after an open error', async () => {
+it('only opens the fixed release page on demand and preserves the download action after an open error', async () => {
   api.invoke.mockResolvedValueOnce('1.3.0')
   await checkForUpdates(false)
   expect(availableUpdate.value).toBe('1.3.0')

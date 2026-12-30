@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
+import { onMounted } from 'vue'
 import { ElButton, ElMessage } from 'element-plus'
 import { Images, MonitorOff, Pause, Play, RefreshCw, Volume2, VolumeX } from '@lucide/vue'
 import DisplayMap from '@/components/DisplayMap.vue'
@@ -13,7 +14,12 @@ import { useWallpaperStore } from '@/store'
 const router = useRouter()
 const store = useWallpaperStore()
 const screens = useDisplayScreens()
-const { busy: disabled, refreshing, refresh } = usePageRefresh('displays')
+const { busy: disabled, refreshing, refresh: refreshDisplays } = usePageRefresh('displays')
+onMounted(() => void store.inspectHosts())
+async function refresh() {
+  await refreshDisplays()
+  await store.inspectHosts()
+}
 
 async function toggle(control: 'pause' | 'mute') {
   try {
@@ -112,8 +118,32 @@ async function ignore(program: string) {
                   </span>
                 </span>
                 <small v-else>{{ t('idle') }}</small>
+                <small v-if="screen.cell && screen.host">
+                  {{ t('desktopHost') }} ·
+                  {{
+                    screen.host.backend === 'workerw'
+                      ? 'WorkerW'
+                      : screen.host.backend === 'progman'
+                        ? 'Progman'
+                        : t('hostUnknown')
+                  }}
+                </small>
               </span>
             </button>
+            <div
+              v-if="
+                screen.cell &&
+                screen.host &&
+                (!screen.host.attached || screen.host.possibleOcclusion)
+              "
+              class="reason"
+              role="status"
+            >
+              <span>{{ t(screen.host.attached ? 'hostOccluded' : 'hostLost') }}</span>
+              <ElButton size="small" :disabled="disabled" @click="store.displayChanged()">{{
+                t('refit')
+              }}</ElButton>
+            </div>
             <div v-for="(reason, index) in screen.reasons" :key="index" class="reason">
               <span>{{ reason.text }}</span>
               <ElButton

@@ -7,6 +7,8 @@ import {
   OPTIONS,
   wallpaperId,
   type Display,
+  type DesktopStatus,
+  type DesktopUpdate,
   type PausePolicy,
   type PauseUpdate,
   type PauseState
@@ -29,12 +31,17 @@ export function isGroup(id: string) {
 export function createDesktop(
   policy: () => PausePolicy,
   hasGroupQueues: () => boolean,
-  onPlayerLost: () => void
+  onPlayerLost: () => void,
+  backend: () => Settings['desktop_backend'] = () => 'auto'
 ) {
   const displays = ref<Display[]>([])
   const active = shallowReactive(new Map<string, Cell>())
   const requests = new Map<string, string>()
-  const pending = new Map<string, { reply: string; state: PauseState | null }>()
+  const pending = new Map<
+    string,
+    { reply: string; state: PauseState | null; host?: DesktopStatus }
+  >()
+  const hosts = shallowReactive(new Map<string, DesktopStatus>())
   const pauses = shallowReactive(new Map<string, PauseState>())
   const owners = new Map<string, symbol>()
   const targetId = ref('')
@@ -136,7 +143,14 @@ export function createDesktop(
     }
   }
 
+  function updateHost({ displayId, reply, status }: DesktopUpdate) {
+    const loading = pending.get(displayId)
+    if (loading?.reply === reply) loading.host = status
+    else if (requests.get(displayId) === reply) hosts.set(displayId, status)
+  }
+
   function clear(id: string) {
+    hosts.delete(id)
     active.delete(id)
     owners.delete(id)
     requests.delete(id)
@@ -242,12 +256,14 @@ export function createDesktop(
           else clear(id)
           owners.set(id, owner)
           pending.set(id, { reply, state: null })
-        }
+        },
+        backend()
       )
       const next = pending.get(id)
       if (owners.get(id) !== owner || !next) throw new Error(t('playerClosed'))
       active.set(id, cell)
       requests.set(id, next.reply)
+      if (next.host) hosts.set(id, next.host)
       if (next.state) pauses.set(id, next.state)
       else pauses.delete(id)
     } finally {
@@ -397,7 +413,7 @@ export function createDesktop(
       if (active.get(id)?.path === cell.path) {
         try {
           if (probe) return await pingPlayer(id)
-          if (await reposition(id, cell.config.option.mute)) {
+          if (await reposition(id, cell.config.option.mute, backend())) {
             if (active.has(id)) active.set(id, cell)
             return
           }
@@ -463,6 +479,12 @@ export function createDesktop(
     updatePause,
     forget,
     pauseFor: (id: string) => pauses.get(id),
+    updateHost,
+    hostFor: (id: string) => hosts.get(id),
+    inspectHosts: () =>
+      Promise.allSettled(
+        [...active.keys()].map((id) => emitTo(playerLabel(id), 'wallitor:inspect-host'))
+      ),
     activeFor: (id: string) => active.get(id),
     targets,
     targetId,

@@ -2,6 +2,15 @@ import { updaterEn } from './updater'
 import type zhCN from './zh-CN'
 
 export default {
+  desktopLayoutUnavailable: 'Desktop icon layout is temporarily unavailable.',
+  desktopHost: 'Desktop host',
+  desktopHint:
+    'Automatic tries WorkerW first. If the wallpaper is missing on newer Windows builds, try Progman. Changes refit all displays.',
+  hostAuto: 'Automatic',
+  hostUnknown: 'Unknown',
+  hostLost: 'The desktop host or player position no longer matches.',
+  hostOccluded:
+    'Another desktop window may be covering this wallpaper. Check for other wallpaper apps.',
   trailCustom: 'Drawn by wallpaper',
   chooseProject: 'HTML folder',
   projectHint:
@@ -142,12 +151,10 @@ export default {
   layoutWriteFailed: 'Could not save the layout. Older wallpapers may return on startup.',
   about: 'Version and diagnostics',
   checkStartup: 'Check for updates on startup',
-  checkHint:
-    'Check GitHub for stable releases on launch. The title bar keeps a download button after dismissal.',
+  checkHint: 'Check GitHub on launch. Start an available update from the title bar or here.',
   checkNow: 'Check now',
-  updateAvailable: 'Wallitor {version} is available',
-  viewRelease: 'View release',
-  dismissUpdate: 'Dismiss update',
+  startUpdate: 'Update to {version}',
+  updateInProgress: 'Updating…',
   latestVersion: 'Wallitor is up to date.',
   updateFailed: 'Could not check for updates. Try again later.',
   openReleaseFailed: 'Could not open the GitHub releases page.',

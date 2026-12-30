@@ -7,9 +7,20 @@ use std::path::Path;
 const MAGIC: &[u8; 4] = b"WLP1";
 const MAX_NAME_BYTES: usize = 8192;
 
+pub(super) struct Snapshot {
+    pub bytes: Vec<u8>,
+    pub entry: std::ops::Range<usize>,
+    pub files: usize,
+    pub source_bytes: u64,
+}
+
+pub(super) fn encode(base: &Path) -> io::Result<Vec<u8>> {
+    snapshot(base).map(|data| data.bytes)
+}
+
 /// WLP1, then repeated (name length u32 LE, content length u32 LE,
 /// UTF-8 relative name, content). All lengths are in bytes.
-pub(super) fn encode(base: &Path) -> io::Result<Vec<u8>> {
+pub(super) fn snapshot(base: &Path) -> io::Result<Snapshot> {
     // inspect bounds file count, file sizes and the aggregate content size.
     let files = project::inspect(base)?;
     let mut size = MAGIC.len();
@@ -24,6 +35,9 @@ pub(super) fn encode(base: &Path) -> io::Result<Vec<u8>> {
     }
     let mut output = Vec::with_capacity(size);
     output.extend_from_slice(MAGIC);
+    let count = files.len();
+    let mut entry = None;
+    let mut source_bytes = 0;
     for (name, length) in files {
         // Use the checked handle and revalidate the actual bytes in case the
         // library changed between inspection and this read.
@@ -47,8 +61,18 @@ pub(super) fn encode(base: &Path) -> io::Result<Vec<u8>> {
             ));
         }
         project::check_text(&name, &output[start..])?;
+        source_bytes += length;
+        if name == "index.html" {
+            entry = Some(start..output.len());
+        }
     }
-    Ok(output)
+    Ok(Snapshot {
+        bytes: output,
+        entry: entry
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "wallitor:badProject"))?,
+        files: count,
+        source_bytes,
+    })
 }
 
 #[cfg(test)]
