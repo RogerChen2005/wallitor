@@ -110,7 +110,7 @@ async function submit(apply: boolean) {
       {{ t('muteOnce') }}<ElSwitch v-model="mute" :disabled="pending" :aria-label="t('muteOnce')" />
     </div>
     <fieldset :disabled="pending">
-      <EffectControls v-model="style" :config="cell.config" />
+      <EffectControls v-model="style" :config="cell.config" :disabled="pending" />
     </fieldset>
     <footer>
       <div v-if="!docked" class="target">

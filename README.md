@@ -35,8 +35,10 @@ Choose **Add to library** to copy a sample and its cover. You can also open the 
 
 ### Library
 
-- Use the sidebar to browse favorites and folders, manage displays or open Settings. At 1160 logical pixels or wider, the selected wallpaper and its controls stay visible on the right.
-- In **Settings → Appearance**, choose Large, Compact or List and a default sort order. Changing the sort order in the library only affects the current session.
+- Switch between Library, Favorites, Folders, Displays and Settings in the sidebar. Each collection keeps its own search and filters. At 1160 logical pixels or wider, the selected wallpaper and its controls stay visible on the right.
+- In **Folders → New folder**, enter a name and choose wallpapers to move. Each folder previews its first three wallpapers in the default sort order. Folders are stored in wallpaper settings and leave files in place. Empty folders disappear automatically.
+- Click to select a folder. Double-click or press **Enter** to open it. Right-click or press **Shift+F10** to move wallpapers into it, rename it or dissolve it. Dissolving a folder returns its wallpapers to Unfiled. Press **F2** on a folder or wallpaper card to edit its name.
+- Use the layout button next to the sort control in the library, favorites or an open folder to switch between Large, Compact and List. Wallitor saves the choice and keeps **Settings → Appearance** in sync. Set the default sort order in Settings. Sorting on a page only affects the current session.
 - Under **Interface font**, search and preview fonts installed in Windows. Choose **System default** to reset. Only the family name is stored in `settings.json`. The app falls back to its default font if the family is missing, and HTML wallpapers keep their own typography.
 - Drop videos or standalone HTML files into the library. Edit a single item before import, or confirm a batch and retry only failed items. Video formats include MP4, WebM, MKV, TS and FLV. Playback depends on WebView2 codecs.
 - Use **Choose HTML** for a UTF-8 `.html` or `.htm` file up to 20 MiB. Inline scripts and CSS, embed images as data URLs or draw with Canvas or WebGL. Only the chosen file is copied. Sandboxed pages still run JavaScript and can consume CPU and memory. Use trusted content.

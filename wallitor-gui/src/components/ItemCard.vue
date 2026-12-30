@@ -13,6 +13,8 @@
       :aria-description="playingOn ? playbackLabel : mediaLabel"
       :disabled="disabled"
       :aria-pressed="picked"
+      :aria-keyshortcuts="selecting ? undefined : 'F2'"
+      @keydown.f2.exact.prevent="!selecting && !$event.repeat && emit('rename')"
       @click="emit('open')"
       @dblclick="!selecting && !current && emit('apply')"
     >
@@ -107,6 +109,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   open: []
+  rename: []
   apply: []
   queue: []
   favorite: []
@@ -156,7 +159,7 @@ function menu(event: MouseEvent | KeyboardEvent) {
 
 .comfortable {
   --card-inset: 14px;
-  aspect-ratio: 2.1;
+  aspect-ratio: 2.15;
   border-radius: 17px;
 }
 

@@ -4,9 +4,10 @@ import type { wpConfig } from '@/ts/types'
 import type { Personalization } from '@/ts/personalization'
 import { editableStyle } from '@/ts/properties'
 import { RotateCcw, ChevronDown, ChevronRight } from '@lucide/vue'
+import { ElOption, ElSelect } from 'element-plus'
 import RangeControl from './RangeControl.vue'
 
-defineProps<{ config: wpConfig }>()
+defineProps<{ config: wpConfig; disabled?: boolean }>()
 const style = defineModel<Required<Personalization>>({ required: true })
 const dimensions = [
   ['zoom', 'scaleZoom', 1, 3, 0.05],
@@ -43,16 +44,20 @@ const trail = [
         :step="0.05"
         unit="×"
       />
-      <label>
-        {{ t('fitMode') }}
-        <select v-model="style.fit">
-          <option value="cover">{{ t('fitCover') }}</option>
-          <option value="contain">{{ t('fitContain') }}</option>
-          <option value="fill">{{ t('fitFill') }}</option>
-          <option value="none">{{ t('fitNone') }}</option>
-        </select>
-        <ChevronDown />
-      </label>
+      <div class="choice">
+        <span>{{ t('fitMode') }}</span>
+        <ElSelect
+          v-model="style.fit"
+          :aria-label="t('fitMode')"
+          :disabled="disabled"
+          :suffix-icon="ChevronDown"
+        >
+          <ElOption value="cover" :label="t('fitCover')" />
+          <ElOption value="contain" :label="t('fitContain')" />
+          <ElOption value="fill" :label="t('fitFill')" />
+          <ElOption value="none" :label="t('fitNone')" />
+        </ElSelect>
+      </div>
     </template>
     <template v-if="config.properties && Object.keys(config.properties).length">
       <h3>{{ t('customParams') }}</h3>
@@ -66,6 +71,22 @@ const trail = [
           :step="property.step"
           @update:model-value="style.params[key] = $event"
         />
+        <div v-else-if="property.type === 'select'" class="choice">
+          <span>{{ property.label }}</span>
+          <ElSelect
+            v-model="style.params[key]"
+            :aria-label="property.label"
+            :disabled="disabled"
+            :suffix-icon="ChevronDown"
+          >
+            <ElOption
+              v-for="value in property.options"
+              :key="value"
+              :value="value"
+              :label="value"
+            />
+          </ElSelect>
+        </div>
         <label v-else>
           <span>{{ property.label }}</span>
           <input v-if="property.type === 'color'" v-model="style.params[key]" type="color" />
@@ -75,14 +96,6 @@ const trail = [
             type="checkbox"
             role="switch"
           />
-          <template v-else-if="property.type === 'select'">
-            <select v-model="style.params[key]">
-              <option v-for="value in property.options" :key="value" :value="value">
-                {{ value }}
-              </option>
-            </select>
-            <ChevronDown />
-          </template>
         </label>
       </template>
     </template>
@@ -99,19 +112,25 @@ const trail = [
         :unit="key === 'zoom' ? '×' : '%'"
       />
     </details>
-    <label>
-      {{ t('cursorTrail') }}
-      <select v-model="style.trail.kind">
-        <option value="off">{{ t('off') }}</option>
-        <option value="light">{{ t('lightTrail') }}</option>
-        <option value="stars">{{ t('starsTrail') }}</option>
-        <option value="fireflies">{{ t('firefliesTrail') }}</option>
-        <option v-if="config.info.media_type === 'html'" value="custom">
-          {{ t('trailCustom') }}
-        </option>
-      </select>
-      <ChevronDown />
-    </label>
+    <div class="choice">
+      <span>{{ t('cursorTrail') }}</span>
+      <ElSelect
+        v-model="style.trail.kind"
+        :aria-label="t('cursorTrail')"
+        :disabled="disabled"
+        :suffix-icon="ChevronDown"
+      >
+        <ElOption value="off" :label="t('off')" />
+        <ElOption value="light" :label="t('lightTrail')" />
+        <ElOption value="stars" :label="t('starsTrail')" />
+        <ElOption value="fireflies" :label="t('firefliesTrail')" />
+        <ElOption
+          v-if="config.info.media_type === 'html'"
+          value="custom"
+          :label="t('trailCustom')"
+        />
+      </ElSelect>
+    </div>
     <template v-if="style.trail.kind !== 'off'">
       <label>{{ t('trailColor') }}<input v-model="style.trail.color" type="color" /></label>
       <RangeControl
@@ -136,6 +155,7 @@ const trail = [
   font-size: 13px;
 }
 .section,
+.choice,
 label,
 summary {
   display: flex;
@@ -144,6 +164,7 @@ summary {
   min-height: 32px;
 }
 .section,
+.choice,
 label {
   justify-content: space-between;
 }
@@ -173,37 +194,34 @@ h3 {
 strong {
   font-size: 16px;
 }
-label {
-  position: relative;
+.choice .el-select {
+  flex: 0 0 53%;
+  min-width: 0;
 }
-label span {
+.choice > span,
+label > span {
   max-width: 48%;
   overflow-wrap: anywhere;
 }
-input,
-select {
+input {
   margin: 0;
   accent-color: var(--accent);
   transition:
     background-color 150ms,
     border-color 150ms;
 }
-input:enabled,
-select:enabled {
+input:enabled {
   cursor: pointer;
 }
-input:disabled,
-select:disabled {
+input:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 input:focus-visible,
-select:focus-visible,
 summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-select:enabled:hover,
 input:enabled:hover {
   border-color: var(--accent);
 }
@@ -223,32 +241,7 @@ input[type='color']::-webkit-color-swatch {
   border-radius: 50%;
   border-color: var(--bd-color);
 }
-select {
-  color: var(--text-color);
-  font: inherit;
-  border: 1px solid var(--bd-color);
-  border-radius: 9px;
-  background: var(--surface);
-  padding: 6px 10px;
-  min-width: 0;
-  width: 53%;
-  text-overflow: ellipsis;
-}
-select + svg {
-  display: none;
-}
 @media (forced-colors: none) {
-  select {
-    appearance: none;
-    padding-right: 30px;
-    box-shadow: var(--shadow-edge-glow);
-  }
-  select + svg {
-    display: block;
-    position: absolute;
-    right: 9px;
-    color: var(--muted);
-  }
   input[type='checkbox'] {
     appearance: none;
     width: 40px;

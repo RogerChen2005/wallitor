@@ -1,19 +1,12 @@
 <script setup lang="ts">
 import { t, errorMessage, wallpaperCount } from '@/i18n'
-import {
-  computed,
-  defineAsyncComponent,
-  onActivated,
-  onDeactivated,
-  ref,
-  watch,
-  onBeforeUnmount
-} from 'vue'
-import { storeToRefs } from 'pinia'
-import { useLibraryView } from '@/store/libraryView'
-import { onBeforeRouteLeave } from 'vue-router'
-import { ElButton, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
+import { computed, defineAsyncComponent, onActivated, onDeactivated, ref, watch, toRefs } from 'vue'
+import { useLibraryView, type LibraryScope } from '@/store/libraryView'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
+import { ElButton, ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
 import PlaybackStatus from '@/components/PlaybackStatus.vue'
+import LibraryLayoutPicker from '@/components/LibraryLayoutPicker.vue'
+import LibraryToolbar from '@/components/LibraryToolbar.vue'
 import LibraryDrop from '@/components/LibraryDrop.vue'
 import DisplayPicker from '@/components/DisplayPicker.vue'
 import { uncommittedStyle, whileBusy } from '@/ts/operations'
@@ -22,7 +15,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog'
 import ItemCard from '@/components/ItemCard.vue'
 import {
+  ArrowLeft,
   ChevronDown,
+  Star,
   CircleStop,
   Folder,
   CheckCheck,
@@ -30,15 +25,13 @@ import {
   ArrowUpDown,
   Tags,
   FolderInput,
-  Plus,
-  RefreshCw,
   Repeat2,
-  Search,
   X
 } from '@lucide/vue'
+import { usePageRefresh } from './usePageRefresh'
 import { useWallpaperStore } from '@/store'
 import { wallpaperId } from '@/ts/playback'
-import { hasVisibleModal, noFolder } from '@/ts/library'
+import { noFolder } from '@/ts/library'
 import type { Cell, WallpaperSample } from '@/ts/types'
 
 const WallpaperSamples = defineAsyncComponent(() => import('@/components/WallpaperSamples.vue'))
@@ -51,17 +44,20 @@ const WallpaperContextMenu = defineAsyncComponent(
 const WallpaperEditor = defineAsyncComponent(() => import('@/components/WallpaperEditor.vue'))
 const RotationPanel = defineAsyncComponent(() => import('@/components/RotationPanel.vue'))
 const store = useWallpaperStore()
-const view = useLibraryView()
-const { filters, query, folders, filtered, items, sort } = storeToRefs(view)
+const scope = defineProps<LibraryScope>()
+const router = useRouter()
+const view = useLibraryView(scope)
+const { filters, query, folders, collection, tags, filtered, items, sort } = toRefs(view)
 const { resetFilters } = view
-const folderLabel = computed(() =>
-  filters.value.folder === noFolder ? t('uncategorized') : filters.value.folder || ''
-)
-const search = ref<InstanceType<typeof ElInput>>()
+const isLibrary = computed(() => !scope.favorites && !scope.folder)
+const heading = computed(() => {
+  if (scope.folder) return scope.folder === noFolder ? t('uncategorized') : scope.folder
+  return t(scope.favorites ? 'favorites' : 'library')
+})
 const cards = ref<HTMLElement>()
 let scrollPosition = 0
 watch(
-  [query, filters, sort, () => store.settings.library_layout],
+  [query, filters, sort, () => scope.folder, () => store.settings.library_layout],
   () => {
     scrollPosition = 0
     if (cards.value) cards.value.scrollTop = 0
@@ -80,14 +76,16 @@ const menu = ref<{ x: number; y: number; cell: Cell }>()
 const folderCells = ref<Cell[]>([])
 const selecting = ref(false)
 const selection = ref(new Set<string>())
-const picked = computed(() => store.wpList.filter((item) => selection.value.has(item.path)))
+const picked = computed(() => collection.value.filter((item) => selection.value.has(item.path)))
 const widthQuery = matchMedia('(min-width: 1160px)')
 const wide = ref(widthQuery.matches)
-const docked = computed(() => wide.value && store.wpList.length > 0)
+const pinned = ref(false)
+let active = false
+const docked = computed(() => wide.value && (collection.value.length > 0 || pinned.value))
 const inspected = computed(() => {
   if (!docked.value) return selected.value
   // Keep an unsaved draft pinned, even if the user filters its card out of view.
-  if (selected.value && (uncommittedStyle.value || items.value.includes(selected.value))) {
+  if (selected.value && (pinned.value || items.value.includes(selected.value))) {
     return selected.value
   }
   return items.value.find((cell) => cell.path === store.currentPath) ?? items.value[0]
@@ -98,33 +96,32 @@ watch(
   (dirty) => {
     // Pin the displayed fallback before changing the inspector's selection rules.
     if (dirty) selected.value = inspected.value
-    uncommittedStyle.value = dirty
+    pinned.value = dirty
+    if (active) uncommittedStyle.value = dirty
   }
 )
-onBeforeUnmount(() => {
-  uncommittedStyle.value = false
-})
 function resize() {
   if (widthQuery.matches) applying.value = false
-  else if (wide.value && uncommittedStyle.value && inspected.value) {
+  else if (wide.value && pinned.value && inspected.value) {
     selected.value = inspected.value
     applying.value = true
   }
   wide.value = widthQuery.matches
 }
-widthQuery.addEventListener('change', resize)
-onBeforeUnmount(() => widthQuery.removeEventListener('change', resize))
 watch(
   () => store.wpList,
   (items) => {
     selected.value = items.find((item) => item.path === selected.value?.path)
     if (!selected.value) applying.value = false
-    const paths = new Set(items.map((item) => item.path))
-    selection.value = new Set([...selection.value].filter((path) => paths.has(path)))
   }
 )
+watch(collection, (items) => {
+  if (!selection.value.size) return
+  const paths = new Set(items.map((item) => item.path))
+  selection.value = new Set([...selection.value].filter((path) => paths.has(path)))
+})
 async function confirmLeave() {
-  if (!uncommittedStyle.value) return true
+  if (!draft.dirty) return true
   return ElMessageBox.confirm(t('discardStyle'), t('personalize'), {
     confirmButtonText: t('discard'),
     cancelButtonText: t('cancel'),
@@ -144,7 +141,6 @@ function endSelection() {
 function folderSaved() {
   folderCells.value = []
   endSelection()
-  filters.value.folder = ''
 }
 function selectMatches() {
   const remove = items.value.every((item) => selection.value.has(item.path))
@@ -196,19 +192,10 @@ const editing = ref(false)
 const applying = ref(false)
 const deleting = ref(false)
 const stopping = ref(false)
-const refreshing = ref(false)
+const { busy: pageBusy, refreshing, refresh } = usePageRefresh('library', confirmLeave)
 const showQueue = ref(false)
 const busy = computed(
-  () =>
-    savingFavorite.value ||
-    store.busy ||
-    store.updating ||
-    store.loading ||
-    store.applying ||
-    store.queueBusy ||
-    deleting.value ||
-    stopping.value ||
-    refreshing.value
+  () => pageBusy.value || savingFavorite.value || deleting.value || stopping.value
 )
 const pauseLabels = computed(() => {
   const paused = new Set<string>()
@@ -222,33 +209,33 @@ const pauseLabels = computed(() => {
   )
 })
 
-function focusSearch(event: KeyboardEvent) {
-  if (
-    event.key.toLowerCase() !== 'f' ||
-    !event.ctrlKey ||
-    event.altKey ||
-    event.shiftKey ||
-    !search.value ||
-    applying.value ||
-    editing.value ||
-    showQueue.value ||
-    menu.value ||
-    deleting.value ||
-    hasVisibleModal()
-  )
-    return
-  event.preventDefault()
-  search.value.select()
-}
 onBeforeRouteLeave(async () => {
   if (!(await confirmLeave())) return false
   scrollPosition = cards.value?.scrollTop ?? 0
 })
+onBeforeRouteUpdate(() => confirmLeave())
+watch(
+  () => scope.folder,
+  () => {
+    selected.value = undefined
+    applying.value = false
+    endSelection()
+    resetFilters()
+    sort.value = store.settings.library_sort
+  }
+)
 onActivated(() => {
+  active = true
+  uncommittedStyle.value = draft.dirty
+  resize()
+  widthQuery.addEventListener('change', resize)
   if (cards.value) cards.value.scrollTop = scrollPosition
-  window.addEventListener('keydown', focusSearch)
 })
-onDeactivated(() => window.removeEventListener('keydown', focusSearch))
+onDeactivated(() => {
+  active = false
+  uncommittedStyle.value = false
+  widthQuery.removeEventListener('change', resize)
+})
 
 async function favorite(item: Cell) {
   if (busy.value) return
@@ -281,18 +268,6 @@ async function nextWallpaper() {
     await store.advanceQueue()
   } catch (error) {
     ElMessage.error(errorMessage(error))
-  }
-}
-
-async function refresh(includeLibrary = false) {
-  if (includeLibrary && !(await confirmLeave())) return
-  refreshing.value = true
-  try {
-    await Promise.all([store.refreshDisplays(), includeLibrary && store.loadWallpapers()])
-  } catch (error) {
-    ElMessage.error(errorMessage(error))
-  } finally {
-    refreshing.value = false
   }
 }
 
@@ -396,43 +371,31 @@ async function remove(item?: Cell) {
 <template>
   <main class="page workspace" :class="{ wide: docked }">
     <section class="library">
-      <header class="toolbar">
-        <h1>{{ t(filters.favorites ? 'favorites' : 'library') }}</h1>
-        <span class="count" aria-live="polite">
-          <template v-if="filtered">{{ items.length }} / </template
-          >{{ wallpaperCount(store.wpList.length) }}
-        </span>
-        <ElInput
-          v-if="store.wpList.length"
-          ref="search"
-          v-model="query"
-          aria-keyshortcuts="Control+f"
-          @keydown.esc="query = ''"
-          clearable
-          :placeholder="t('search')"
-          :aria-label="t('search')"
-          :title="t('searchHint')"
-          class="search"
-        >
-          <template #prefix>
-            <Search />
-          </template>
-        </ElInput>
+      <LibraryToolbar
+        v-model="query"
+        :heading="heading"
+        :total="wallpaperCount(collection.length)"
+        :matches="filtered ? items.length : undefined"
+        :search-label="collection.length ? t('search') : ''"
+        :search-hint="t('searchHint')"
+        :add-label="isLibrary ? t('add') : undefined"
+        :busy="busy"
+        :refreshing="refreshing"
+        @refresh="refresh"
+        @add="openEditor()"
+      >
         <button
-          class="icon-button"
-          :title="t('refreshAll')"
-          :aria-label="t('refresh')"
-          :disabled="busy"
-          @click="refresh(true)"
+          v-if="scope.folder"
+          class="icon-button back-folders"
+          :aria-label="t('backFolders')"
+          :title="t('backFolders')"
+          @click="router.push('/folders')"
         >
-          <RefreshCw :class="{ spinning: refreshing }" />
+          <ArrowLeft :size="20" />
         </button>
-        <ElButton class="add" :disabled="busy" @click="openEditor()">
-          <Plus :size="18" />{{ t('add') }}
-        </ElButton>
-      </header>
+      </LibraryToolbar>
 
-      <div v-if="store.wpList.length" class="filters">
+      <div v-if="collection.length" class="filters">
         <div class="types" role="group" :aria-label="t('filterType')">
           <button
             v-for="kind in types"
@@ -444,7 +407,7 @@ async function remove(item?: Cell) {
           </button>
         </div>
         <ElSelect
-          v-if="store.tags.length || filters.tag"
+          v-if="tags.length || filters.tag"
           class="tag-filter"
           clearable
           filterable
@@ -455,18 +418,30 @@ async function remove(item?: Cell) {
           :placeholder="t('filterTags')"
         >
           <template #prefix><Tags :size="15" /></template>
-          <ElOption v-for="tag in store.tags" :key="tag" :value="tag" :label="tag" />
+          <ElOption v-for="tag in tags" :key="tag" :value="tag" :label="tag" />
+        </ElSelect>
+        <ElSelect
+          v-if="scope.favorites && (folders.length || filters.folder)"
+          v-model="filters.folder"
+          class="folder-filter"
+          clearable
+          :aria-label="t('folderAll')"
+          :placeholder="t('folderAll')"
+          :suffix-icon="ChevronDown"
+        >
+          <template #prefix><Folder :size="15" /></template>
+          <ElOption :value="noFolder" :label="t('uncategorized')" />
+          <ElOption v-for="name in folders" :key="name" :label="name" :value="name" />
         </ElSelect>
         <button
-          v-if="filters.folder"
-          class="folder-chip"
-          :aria-label="t('clearFolder', { name: folderLabel })"
-          :title="folderLabel"
-          @click="filters.folder = ''"
+          v-if="scope.folder"
+          class="favorite-filter"
+          :aria-label="t('favorites')"
+          :title="t('favorites')"
+          :aria-pressed="filters.favorites"
+          @click="filters.favorites = !filters.favorites"
         >
-          <Folder :size="15" />
-          <span>{{ folderLabel }}</span>
-          <X :size="14" />
+          <Star :fill="filters.favorites ? 'currentColor' : 'none'" />
         </button>
         <button
           class="select-mode"
@@ -484,12 +459,15 @@ async function remove(item?: Cell) {
         >
           <X />
         </button>
-        <ElSelect :suffix-icon="ChevronDown" v-model="sort" :aria-label="t('sort')" class="sort">
-          <template #prefix><ArrowUpDown :size="15" /></template>
-          <ElOption value="newest" :label="t('newest')" />
-          <ElOption value="oldest" :label="t('oldest')" />
-          <ElOption value="name" :label="t('byName')" />
-        </ElSelect>
+        <div class="view-options">
+          <ElSelect :suffix-icon="ChevronDown" v-model="sort" :aria-label="t('sort')" class="sort">
+            <template #prefix><ArrowUpDown :size="15" /></template>
+            <ElOption value="newest" :label="t('newest')" />
+            <ElOption value="oldest" :label="t('oldest')" />
+            <ElOption value="name" :label="t('byName')" />
+          </ElSelect>
+          <LibraryLayoutPicker icons-only :disabled="busy" />
+        </div>
       </div>
       <div v-if="selecting" class="selection">
         <span>{{ t('selectedCount', { count: picked.length }) }}</span>
@@ -541,6 +519,19 @@ async function remove(item?: Cell) {
         <p>{{ store.loadError }}</p>
         <ElButton @click="store.loadWallpapers()">{{ t('retry') }}</ElButton>
       </div>
+      <div v-else-if="!collection.length && !isLibrary" class="notice">
+        <component
+          :is="scope.favorites ? Star : Folder"
+          :size="42"
+          :stroke-width="1.3"
+          aria-hidden="true"
+        />
+        <h2>{{ t(scope.favorites ? 'emptyFavorites' : 'emptyFolder') }}</h2>
+        <p v-if="scope.favorites">{{ t('favoritesHint') }}</p>
+        <ElButton @click="router.push(scope.favorites ? '/' : '/folders')">{{
+          t(scope.favorites ? 'back' : 'backFolders')
+        }}</ElButton>
+      </div>
       <section v-else-if="!store.wpList.length" class="welcome">
         <h2>{{ t('samples') }}</h2>
         <p>{{ t('sampleHint') }}</p>
@@ -580,12 +571,13 @@ async function remove(item?: Cell) {
           @queue="toggleQueued(item)"
           @apply="quickApply(item)"
           @open="openDetails(item)"
+          @rename="openEditor(item)"
           @menu="(x, y) => openMenu(item, x, y)"
         />
       </section>
       <section class="playback" :aria-label="t('controls')">
         <DisplayPicker :disabled="busy" />
-        <PlaybackStatus v-model:visible="view.displaysOpen" :disabled="busy" />
+        <PlaybackStatus :disabled="busy" />
         <button
           v-if="store.queue.enabled && store.queueItems.length >= 2"
           class="icon-button"
@@ -654,12 +646,13 @@ async function remove(item?: Cell) {
     />
     <FolderDialog
       v-if="folderCells.length"
-      :cells="folderCells"
+      :action="{ kind: 'move', cells: folderCells }"
       :folders="folders"
       @saved="folderSaved"
       @close="folderCells = []"
     />
     <LibraryDrop
+      v-if="isLibrary"
       :disabled="busy || editing || applying || showQueue || !!menu"
       @open="openEditor(undefined, undefined, $event)"
       @saved="resetFilters"
@@ -681,9 +674,6 @@ async function remove(item?: Cell) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  min-height: 0;
-  min-width: 0;
-  padding: 10px clamp(16px, 1.7vw, 28px) 14px clamp(10px, 1.6vw, 25px);
 }
 .workspace.wide {
   grid-template-columns: minmax(0, 1fr) clamp(336px, 29vw, 418px);
@@ -737,42 +727,13 @@ async function remove(item?: Cell) {
   flex-direction: column;
 }
 
-.toolbar,
 .playback,
 .filters,
 .types,
 .select-mode,
-.folder-chip {
+.favorite-filter {
   display: flex;
   align-items: center;
-}
-.toolbar {
-  gap: 9px;
-  margin-bottom: 12px;
-  min-height: 40px;
-}
-.toolbar h1 {
-  flex: none;
-  font-size: clamp(23px, 2.1vw, 30px);
-}
-
-.toolbar .add {
-  background: var(--accent-fill);
-  border-color: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
-  border-radius: 11px;
-  height: 38px;
-  font-weight: 600;
-  padding-inline: clamp(14px, 1.75vw, 30px);
-}
-.toolbar .add:enabled:hover {
-  background: color-mix(in srgb, var(--accent) 12%, var(--accent-fill));
-}
-.toolbar .add:disabled {
-  opacity: 0.62;
-}
-.toolbar .icon-button {
-  color: var(--muted);
 }
 .playback {
   flex: none;
@@ -801,7 +762,7 @@ async function remove(item?: Cell) {
 }
 .types button,
 .select-mode,
-.folder-chip {
+.favorite-filter {
   padding: 5px clamp(8px, 0.78vw, 14px);
   border-radius: 9px;
   font-weight: 600;
@@ -810,8 +771,7 @@ async function remove(item?: Cell) {
   color: var(--accent);
   background: var(--bg-hover-fill);
 }
-.filters button[aria-pressed='true'],
-.folder-chip {
+.filters button[aria-pressed='true'] {
   color: var(--accent);
   background: var(--accent-fill);
 }
@@ -820,17 +780,17 @@ async function remove(item?: Cell) {
   box-shadow: var(--control-shadow);
 }
 .select-mode,
-.folder-chip {
+.favorite-filter {
   gap: 5px;
 }
 .select-mode {
   margin-left: auto;
 }
-.folder-chip span {
-  overflow: hidden;
-  max-width: 100px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.favorite-filter {
+  min-height: 31px;
+}
+.folder-filter {
+  width: 142px;
 }
 .reset {
   width: 30px;
@@ -838,6 +798,11 @@ async function remove(item?: Cell) {
 }
 .tag-filter {
   width: 132px;
+}
+.view-options {
+  display: flex;
+  gap: 6px;
+  align-items: center;
 }
 .sort {
   width: 130px;
@@ -882,25 +847,6 @@ async function remove(item?: Cell) {
   margin-bottom: 6px;
 }
 
-.count {
-  margin-right: auto;
-  font-size: 13px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.search {
-  width: clamp(165px, 23vw, 326px);
-  min-width: 138px;
-  flex-shrink: 1;
-}
-.search:lang(en) {
-  min-width: 196px;
-}
-.search :deep(.el-input__wrapper) {
-  border-radius: 11px;
-  min-height: 36px;
-}
 .cards {
   min-height: 125px;
   display: grid;
@@ -921,16 +867,6 @@ async function remove(item?: Cell) {
   gap: 9px;
 }
 @media (min-width: 1280px) {
-  .toolbar {
-    min-height: 50px;
-    margin-bottom: 16px;
-  }
-  .toolbar .add {
-    height: 41px;
-  }
-  .search :deep(.el-input__wrapper) {
-    min-height: 39px;
-  }
   .types button {
     padding-inline: 15px;
     font-size: 14px;
@@ -970,10 +906,6 @@ async function remove(item?: Cell) {
 }
 .welcome :deep(.samples) {
   max-width: 960px;
-}
-
-.spinning {
-  animation: spin 0.8s linear infinite;
 }
 
 .danger {

@@ -2,7 +2,7 @@
 import { t, errorMessage } from '@/i18n'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElButton, ElMessage, ElOption, ElSegmented, ElSelect, ElSwitch } from 'element-plus'
+import { ElButton, ElMessage, ElOption, ElSelect, ElSwitch } from 'element-plus'
 import { invoke } from '@tauri-apps/api/core'
 import { diagnosticReport } from '@/ts/diagnostics'
 import { checkForUpdates, checkingUpdates, openGitHub, silentUpdateAvailable } from '@/ts/updates'
@@ -10,22 +10,14 @@ import FontPicker from '@/components/FontPicker.vue'
 import Shortcuts from '@/components/GlobalShortcuts.vue'
 import { useWallpaperStore } from '@/store'
 import PauseExceptions from '@/components/PauseExceptions.vue'
-import { ArrowLeft, ArrowUpRight, ChevronDown, Grid3X3, LayoutGrid, List } from '@lucide/vue'
-import type { LibraryLayout, Settings } from '@/ts/types'
+import { ArrowLeft, ArrowUpRight, ChevronDown } from '@lucide/vue'
+import LibraryLayoutPicker from '@/components/LibraryLayoutPicker.vue'
+import type { Settings } from '@/ts/types'
 
 const router = useRouter()
 const store = useWallpaperStore()
 const saving = ref(false)
 const exporting = ref(false)
-const layouts = computed(
-  () =>
-    [
-      { value: 'comfortable', label: t('layoutComfortable'), icon: LayoutGrid },
-      { value: 'compact', label: t('layoutCompact'), icon: Grid3X3 },
-      { value: 'list', label: t('layoutList'), icon: List }
-    ] satisfies { value: LibraryLayout; label: string; icon: typeof List }[]
-)
-
 async function exportReport() {
   if (exporting.value) return
   exporting.value = true
@@ -38,7 +30,7 @@ async function exportReport() {
     exporting.value = false
   }
 }
-const disabled = computed(() => saving.value || !store.settingsReady)
+const disabled = computed(() => saving.value || store.updating || !store.settingsReady)
 const powerFailed = ref(false)
 let powerTimer: number | undefined
 const powerStatus = computed(() => {
@@ -212,21 +204,7 @@ async function save(change: Partial<Settings>) {
         </section>
         <section>
           <h3>{{ t('libraryViews') }}</h3>
-          <ElSegmented
-            class="library-layout"
-            :aria-label="t('libraryViews')"
-            :model-value="store.settings.library_layout"
-            :options="layouts"
-            :disabled="disabled"
-            @change="save({ library_layout: $event })"
-          >
-            <template #default="{ item }">
-              <span class="layout-option">
-                <component :is="item.icon" aria-hidden="true" />
-                {{ item.label }}
-              </span>
-            </template>
-          </ElSegmented>
+          <LibraryLayoutPicker :disabled="disabled" />
         </section>
         <section>
           <h3>{{ t('defaultSort') }}</h3>
@@ -319,6 +297,7 @@ async function save(change: Partial<Settings>) {
 
 <style scoped>
 .settings {
+  padding: 12px clamp(16px, 3.5vw, 52px) 0;
   overflow-y: auto;
 }
 
@@ -375,22 +354,6 @@ p {
 .title-style {
   flex: none;
   width: 128px;
-}
-
-.library-layout {
-  --el-segmented-bg-color: var(--bg-hover-fill);
-  --el-segmented-color: var(--muted);
-  --el-segmented-item-hover-bg-color: var(--surface);
-  --el-segmented-padding: 3px;
-  --el-border-radius-base: 10px;
-  min-height: 36px;
-}
-
-.layout-option {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
 }
 
 .repository,

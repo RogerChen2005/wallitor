@@ -117,9 +117,9 @@ onUnmounted(() => {
     </section>
     <div v-if="store.settingsReady || settingsError" class="app-body">
       <LibrarySidebar />
-      <RouterView v-slot="{ Component }">
-        <KeepAlive include="HomeView">
-          <component :is="Component" />
+      <RouterView v-slot="{ Component, route }">
+        <KeepAlive include="HomeView,FoldersView">
+          <component :is="Component" :key="route.name" />
         </KeepAlive>
       </RouterView>
     </div>
@@ -131,7 +131,7 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: clamp(58px, 6vw, 86px) minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
 

@@ -12,6 +12,8 @@ html {
   --accent: #1567c6;
   --accent-fill: #dceaff;
   --danger: #bd3539;
+  --rail-width: 30px;
+  --rail-inset: 16px;
   --titlebar-height: 50px;
   --control-shadow: 0 1px 2px rgb(23 44 80 / 6%), inset 0 1px rgb(255 255 255 / 48%);
   --shadow: 0 4px 12px rgb(23 44 80 / 8%);
@@ -118,7 +120,8 @@ h2 {
 .page {
   flex: 1;
   min-height: 0;
-  padding: 12px clamp(16px, 3.5vw, 52px) 0;
+  min-width: 0;
+  padding: 10px clamp(16px, 1.7vw, 28px) 14px clamp(10px, 1.6vw, 25px);
 }
 
 .icon-button {
@@ -223,6 +226,12 @@ h2 {
 
 .el-overlay {
   --el-overlay-color-lighter: rgb(10 23 45 / 30%);
+}
+
+/* Leave native window actions and the drag region reachable while editing. */
+.el-overlay.is-drawer {
+  top: var(--titlebar-height);
+  height: auto;
 }
 
 .el-dialog.wallitor-dialog,

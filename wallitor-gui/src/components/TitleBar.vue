@@ -69,7 +69,7 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximized))
 .titlebar {
   flex: none;
   height: var(--titlebar-height);
-  padding: 0 10px 0 16px;
+  padding: 0 10px 0 var(--rail-inset);
   user-select: none;
   gap: 10px;
 }
@@ -82,7 +82,8 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximized))
 }
 
 .brand img {
-  width: 30px;
+  width: var(--rail-width);
+  height: var(--rail-width);
   pointer-events: none;
 }
 

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { filterWallpapers, toggleSelection, droppedFiles, cleanTags, mediaName } from '@/ts/library'
+import {
+  filterWallpapers,
+  folderPreviews,
+  noFolder,
+  toggleSelection,
+  droppedFiles,
+  cleanTags,
+  mediaName
+} from '@/ts/library'
 import { layout, reasons } from '@/ts/status'
 import type { Cell } from '@/ts/types'
 
@@ -61,6 +69,50 @@ describe('library and queue search', () => {
     expect(results.reverse()).toEqual([video, html])
     expect(items).toEqual([html, video])
   })
+})
+
+describe('folder previews', () => {
+  function entry(name: string, created: number, folder?: string) {
+    const item = wallpaper(name, 'html')
+    item.config.info.created = created
+    item.config.folder = folder
+    return item
+  }
+
+  it('sorts folder names naturally and groups missing or empty folders last', () => {
+    const loose = entry('Loose', 1)
+    const moved = entry('Moved', 2, '')
+    const ten = entry('Clouds', 3, 'Sky 10')
+    const two = entry('Stars', 4, 'Sky 2')
+    expect(folderPreviews([loose, ten, moved, two], 'oldest', 'en')).toEqual([
+      { name: 'Sky 2', count: 1, covers: [two] },
+      { name: 'Sky 10', count: 1, covers: [ten] },
+      { name: noFolder, count: 2, covers: [loose, moved] }
+    ])
+    expect(folderPreviews([], 'name', 'en')).toEqual([])
+  })
+
+  it.each([
+    { order: 'newest', expected: ['View 10', 'View 1', 'View 3'] },
+    { order: 'oldest', expected: ['View 2', 'View 3', 'View 1'] },
+    { order: 'name', expected: ['View 1', 'View 2', 'View 3'] }
+  ] as const)(
+    'takes the first three covers in $order order without changing the library',
+    ({ order, expected }) => {
+      const items = [
+        entry('View 3', 2, 'Sky'),
+        entry('View 10', 4, 'Sky'),
+        entry('Elsewhere', 5, 'Coast'),
+        entry('View 2', 1, 'Sky'),
+        entry('View 1', 3, 'Sky')
+      ]
+      const original = structuredClone(items)
+      const sky = folderPreviews(items, order, 'en').find((group) => group.name === 'Sky')!
+      expect(sky.count).toBe(4)
+      expect(sky.covers.map((item) => item.config.name)).toEqual(expected)
+      expect(items).toEqual(original)
+    }
+  )
 })
 
 describe('batch selection', () => {

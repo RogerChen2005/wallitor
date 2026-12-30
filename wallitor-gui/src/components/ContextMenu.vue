@@ -9,6 +9,7 @@ const props = defineProps<{
     label: string
     icon?: LucideIcon
     disabled?: boolean
+    shortcut?: string
     danger?: boolean
     separator?: boolean
     run: () => void
@@ -35,6 +36,14 @@ function choose(run: () => void) {
   run()
 }
 function onKey(e: KeyboardEvent) {
+  if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat) {
+    const matching = props.items.find((item) => item.shortcut === e.key && !item.disabled)
+    if (matching) {
+      e.preventDefault()
+      choose(matching.run)
+      return
+    }
+  }
   if (e.key === 'Tab') {
     close()
     return
@@ -84,10 +93,12 @@ onBeforeUnmount(() => {
         :key="item.label"
         role="menuitem"
         :disabled="item.disabled"
+        :aria-keyshortcuts="item.shortcut"
         :class="{ danger: item.danger, split: item.separator }"
         @click="choose(item.run)"
       >
         <component :is="item.icon" v-if="item.icon" :size="16" />{{ item.label }}
+        <kbd v-if="item.shortcut" aria-hidden="true">{{ item.shortcut }}</kbd>
       </button>
     </div>
   </dialog>
@@ -123,6 +134,13 @@ button {
   text-align: left;
   padding: 8px 12px;
   overflow-wrap: anywhere;
+}
+kbd {
+  margin-left: auto;
+  padding-left: 10px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
 }
 button:is(:hover, :focus-visible):enabled {
   background: var(--bg-hover-fill);
