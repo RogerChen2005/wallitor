@@ -1,0 +1,87 @@
+---
+pagination:
+  data: documents
+  size: 1
+  alias: d
+permalink: "{{ d.dest }}"
+eleventyExcludeFromCollections: true
+---
+{% set zh = d.zh %}
+{% set r = d.root %}
+{% set isHome = d.id == "home" %}
+{% set gallery = d.id == "examples" %}
+{% macro ico(name) %}{{ name | icon | safe }}{% endmacro %}
+{% macro link(id) %}{{ r }}{{ d.links[id].url }}{% endmacro %}
+<!doctype html>
+<html lang="{{ 'zh-CN' if zh else 'en' }}" data-root="{{ r }}" data-page="{{ d.id }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ d.title }}{% if not isHome %} · Wallitor Docs{% endif %}</title>
+  <meta name="description" content="{{ d.description | escape }}">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="{{ r }}assets/logo.svg" type="image/svg+xml">
+  <link rel="alternate" hreflang="{{ 'en' if zh else 'zh-CN' }}" href="{{ r }}{{ d.other }}">
+  <script>try{const theme=localStorage.getItem('wallitor:theme');if(theme)document.documentElement.dataset.theme=theme}catch{}</script>
+  <link rel="stylesheet" href="{{ r }}assets/site.css">
+  <script defer src="{{ r }}assets/minisearch.js"></script>
+  <script defer src="{{ r }}assets/search-{{ d.lang }}.js"></script>
+  <script defer src="{{ r }}assets/site.js"></script>
+  {% if isHome or gallery %}
+  <script defer src="{{ r }}assets/sample-data.js"></script>
+  <script defer src="{{ r }}assets/scenes.js"></script>
+  {% endif %}
+</head>
+<body>
+<a class="skip" href="#main">{{ '跳至正文' if zh else 'Skip to content' }}</a>
+<header class="top">
+  <div class="top-inner">
+    <button class="plain menu" aria-controls="side" aria-expanded="false" aria-label="{{ '文档目录' if zh else 'Navigation' }}">{{ ico('menu') }}</button>
+    <a class="brand" href="{{ link('home') }}"><img src="{{ r }}assets/logo.svg" width="34" height="34" alt="">Wallitor</a>
+    <nav class="tabs" aria-label="{{ '网站导航' if zh else 'Main' }}">
+      <a href="{{ link('home') }}" {% if not gallery and d.id!='api' %}class="active"{% endif %}>{{ '文档' if zh else 'Docs' }}</a>
+      <a href="{{ link('api') }}" {% if d.id=='api' %}class="active"{% endif %}>{{ 'API 参考' if zh else 'API' }}</a>
+      <a href="{{ link('examples') }}" {% if gallery %}class="active"{% endif %}>{{ '示例库' if zh else 'Examples' }}</a>
+    </nav>
+    <button class="find" aria-label="{{ '搜索文档' if zh else 'Search docs' }}" aria-keyshortcuts="Control+k Meta+k">{{ ico('search') }}<span>{{ '搜索文档' if zh else 'Search docs' }}</span><kbd>Ctrl K</kbd></button>
+    <div class="actions">
+      <div class="languages">
+        <button class="plain locale" aria-label="{{ '切换语言' if zh else 'Language' }}" aria-expanded="false" aria-controls="langs">{{ ico('languages') }}<span>{{ '简体中文' if zh else 'English' }}</span>{{ ico('chevron-down') }}</button>
+        <div id="langs" hidden>
+          <a href="{{ r }}{{ d.dest if zh else d.other }}" lang="zh-CN">简体中文 {% if zh %}{{ ico('check') }}{% endif %}</a>
+          <a href="{{ r }}{{ d.other if zh else d.dest }}" lang="en">English {% if not zh %}{{ ico('check') }}{% endif %}</a>
+        </div>
+      </div>
+      <button class="plain theme" aria-label="{{ '切换明暗主题' if zh else 'Switch theme' }}">{{ ico('moon') }}{{ ico('sun') }}</button>
+      <a class="plain repo" href="{{ d.github }}" aria-label="GitHub" title="GitHub" target="_blank" rel="noopener noreferrer">{{ ico('github') }}</a>
+    </div>
+  </div>
+</header>
+<div class="shell">
+  <div class="scrim" hidden></div>
+  <aside id="side">
+    <nav aria-label="{{ '文档目录' if zh else 'Documentation' }}">
+      {% for group in d.nav %}
+      <section>
+        <h2>{{ group.label }}</h2>
+        {% for item in group.entries %}
+        <a href="{{ r }}{{ item.url }}" {% if item.id==d.id %}aria-current="page"{% endif %}>{{ ico(item.icon) }}{{ item.label }}{% if item.id=='api' %}<small>v1</small>{% endif %}</a>
+        {% endfor %}
+      </section>
+      {% endfor %}
+    </nav>
+    <div class="get"><a href="{{ d.release }}" target="_blank" rel="noopener noreferrer">{{ ico('download') }}{{ '下载 Wallitor' if zh else 'Download Wallitor' }}{{ ico('arrow-up-right') }}</a></div>
+  </aside>
+  <main id="main">
+    {% if isHome or gallery %}{% include "explore.njk" %}{% else %}{% include "article.njk" %}{% endif %}
+    <footer>Wallitor <span>·</span> <a href="{{ r }}licenses.txt">{{ '开源许可' if zh else 'Licenses' }}</a><a href="{{ d.github }}/issues" target="_blank" rel="noopener noreferrer">{{ '反馈问题' if zh else 'Report an issue' }}{{ ico('arrow-up-right') }}</a></footer>
+  </main>
+</div>
+<dialog class="search-dialog" aria-label="{{ '搜索文档' if zh else 'Search docs' }}">
+  <div class="query">{{ ico('search') }}<input autocomplete="off" aria-label="{{ '搜索文档' if zh else 'Search docs' }}" placeholder="{{ '搜索文档、示例或 API…' if zh else 'Search guides, examples or API…' }}" role="combobox" aria-controls="hits" aria-expanded="true" autofocus><button class="plain close" aria-label="{{ '关闭' if zh else 'Close' }}">{{ ico('x') }}</button></div>
+  <div class="result-info" role="status"></div>
+  <div id="hits" role="listbox"></div>
+  <div class="hints"><kbd>↑</kbd><kbd>↓</kbd> {{ '选择' if zh else 'Navigate' }} <kbd>↵</kbd> {{ '打开' if zh else 'Open' }} <kbd>Esc</kbd> {{ '关闭' if zh else 'Close' }}</div>
+</dialog>
+</body>
+</html>
