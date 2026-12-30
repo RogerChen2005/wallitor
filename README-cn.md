@@ -28,8 +28,10 @@ Wallitor 在 Windows 桌面图标后播放本地视频和 HTML 动态壁纸。�
 | ![黑洞周围的发光吸积盘](wallitor-gui/src/assets/examples/gargantua.jpg) | ![灯塔旁的渔船](wallitor-gui/src/assets/examples/fishing-village.jpg) |
 | [春溪垂钓 · 像素画](examples/spring-creek.html) | [极光湖畔 · 北极光](examples/aurora.html) |
 | ![在樱花树下垂钓](wallitor-gui/src/assets/examples/spring-creek.jpg) | ![山间湖泊上空的极光](wallitor-gui/src/assets/examples/aurora.jpg) |
-| [暮秋灯舟 · 黄昏水乡](examples/autumn-canal.html) | |
-| ![秋日运河上的灯舟](wallitor-gui/src/assets/examples/autumn-canal.jpg) | |
+| [暮秋灯舟 · 黄昏水乡](examples/autumn-canal.html) | [流光 · 动态 3D 丝带](examples/bloom.html) |
+| ![秋日运河上的灯舟](wallitor-gui/src/assets/examples/autumn-canal.jpg) | ![光影沿着起伏的丝带流动](wallitor-gui/src/assets/examples/bloom.jpg) |
+
+**流光** 支持调节丝带的色彩、流动速度和亮度。壁纸使用 WebGL 2 渲染，不支持 WebGL 2 时自动切换到 Canvas 2D。
 
 ## 使用指南
 

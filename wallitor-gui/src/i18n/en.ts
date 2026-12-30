@@ -312,6 +312,8 @@ export default {
   next: 'Next',
   pauseRotation: 'Pause rotation',
   startRotation: 'Start rotation',
+  bloom: 'Bloom',
+  bloomHint: 'Light flows along undulating 3D ribbons. Adjust the tint, speed and brightness.',
   gargantua: 'Gargantua',
   gargantuaHint: 'Starlight bends around a black hole as a golden disk swirls along its horizon.',
   harbor: 'Harbor breeze',

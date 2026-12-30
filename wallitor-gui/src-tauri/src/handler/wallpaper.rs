@@ -312,6 +312,7 @@ fn sample_files(filename: &str) -> io::Result<(&'static [u8], &'static [u8])> {
         };
     }
     match filename {
+        "bloom.html" => sample!("bloom"),
         "gargantua.html" => sample!("gargantua"),
         "fishing-village.html" => sample!("fishing-village"),
         "spring-creek.html" => sample!("spring-creek"),
@@ -620,6 +621,7 @@ mod tests {
     #[test]
     fn samples_import_as_independent_local_copies() {
         for slug in [
+            "bloom",
             "gargantua",
             "fishing-village",
             "spring-creek",
@@ -640,6 +642,20 @@ mod tests {
             delete(root.path(), id).unwrap();
         }
         assert!(sample_files("unknown.html").is_err());
+    }
+
+    #[test]
+    fn bloom_sample_imports_color_and_range_controls() {
+        let root = tempfile::tempdir().unwrap();
+        let mut info = add_info(Path::new("bloom.html"));
+        info.sample = true;
+        let id = import(root.path(), info).unwrap();
+        let (_, config) = open_entry(root.path(), &id).unwrap();
+        assert_eq!(config.properties.len(), 3);
+        let props = serde_json::to_value(config.properties).unwrap();
+        assert_eq!(props["tint"]["type"], "color");
+        assert_eq!(props["speed"]["type"], "range");
+        assert_eq!(props["brightness"]["type"], "range");
     }
 
     #[test]

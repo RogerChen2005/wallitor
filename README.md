@@ -28,8 +28,10 @@ Choose **Add to library** to copy a sample and its cover. You can also open the 
 | ![A glowing black hole](wallitor-gui/src/assets/examples/gargantua.jpg) | ![Fishing boats by a lighthouse](wallitor-gui/src/assets/examples/fishing-village.jpg) |
 | [Spring creek · Pixel art](examples/spring-creek.html) | [Aurora · Northern lights](examples/aurora.html) |
 | ![Fishing under cherry blossoms](wallitor-gui/src/assets/examples/spring-creek.jpg) | ![An aurora above a mountain lake](wallitor-gui/src/assets/examples/aurora.jpg) |
-| [Autumn canal · A town at dusk](examples/autumn-canal.html) | |
-| ![A lantern boat on an autumn canal](wallitor-gui/src/assets/examples/autumn-canal.jpg) | |
+| [Autumn canal · A town at dusk](examples/autumn-canal.html) | [Bloom · Flowing 3D ribbons](examples/bloom.html) |
+| ![A lantern boat on an autumn canal](wallitor-gui/src/assets/examples/autumn-canal.jpg) | ![Light flowing along undulating ribbons](wallitor-gui/src/assets/examples/bloom.jpg) |
+
+In **Bloom**, you can adjust the tint, speed and brightness of the ribbons. The wallpaper uses WebGL 2 and falls back to Canvas 2D when WebGL 2 is unavailable.
 
 ## Using Wallitor
 

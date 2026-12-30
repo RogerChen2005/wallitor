@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { Plus } from '@lucide/vue'
 import { t } from '@/i18n'
 import type { WallpaperSample } from '@/ts/types'
+import bloom from '@/assets/examples/bloom.jpg'
 import blackHole from '@/assets/examples/gargantua.jpg'
 import village from '@/assets/examples/fishing-village.jpg'
 import creek from '@/assets/examples/spring-creek.jpg'
@@ -10,6 +11,12 @@ import aurora from '@/assets/examples/aurora.jpg'
 import canal from '@/assets/examples/autumn-canal.jpg'
 
 const examples = computed(() => [
+  {
+    file: 'bloom.html',
+    title: t('bloom'),
+    cover: bloom,
+    description: t('bloomHint')
+  },
   {
     file: 'gargantua.html',
     title: t('gargantua'),

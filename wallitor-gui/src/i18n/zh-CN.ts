@@ -301,6 +301,8 @@ export default {
   next: '下一张',
   pauseRotation: '暂停轮换',
   startRotation: '开始轮换',
+  bloom: '流光',
+  bloomHint: '光影沿着起伏的立体丝带流动，可调节色彩、流动速度和亮度。',
   gargantua: '卡冈图雅',
   gargantuaHint: '黑洞的引力弯曲了星光，金色吸积盘在视界边缘流动。',
   harbor: '海风渔村',
