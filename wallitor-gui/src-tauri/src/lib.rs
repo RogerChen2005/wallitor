@@ -140,6 +140,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn wallpaper_api_acl_matches_window_roles() {
+        use tauri::ipc::Origin;
+
+        // Exercise the generated capabilities that Tauri checks before dispatch.
+        // A registered Rust handler alone does not make the command callable.
+        let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        let acl = context.runtime_authority_mut();
+        let remote = Origin::Remote {
+            url: "https://example.invalid/".parse().unwrap(),
+        };
+        for (command, player_allowed) in [
+            ("wallpaper_permissions", false),
+            ("set_wallpaper_permissions", false),
+            ("get_media", true),
+            ("wallpaper_api_snapshot", true),
+            ("wallpaper_api_close", true),
+        ] {
+            // The main window also hosts the live preview.
+            for (label, allowed) in [
+                ("main", true),
+                ("wallitor_video_playback-1", player_allowed),
+                ("wallitor_video_playback-span", player_allowed),
+                ("unrelated", false),
+            ] {
+                assert_eq!(
+                    acl.resolve_access(command, label, label, &Origin::Local)
+                        .is_some(),
+                    allowed,
+                    "{command} for local {label}"
+                );
+                assert!(
+                    acl.resolve_access(command, label, label, &remote).is_none(),
+                    "{command} for remote {label}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn only_desktop_launches_start_tauri() {
         assert_eq!(launch_mode(&[]), Launch::Window);
         for arg in ["--tray", "--wallitor-update-tray"] {

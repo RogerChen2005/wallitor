@@ -333,6 +333,20 @@ mod tests {
     }
 
     #[test]
+    fn gargantua_without_api_declaration_returns_an_empty_review() {
+        let page = include_bytes!("../../../../examples/gargantua.html");
+        let doc = HtmlDocument {
+            bytes: page.to_vec(),
+            entry: 0..page.len(),
+            options: Default::default(),
+        };
+        let review = Permissions::from_file(None, "sample", "gargantua.html", &doc).unwrap();
+        let response = serde_json::to_value(review).unwrap();
+        assert_eq!(response["requested"], serde_json::json!([]));
+        assert_eq!(response["granted"], serde_json::json!([]));
+    }
+
+    #[test]
     fn bundled_tide_clock_requests_all_six_optional_channels() {
         let sample = include_bytes!("../../../../examples/tide-clock.html");
         assert_eq!(declaration(sample).unwrap().unwrap().len(), 6);

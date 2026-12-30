@@ -7,6 +7,10 @@ commands.allow = [
     "power_status",
     "get_file",
     "get_media",
+    "wallpaper_permissions",
+    "set_wallpaper_permissions",
+    "wallpaper_api_snapshot",
+    "wallpaper_api_close",
     "get_thumbnail",
     "set_wallpaper_options",
     "move_wallpapers",
@@ -39,4 +43,14 @@ commands.allow = [
 [[permission]]
 identifier = "play-wallpapers"
 description = "Read library media, attach the player and detect windows covering its screen."
-commands.allow = ["get_media", "set_wallpaper", "desktop_status", "desktop_layout", "wallpaper_coverage", "power_status", "set_cursor_trail"]
+commands.allow = [
+    "get_media",
+    "wallpaper_api_snapshot",
+    "wallpaper_api_close",
+    "set_wallpaper",
+    "desktop_status",
+    "desktop_layout",
+    "wallpaper_coverage",
+    "power_status",
+    "set_cursor_trail",
+]

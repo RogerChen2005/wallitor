@@ -35,6 +35,24 @@ function open() {
 
 afterEach(() => invoke.mockReset())
 
+it('clears a failed read on retry for a wallpaper with no optional permissions', async () => {
+  invoke
+    .mockRejectedValueOnce('wallpaper_permissions not allowed')
+    .mockResolvedValueOnce({ requested: [], granted: [], digest: 'unchanged' })
+  const { editor, scope } = open()
+  await nextTick()
+  expect(editor.error.value).toBe('permissionsFailed')
+  await editor.reload()
+  expect(editor.error.value).toBeUndefined()
+  expect(editor.review.value?.requested).toEqual([])
+  await editor.change('system.theme', true)
+  expect(invoke.mock.calls.map(([name]) => name)).toEqual([
+    'wallpaper_permissions',
+    'wallpaper_permissions'
+  ])
+  scope.stop()
+})
+
 it('only grants declared permissions, ties changes to the exact bytes and revokes everything', async () => {
   invoke.mockResolvedValueOnce(declaration)
   const { editor, confirm, scope } = open()
