@@ -4,7 +4,7 @@ Wallitor plays local videos and HTML wallpapers behind the desktop icons on Wind
 
 [简体中文](README-cn.md) · [Download for Windows x64](https://github.com/r3turNO/wallitor/releases/latest) · [Build from source](#build-on-windows-x64)
 
-**[1.3.0](https://github.com/r3turNO/wallitor/releases/tag/1.3.0) is the current stable release.** The [1.3.1 changes](#131-maintenance-preview) below are pending release.
+**[Wallitor 1.3.2](https://github.com/r3turNO/wallitor/releases/tag/1.3.2)** adds sidebar navigation, folder previews and the [Bloom](examples/bloom.html) wallpaper. Switch layouts in the library and press **F2** to rename a folder or wallpaper.
 
 ## Install and start playing
 
@@ -95,7 +95,7 @@ Before upgrading, **Quit** from the tray and back up both items beside `wallitor
 
 Unreadable settings disable saving and queue startup. Repair the file and choose **Reload settings**, or use **Back up and reset** to preserve the original as `settings-*.json.bak`, restore defaults and clear queues. Your library stays intact.
 
-## 1.3.1 maintenance preview
+## 1.3.1 stability improvements
 
 - Keep each wallpaper at `resource/<id>/`. The directory name is its ID. Use library folders to organize entries. After an accidental move, restore the original name and relative paths, then refresh. Missing entries retain their saved display assignments and rotation times.
 - The GUI and CLI use the same library scan. A damaged entry is skipped and counted. If the whole scan fails, the last list stays visible with a warning. Move unrelated files outside the entry before deleting it. Deletion stages the directory on the same volume and retries interrupted cleanup on later scans.
@@ -189,12 +189,13 @@ Only pushing a **new `X.Y.Z` tag** without a `v` prefix triggers publication. Br
 
 Set `TAURI_UPDATER_PUBLIC_KEY` before packaging a tag and store the private key and password in the protected `wallitor-updater` environment. After [signing and verification](docs/automatic-updates.md), the workflow also publishes `latest.json` and the installer’s `.sig`. Missing keys or a changed key stop publication. Re-run all jobs if the build key changes. Windows publisher signing is separate.
 
-For example, once 1.3.1 is ready and merged, verify the intended commit on `origin/main` and run from the repository root.
+After merging the version change, check that the intended commit is at `origin/main` and the version is unused. Run these commands from the repository root in a POSIX shell.
 
 ```sh
 git fetch origin main
-git tag -a 1.3.1 origin/main -m "Wallitor 1.3.1"
-git push origin refs/tags/1.3.1
+version=$(git show origin/main:wallitor-gui/package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
+git tag -a "$version" origin/main -m "Wallitor $version" &&
+  git push origin "refs/tags/$version"
 ```
 
 ## Contributing and licenses
