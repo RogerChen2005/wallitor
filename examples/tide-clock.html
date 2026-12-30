@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>潮汐时钟 · Tide Clock</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --ink: #effdff;
+        --tone: #a9d8ee;
+        --sub: #cce6f6;
+
+        --size: min(80vh, 82vw);
+        font-family: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+        color-scheme: dark;
+      }
+      :root[data-theme='light'] {
+        --ink: #142c49;
+        --tone: #335872;
+        --sub: #254765;
+        color-scheme: light;
+      }
+      body {
+        margin: 0;
+        background: #091529;
+        color: var(--ink);
+        overflow: hidden;
+        user-select: none;
+      }
+      main,
+      #sea {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      #dial {
+        position: absolute;
+        left: 50%;
+        top: 48%;
+        width: var(--size);
+        height: var(--size);
+        transform: translate(-50%, -50%);
+        transition:
+          left 0.75s cubic-bezier(0.22, 0.74, 0.22, 1),
+          top 0.75s cubic-bezier(0.22, 0.74, 0.22, 1),
+          width 0.65s,
+          height 0.65s;
+        container-type: inline-size;
+      }
+      #ring,
+      #face {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      #face {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1.25cqw;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+      #date {
+        font-size: 3.15cqw;
+        font-weight: 500;
+        letter-spacing: 0.18em;
+        margin-left: 0.18em;
+        color: var(--sub);
+      }
+      time {
+        font:
+          300 19cqw/1.08 'Segoe UI Variable Display',
+          'Segoe UI Light',
+          'Segoe UI',
+          sans-serif;
+        letter-spacing: -0.045em;
+        font-variant-numeric: tabular-nums;
+        margin-left: -0.04em;
+      }
+      #metrics {
+        display: flex;
+        align-items: center;
+        color: var(--sub);
+        gap: 2.65cqw;
+        min-height: 5cqw;
+        font-size: 2.55cqw;
+        font-weight: 500;
+      }
+      #metrics:empty {
+        display: none;
+      }
+      #metrics span {
+        display: flex;
+        align-items: center;
+        gap: 0.95cqw;
+      }
+      #metrics svg {
+        width: 3.2cqw;
+        height: 3.2cqw;
+        color: var(--tone);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #dial {
+          transition: none;
+        }
+      }
+    </style>
+    <script type="application/json" id="wallitor-api">
+      {
+        "apiVersion": 1,
+        "uses": [
+          "system.theme",
+          "system.language",
+          "system.load",
+          "system.power",
+          "audio.spectrum",
+          "desktop.icons"
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="sea" aria-hidden="true"></canvas>
+    <main>
+      <div id="dial">
+        <canvas id="ring" aria-hidden="true"></canvas>
+        <div id="face">
+          <div id="date"></div>
+          <time id="time">--:--</time>
+          <div id="metrics"></div>
+        </div>
+      </div>
+    </main>
+    <script>
+      'use strict'
+      const renderTide = (() => {
+        const el = (id) => document.getElementById(id)
+        const root = document.documentElement
+        const dial = el('dial')
+        const frame = el('ring')
+        const sea = el('sea')
+        const state = { 'system.language': 'zh-CN', 'system.theme': 'dark' }
+        const tau = Math.PI * 2
+        let frozen = false,
+          request = 0,
+          previous = 0,
+          phase = 0,
+          lastSeconds = 0
+        const bands = new Float32Array(32)
+        const iconPaths = [
+          'M8 2v3m8-3v3M8 19v3m8-3v3M2 8h3m-3 8h3m14-8h3m-3 8h3M5 5h14v14H5zM9 9h6v6H9z',
+          'M2 6h20v12H2zM6 10v4m4-4v4m4-4v4m4-4v4M6 18v2m12-2v2',
+          'M2 6h18v12H2zM22 10v4M6 10h9v4H6z'
+        ]
+        function surface(canvas, w, h) {
+          const scale = Math.min(devicePixelRatio || 1, 2, Math.sqrt(3000000 / (w * h)))
+          canvas.width = Math.max(1, Math.round(w * scale))
+          canvas.height = Math.max(1, Math.round(h * scale))
+          const ctx = canvas.getContext('2d')
+          ctx.scale(canvas.width / w, canvas.height / h)
+          return ctx
+        }
+        function paintSky() {
+          const w = innerWidth,
+            h = innerHeight
+          if (!w || !h) return
+          const c = surface(sea, w, h),
+            light = state['system.theme'] === 'light'
+          const grad = c.createLinearGradient(0, 0, w * 0.1, h)
+          const stops = light
+            ? ['#b5d7f1', '#eeecdf', '#ffdab5', '#8ccfc9', '#3d89ac']
+            : ['#050c20', '#112846', '#114868', '#33678a', '#091525']
+          stops.forEach((color, i) => grad.addColorStop([0, 0.38, 0.63, 0.81, 1][i], color))
+          c.fillStyle = grad
+          c.fillRect(0, 0, w, h)
+          const glow = (x, y, r, color) => {
+            const wash = c.createRadialGradient(x * w, y * h, 0, x * w, y * h, r * w)
+            wash.addColorStop(0, color)
+            wash.addColorStop(1, color.slice(0, 7) + '00')
+            c.fillStyle = wash
+            c.fillRect(0, 0, w, h)
+          }
+          glow(0.05, 0.49, 0.36, light ? '#f7ffffbc' : '#1a99ad63')
+          glow(0.89, 0.61, 0.38, light ? '#fff6cceb' : '#967bdc88')
+          glow(0.53, 0.39, 0.4, light ? '#fffce892' : '#0718289c')
+          let seed = 728
+          const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+          c.fillStyle = '#fff'
+          for (let i = 0; i < 510; i++) {
+            c.globalAlpha = rng() * (light ? 0.25 : 0.68)
+            const r = rng() ** 4 * 1.35 + 0.31
+            c.beginPath()
+            c.arc(rng() * w, rng() * h * 0.77, r, 0, tau)
+            c.fill()
+          }
+          c.globalAlpha = 1
+          // Layered translucent contours are cached and only repainted on theme or size changes.
+          for (let j = 0; j < 5; j++) {
+            const color = (
+              light
+                ? ['#87c9cc', '#63b7c4', '#408db1', '#367c9c', '#194766']
+                : ['#479cb8', '#297a98', '#184f77', '#0e3256', '#071933']
+            )[j]
+            const contour = (x, f) => {
+              const p = x / w,
+                t = p * 5.7 + j * 1.37
+              return (
+                h *
+                (0.63 +
+                  j * 0.076 +
+                  Math.sin(t) * 0.068 +
+                  Math.sin(t * 1.88 + j) * 0.023 +
+                  Math.cos((p - 0.49) * Math.PI) * 0.104 +
+                  f * (0.028 + 0.056 * (1 + Math.cos(5 * p + j))))
+              )
+            }
+            const fill = c.createLinearGradient(0, h * (0.52 + j * 0.077), 0, h)
+            fill.addColorStop(0, color + 'b9')
+            fill.addColorStop(1, color)
+            c.beginPath()
+            c.moveTo(0, h)
+            for (let x = 0; x <= w + 3; x += 3) c.lineTo(x, contour(x, 0))
+            c.lineTo(w, h)
+            c.fillStyle = fill
+            c.fill()
+            for (let k = 0; k <= 24; k++) {
+              c.beginPath()
+              for (let x = 0; x <= w + 3; x += 3) c.lineTo(x, contour(x, k / 24))
+              c.lineWidth = k === 0 ? 1 : 0.65
+              c.strokeStyle =
+                k === 0 ? (light ? '#ffffffac' : '#95f2ffa0') : light ? '#f2fcff47' : '#acf3ff35'
+              c.stroke()
+            }
+          }
+        }
+        function text() {
+          const locale = state['system.language'] || 'zh-CN'
+          const zh = locale.startsWith('zh')
+          root.lang = locale
+          const local = state.clock?.unixMs
+          if (!Number.isFinite(local)) {
+            el('date').textContent = zh ? '潮汐' : 'TIDE'
+            el('time').textContent = '--:--'
+            return
+          }
+          const d = new Date(local)
+          const two = (n) => String(n).padStart(2, '0')
+          el('time').textContent = two(d.getHours()) + ':' + two(d.getMinutes())
+          el('time').dateTime = d.toISOString()
+          lastSeconds = d.getSeconds()
+          el('date').textContent = new Intl.DateTimeFormat(locale, {
+            weekday: 'short',
+            month: zh ? 'long' : 'short',
+            day: 'numeric'
+          })
+            .format(d)
+            .toUpperCase()
+        }
+        function metrics() {
+          const load = state['system.load'],
+            power = state['system.power']
+          const en = state['system.language']?.startsWith('en')
+          const values = [load?.cpu, load?.memory, power?.battery]
+          const labels = en ? ['CPU', 'Memory', 'Battery'] : ['处理器', '内存', '电量']
+          const box = el('metrics')
+          box.replaceChildren()
+          values.forEach((value, i) => {
+            if (!Number.isFinite(value)) return
+            const badge = document.createElement('span')
+            badge.title = labels[i]
+            badge.innerHTML =
+              '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="' +
+              iconPaths[i] +
+              '"/></svg>'
+            const pct = Math.round(value * 100) + '%'
+            badge.setAttribute('aria-label', labels[i] + ' ' + pct)
+            badge.append(pct)
+            box.append(badge)
+          })
+        }
+        function arrange() {
+          const list = state['desktop.icons'] || []
+          const w = innerWidth,
+            h = innerHeight
+          const normal = Math.min(0.8 * h, 0.82 * w)
+          let best = { cost: Infinity }
+          for (const [x, y, s] of [
+            [0.5, 0.48, 1],
+            [0.68, 0.48, 0.89],
+            [0.32, 0.48, 0.89],
+            [0.5, 0.29, 0.56],
+            [0.5, 0.65, 0.56],
+            [0.74, 0.48, 0.62],
+            [0.26, 0.48, 0.62]
+          ]) {
+            const r = normal * s * 0.46
+            if (x * w - r < 0 || x * w + r > w || y * h - r < 0 || y * h + r > h) continue
+            let cost = (1 - s) * 4 + Math.abs(x - 0.5) + Math.abs(y - 0.48)
+            for (const box of list) {
+              const dx = w * Math.max(box.x - x, 0, x - box.x - box.width)
+              const dy = h * Math.max(box.y - y, 0, y - box.y - box.height)
+              cost += Math.max(0, 1 - Math.hypot(dx, dy) / r) * 10
+            }
+            if (cost < best.cost) best = { x, y, s, cost }
+          }
+          if (!Number.isFinite(best.cost)) return
+          dial.style.left = best.x * 100 + '%'
+          dial.style.top = best.y * 100 + '%'
+          dial.style.width = dial.style.height = normal * best.s + 'px'
+        }
+        let ctx
+        function resize() {
+          paintSky()
+          arrange()
+          const d = Math.min(0.8 * innerHeight, 0.82 * innerWidth)
+          if (!d) return
+          ctx = surface(frame, d, d)
+          ctx.translate(d / 2, d / 2)
+          ctx.scale(d / 1000, d / 1000)
+          redraw()
+        }
+        function draw() {
+          if (!ctx) return
+          const c = ctx,
+            light = state['system.theme'] === 'light'
+          c.clearRect(-500, -500, 1000, 1000)
+          const spectrum = state['audio.spectrum']
+          const halo = c.createRadialGradient(0, 0, 40, 0, 0, 495)
+          halo.addColorStop(0, light ? '#fffefd70' : '#06172a50')
+          halo.addColorStop(0.58, light ? '#fffdfa85' : '#08182d54')
+          halo.addColorStop(0.7, light ? '#fff3e447' : '#6dfff622')
+          halo.addColorStop(1, light ? '#fff3e400' : '#6dfff600')
+          c.fillStyle = halo
+          c.fillRect(-500, -500, 1000, 1000)
+          const grad = c.createLinearGradient(-340, -370, 360, 320)
+          const colors = light
+            ? ['#157b9f', '#179985', '#4978b8', '#874baa']
+            : ['#7dbaff', '#85ffe7', '#d4f9ff', '#a698ff']
+          colors.forEach((col, i) => grad.addColorStop(i / 3, col))
+          c.lineCap = 'round'
+          c.strokeStyle = grad
+          const circle = (r, a, b, width, alpha) => {
+            c.globalAlpha = alpha
+            c.lineWidth = width
+            c.beginPath()
+            c.arc(0, 0, r, a, b)
+            c.stroke()
+          }
+          circle(314, 0, tau, 1.3, 0.34)
+          circle(294, 0, tau, 1.2, 0.3)
+          circle(294, -tau / 4, -tau / 4 + (tau * lastSeconds) / 60, 3, 0.96)
+          for (let k = 0; k < 32; k++) bands[k] += ((spectrum?.bands[k] || 0) - bands[k]) * 0.26
+          const count = 192
+          for (let i = 0; i < count; i++) {
+            const angle = (tau * i) / count - tau / 4
+            const bin = (1 - Math.cos(angle + tau / 4)) * 15.5
+            const j = Math.floor(bin),
+              mix = bin - j
+            const amp = bands[j] * (1 - mix) + bands[Math.min(31, j + 1)] * mix
+            const r =
+              329 +
+              8 +
+              Math.sin(angle * 5 + phase * 0.65) * 4 +
+              (i % 4 === 0 ? 9 : 0) +
+              amp * (113 + 14 * Math.cos(angle * 7 - phase * 1.6))
+            c.lineWidth = 4.25
+            c.globalAlpha = 0.58 + 0.39 * Math.min(1, amp * 1.9)
+            c.beginPath()
+            c.moveTo(326 * Math.cos(angle), 326 * Math.sin(angle))
+            c.lineTo(r * Math.cos(angle), r * Math.sin(angle))
+            c.stroke()
+          }
+          c.globalAlpha = 1
+          c.fillStyle = light ? '#226976' : '#fff'
+          const marker = tau * (lastSeconds / 60 - 0.25)
+          c.beginPath()
+          c.arc(Math.cos(marker) * 294, Math.sin(marker) * 294, 5.5, 0, tau)
+          c.fill()
+        }
+        function tick(now) {
+          request = 0
+          if (frozen) return
+          const animated = state['audio.spectrum']?.level > 0.003
+          if (!animated || now - previous >= 1000 / 31) {
+            phase += Math.min(0.08, (now - previous) / 1000)
+            previous = now
+            draw()
+          }
+          if (animated) request = requestAnimationFrame(tick)
+        }
+        function redraw() {
+          if (frozen) return
+          if (!state['audio.spectrum']?.level) bands.fill(0)
+          if (!request) request = requestAnimationFrame(tick)
+        }
+        const render = (key, snapshot) => {
+          const value = snapshot.status === 'ready' ? snapshot.value : null
+          if (key === 'playback') {
+            frozen = !!value?.paused
+            if (frozen) {
+              cancelAnimationFrame(request)
+              request = 0
+              return
+            }
+            previous = 0
+          }
+          if (snapshot.status === 'paused') return
+          if (key !== 'playback' && state[key] === value) return
+          if (key === 'audio.spectrum' && !value?.level && !state[key]?.level) return
+          state[key] = value
+          if (key === 'clock' || key === 'system.language') text()
+          if (['system.load', 'system.language', 'system.power'].includes(key)) metrics()
+          if (key === 'system.theme') {
+            root.dataset.theme = value === 'light' ? 'light' : 'dark'
+            paintSky()
+          }
+          if (key === 'desktop.icons') arrange()
+          redraw()
+        }
+        addEventListener('resize', resize)
+        resize()
+        return render
+      })()
+
+      // System data comes exclusively from Rust. Without the API the artwork stays static.
+      if (window.wallitor?.apiVersion === 1) {
+        const channels = [
+          'clock',
+          'system.language',
+          'system.theme',
+          'system.power',
+          'system.load',
+          'desktop.icons',
+          'audio.spectrum',
+          'playback'
+        ]
+        const stops = channels.map((key) =>
+          window.wallitor.subscribe(key, (state) => renderTide(key, state))
+        )
+        addEventListener('pagehide', () => stops.forEach((stop) => stop()), { once: true })
+      }
+    </script>
+  </body>
+</html>

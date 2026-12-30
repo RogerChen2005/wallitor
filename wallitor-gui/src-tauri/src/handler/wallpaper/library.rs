@@ -21,8 +21,20 @@ pub(super) fn set_options(
     let (dir, mut config) = open_generation(root, id, expected_entry)?;
     properties::check_options(&option, &config.properties, &config.info.media_type)?;
     option.omit_defaults();
-    config.option = option;
-    save_json(&config_path(&dir), &config).map_err(|e| e.to_string())
+    let before = std::mem::replace(&mut config.option, option);
+    let commit = || save_json(&config_path(&dir), &config).map_err(|e| e.to_string());
+    if config.info.media_type == "html" {
+        crate::wallpaper_api::save_legacy(
+            root,
+            id,
+            expected_entry,
+            &before.extra,
+            &config.option.extra,
+            commit,
+        )
+    } else {
+        commit()
+    }
 }
 
 pub(super) fn move_entries(root: &Path, ids: &[String], folder: &str) -> Result<(), String> {
@@ -325,6 +337,7 @@ fn update_in(root: &Path, id: &str, path: &Path) -> Result<(), String> {
         }
         return Err(err.to_string());
     }
+    crate::wallpaper_api::invalidate(root, id);
     let _ = previous.remove();
     Ok(())
 }

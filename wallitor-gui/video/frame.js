@@ -16,12 +16,87 @@
   function publishCursor(detail) {
     window.dispatchEvent(new CustomEvent('wallitor:cursor', { detail }))
   }
-  // The parent receives this document's port at readiness. Only an explicit
-  // per-wallpaper opt-in enables custom trail events on this private channel.
+  // Local cache only. No IPC, subscriptions or permission requests travel
+  // from this document to the host. The two initial states have no data.
+  const freeze = Object.freeze
+  const entries = Object.entries
+  const pending = freeze({ status: 'pending', value: null })
+  const unsupported = freeze({ status: 'unsupported', value: null })
+  const topics = Object.create(null)
+  for (const name of [
+    'clock',
+    'playback',
+    'params',
+    'system.theme',
+    'system.language',
+    'system.load',
+    'system.power',
+    'desktop.icons',
+    'audio.spectrum',
+    'layout',
+    'cursor',
+    'trail'
+  ])
+    topics[name] = { snapshot: pending, listeners: new Set() }
+
+  function immutable(value) {
+    if (value !== null && typeof value === 'object') {
+      freeze(value)
+      for (const [, child] of entries(value)) immutable(child)
+    }
+    return value
+  }
+  function get(name) {
+    return typeof name === 'string' && topics[name] ? topics[name].snapshot : unsupported
+  }
+  function subscribe(name, callback) {
+    if (typeof callback !== 'function') throw new TypeError('Expected a callback')
+    const listeners = typeof name === 'string' ? topics[name]?.listeners : undefined
+    const notify = (snapshot) => {
+      try {
+        callback(snapshot)
+      } catch {
+        console.warn('Wallitor subscriber failed')
+      }
+    }
+    listeners?.add(notify)
+    notify(get(name))
+    return () => {
+      listeners?.delete(notify)
+    }
+  }
+  Object.defineProperty(window, 'wallitor', {
+    value: freeze({ apiVersion: 1, get, subscribe }),
+    writable: false,
+    configurable: false
+  })
+  function receive(snapshots) {
+    // Commit the entire Rust batch before invoking any subscriber. A listener
+    // reading a second channel always observes the same or a newer batch.
+    const changed = []
+    for (const [name, snapshot] of entries(snapshots ?? topics)) {
+      const topic = topics[name]
+      if (!topic || (snapshots === null && topic.snapshot === pending)) continue
+      topic.snapshot = snapshots === null ? pending : immutable(snapshot)
+      changed.push(topic)
+    }
+    for (const { listeners, snapshot } of changed) {
+      for (const fn of [...listeners]) if (listeners.has(fn)) fn(snapshot)
+    }
+  }
+  // Transfer the port before the first wallpaper script. A second handshake
+  // from that page or a replacement document cannot redirect the stream.
   const channel = window.MessageChannel && new window.MessageChannel()
   if (channel) {
     channel.port1.onmessage = ({ data: { type, detail } }) => {
-      if (type === 'wallitor:pause' || type === 'wallitor:resume') {
+      if (type === 'wallitor:api') {
+        receive(detail)
+      } else if (type === 'wallitor:params') {
+        params = detail
+        publishParams()
+      } else if (type === 'wallitor:fps') {
+        setFps(detail)
+      } else if (type === 'wallitor:pause' || type === 'wallitor:resume') {
         setPlayback(type)
       } else if (type === 'wallitor:trail') {
         if (customTrail && !detail) publishCursor(null)
@@ -31,6 +106,15 @@
         if (!paused || detail === null) window.dispatchEvent(new CustomEvent(type, { detail }))
       } else if (type === 'wallitor:cursor' && customTrail && !paused) publishCursor(detail)
     }
+    parent.postMessage('wallitor:port', '*', [channel.port2])
+    window.addEventListener(
+      'pagehide',
+      () => {
+        channel.port1.close()
+        receive(null)
+      },
+      { once: true }
+    )
   }
   let animations = []
   let interval = 0
@@ -81,7 +165,7 @@
     if (!frames.size) stop()
   }
   window.addEventListener('message', ({ source, data }) => {
-    if (source !== parent) return
+    if (channel || source !== parent) return
     if (data?.type === 'wallitor:params') {
       params = data.params
       publishParams()
@@ -119,11 +203,7 @@
     () => {
       schedule(() => {
         publishParams()
-        parent.postMessage(
-          failed ? 'wallitor:failed' : 'wallitor:ready',
-          '*',
-          channel && !failed ? [channel.port2] : []
-        )
+        parent.postMessage(failed ? 'wallitor:failed' : 'wallitor:ready', '*')
       })
     },
     { once: true }

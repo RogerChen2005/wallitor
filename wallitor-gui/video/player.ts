@@ -1,5 +1,6 @@
 import { AutoPause } from './autoPause'
 import { htmlSurface } from './html'
+import type { HtmlDocument } from './wallpaperApi'
 import { VideoFrames } from './videoFrames'
 import { TrailRenderer } from './trail'
 import { DesktopLayout, type LayoutReader, type PublishLayout } from './desktopLayout'
@@ -29,6 +30,9 @@ interface Surface extends Pick<HTMLVideoElement, 'paused' | 'play' | 'pause'> {
   setFps(fps: number): void
   setOptions(options: Required<Personalization>): void
   readonly cursorReady?: boolean
+  readonly nativeInputs?: boolean
+  startApi?(): void
+  refreshApi?(): void
   setLayout?: PublishLayout
   moveCursor?(point: [number, number] | null): void
   dispose(): void
@@ -122,7 +126,7 @@ export class WallpaperPlayer {
       id: string,
       kind: PlaybackRequest['kind'],
       filename: string
-    ) => Promise<ArrayBuffer | string>,
+    ) => Promise<ArrayBuffer | string | HtmlDocument>,
     private readonly getCoverage: (policy: Omit<PausePolicy, 'fps'>) => Promise<WindowCoverage>,
     private readonly getPower: () => Promise<PowerStatus>,
     private readonly notify?: (update: PauseUpdate) => void,
@@ -148,6 +152,7 @@ export class WallpaperPlayer {
 
   setScene(scene: Scene) {
     this.scene = scene
+    this.current?.refreshApi?.()
     this.configureLayout()
   }
 
@@ -157,7 +162,9 @@ export class WallpaperPlayer {
       !surface ||
       !this.readLayout ||
       this.awaitingDecision ||
-      (this.options.icon_mode === 'off' && !this.options.sync_displays)
+      (surface.nativeInputs
+        ? this.options.icon_mode !== 'dim'
+        : this.options.icon_mode === 'off' && !this.options.sync_displays)
     ) {
       this.layout?.clear()
       this.layout = undefined
@@ -166,7 +173,7 @@ export class WallpaperPlayer {
     this.layout ??= new DesktopLayout(
       document.body,
       this.readLayout,
-      surface.setLayout?.bind(surface)
+      surface.nativeInputs ? undefined : surface.setLayout?.bind(surface)
     )
     this.layout.configure(this.options, this.scene, this.paused)
   }
@@ -179,7 +186,7 @@ export class WallpaperPlayer {
       !this.paused &&
       trail.kind !== 'off' &&
       trail.opacity > 0 &&
-      (!custom || this.current.cursorReady)
+      (!custom || (!this.current.nativeInputs && this.current.cursorReady))
     const fps = enabled ? Math.min(this.fps || 30, 30) : 0
     if (enabled && !custom) {
       this.trail ??= new TrailRenderer(document.body)
@@ -247,17 +254,24 @@ export class WallpaperPlayer {
       if (Date.now() >= deadline) throw timeout
     }
     let next: Surface | undefined
+    let loading: Promise<ArrayBuffer | string | HtmlDocument> | undefined
     try {
       checkCurrent()
-      const data = await Promise.race([
-        this.readMedia(id, request.kind, request.filename),
-        interrupted
-      ])
+      loading = this.readMedia(id, request.kind, request.filename)
+      const media = await Promise.race([loading, interrupted])
+      const data = typeof media === 'object' && 'api' in media ? media.data : media
       checkCurrent()
       if (typeof data !== 'string' && !data.byteLength) throw new Error('wallitor:emptyFile')
       if (request.kind === 'html') {
         if (typeof data === 'string') throw new Error('wallitor:mismatch')
-        next = htmlSurface(data, request.autoPause.fps, pending.options.params, request.filename)
+        const api = typeof media === 'object' && 'api' in media ? media.api : undefined
+        next = htmlSurface(
+          data,
+          request.autoPause.fps,
+          pending.options.params,
+          request.filename,
+          api
+        )
       } else {
         next = videoSurface(data, request)
       }
@@ -270,7 +284,16 @@ export class WallpaperPlayer {
       next.show()
       next.setFps(request.autoPause.fps)
     } catch (error) {
-      next?.dispose()
+      if (next) next.dispose()
+      else if (loading) {
+        // A timeout or superseding switch can precede the native read reply.
+        void loading.then(
+          (value) => {
+            if (typeof value === 'object' && 'api' in value) value.api.close()
+          },
+          () => {}
+        )
+      }
       throw error
     } finally {
       clearTimeout(timer)
@@ -302,6 +325,7 @@ export class WallpaperPlayer {
       },
       () => {
         this.awaitingDecision = false
+        next.startApi?.()
         this.configureLayout()
         this.syncMute()
       }

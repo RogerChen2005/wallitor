@@ -36,7 +36,7 @@ pub(crate) fn local_metadata(path: &Path) -> io::Result<fs::Metadata> {
     Ok(metadata)
 }
 
-fn resource_dir() -> Result<PathBuf, String> {
+pub(crate) fn resource_dir() -> Result<PathBuf, String> {
     static OPENED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     let root = get_absolute_path("resource")?;
     open_library(&root, &OPENED).map_err(|e| format!("wallitor:readLibrary|{e}"))?;
@@ -66,7 +66,7 @@ fn open_library(root: &Path, opened: &std::sync::OnceLock<()>) -> io::Result<()>
     Ok(())
 }
 
-fn save_json(path: &Path, data: &impl serde::Serialize) -> io::Result<()> {
+pub(crate) fn save_json(path: &Path, data: &impl serde::Serialize) -> io::Result<()> {
     let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     temp.write_all(&serde_json::to_vec(data)?)?;

@@ -1,10 +1,26 @@
 # 本地 Agent 与壁纸创作 / Local agents and wallpaper authoring
 
-Wallitor 1.3 的图形界面和命令行共用 `wallitor-gui.exe`。无参数时打开主窗口，`--tray` 启动到托盘。要调用命令行，直接在程序名后加子命令。
+Wallitor 的图形界面和命令行共用 `wallitor-gui.exe`。无参数时打开主窗口，`--tray` 启动到托盘。要调用命令行，直接在程序名后加子命令。
 
 将 [SKILL.md](../skills/wallitor/SKILL.md) 提供给本地 Agent，或让它直接阅读这个文件。安装版和便携版均将技能放在应用目录的 `skills/wallitor/SKILL.md`，同目录下的 [templates/wallpaper.html](../skills/wallitor/templates/wallpaper.html) 是可独立运行的示例。若把技能复制到其他位置，请保留模板目录，并告知 Agent 所用安装目录。
 
 > 在我的项目里写一份蓝调月夜的单页 HTML 壁纸，支持调节月光颜色、波速和星光。使用 Wallitor CLI 校验并添加到壁纸库，告诉我 ID，保留当前桌面。
+
+## 只读 HTML 壁纸 API / Read-only HTML API
+
+1.4.0 的 [API 文档](html-api-cn.md)提供完整时钟示例、数据键表和状态说明。按需在入口 HTML 的 `wallitor-api` 声明中列出可选数据。比如只需跟随系统主题，就写入下面这一项。显示时钟无需声明。
+
+```html
+<script type="application/json" id="wallitor-api">
+  {"apiVersion":1,"uses":["system.theme"]}
+</script>
+```
+
+- 先检查 `window.wallitor?.apiVersion === 1`。通过 `get` 或 `subscribe` 读取 Rust 快照，只有 `ready` 时才使用数据，其他情况保留可用的基础画面。
+- `preview.py` 使用 Rust 生成的固定样本，可能含未声明的键。应用内动态预览按声明提供模拟数据。只有实际桌面播放能验证真实采样与授权。
+- 告知用户每项数据的用途。仅用户可在 **个性化 → 数据权限** 中授权。CLI `update` 清除旧授权，导入、导出均不携带授权。请勿修改本地权限记录。
+
+See the [v1 API guide](html-api.md) and [TypeScript declarations](../skills/wallitor/wallitor.d.ts). Declare only the optional keys you use. The agent preview renders fixed Rust samples and in-app preview simulates declared keys. Neither verifies live access. Keep the page useful without grants, explain each request and leave consent to the user. A CLI update clears optional grants.
 
 ## 在 PowerShell 中查看命令
 
@@ -146,7 +162,7 @@ A zero exit code and `ok: true` indicate success. Failures return a nonzero code
 | `list` | Library `items` with IDs, names, types, folders, tags and favorite flags, plus an unreadable count |
 | `displays` | Native display geometry, available `targets` and the selected ID |
 | `import <path>` | New library ID. For video, single HTML or an HTML directory add `--name`, `--description`, `--cover` and repeatable `--tag` as needed |
-| `update <id> <path>` | Replaces video with video or HTML with HTML, including switching between one file and a project directory. Keeps the ID and compatible parameters. Resets HTML access to cursor, icon and display data in 1.3.4+ |
+| `update <id> <path>` | Replaces video with video or HTML with HTML, including switching between one file and a project directory. Keeps the ID and compatible parameters. Resets HTML access to cursor, icon and display data in 1.3.4+ and optional API grants in 1.4.0+. |
 | `apply <id> [--display <target-id>]` | Returns the library ID and target after the player acknowledges playback. Stops conflicting rotations |
 | `export <id> <new-file.wallitor>` | Writes a new shareable package to a previously unused path |
 

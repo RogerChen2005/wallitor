@@ -12,6 +12,7 @@ mod shortcuts;
 mod tray;
 mod updates;
 mod video_stream;
+mod wallpaper_api;
 
 use std::{ffi::OsString, process::ExitCode};
 
@@ -47,6 +48,10 @@ pub fn run() -> ExitCode {
         handler::fonts::list_font_families,
         handler::file::get_file,
         handler::wallpaper::get_media,
+        wallpaper_api::wallpaper_permissions,
+        wallpaper_api::set_wallpaper_permissions,
+        wallpaper_api::wallpaper_api_snapshot,
+        wallpaper_api::wallpaper_api_close,
         handler::wallpaper::get_thumbnail,
         handler::wallpaper::set_wallpaper_options,
         handler::wallpaper::move_wallpapers,
@@ -81,6 +86,11 @@ pub fn run() -> ExitCode {
         updates::silent_update_available,
     ];
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                wallpaper_api::close_window(window.label());
+            }
+        })
         .manage(handler::apply::PauseExceptions::default())
         .manage(cursor::CursorSampler::default())
         .register_asynchronous_uri_scheme_protocol("wallitor-video", video_stream::serve)

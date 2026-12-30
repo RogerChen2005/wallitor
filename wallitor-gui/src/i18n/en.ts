@@ -1,7 +1,9 @@
 import { updaterEn } from './updater'
+import { permissionsEn } from './permissions'
 import type zhCN from './zh-CN'
 
 export default {
+  ...permissionsEn,
   iconsMode: 'Desktop icons',
   dimIcons: 'Dim behind icons',
   dimHint: 'Only the player dims the background behind icons. Preview uses sample positions.',
@@ -92,7 +94,8 @@ export default {
   startsAt: 'Start time for {name}',
   selectPrompt: 'Select a wallpaper to preview it',
   viewMore: 'More actions',
-  packageTrust: 'Only import trusted packages. HTML wallpapers can run scripts.',
+  packageTrust:
+    'Only import trusted packages. HTML wallpapers can run scripts. Importing grants no data permissions.',
   saveChangesHint: 'Applying also saves effects',
   screenMap: 'Display layout',
   readOnlyPreview: 'Could not preview this wallpaper',
@@ -329,6 +332,9 @@ export default {
   pauseRotation: 'Pause rotation',
   startRotation: 'Start rotation',
   bloom: 'Bloom',
+  tideClock: 'Tide Clock',
+  tideClockHint:
+    'A clock above rolling waves. Enable audio, system stats or icon avoidance in Data permissions.',
   bloomHint: 'Light flows along undulating 3D ribbons. Adjust the tint, speed and brightness.',
   gargantua: 'Gargantua',
   gargantuaHint: 'Starlight bends around a black hole as a golden disk swirls along its horizon.',

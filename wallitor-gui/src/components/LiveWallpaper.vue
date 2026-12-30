@@ -2,13 +2,13 @@
 import { ref, watch, onMounted, onBeforeUnmount, onDeactivated } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Play, Square, Sparkles } from '@lucide/vue'
-import { invoke } from '@tauri-apps/api/core'
 import { t, errorMessage } from '@/i18n'
 import type { Cell } from '@/ts/types'
 import { wallpaperId } from '@/ts/playback'
 import { wallpaperStyle, videoUrl, type Personalization } from '@/ts/personalization'
 import { TrailRenderer } from '../../video/trail'
 import { htmlSurface } from '../../video/html'
+import { readHtml, type HtmlDocument } from '../../video/wallpaperApi'
 import { IconShade, layoutEvent } from '../../video/desktopLayout'
 import WallpaperCover from './WallpaperCover.vue'
 
@@ -55,20 +55,14 @@ async function start() {
   if (active.value) return stop()
   const token = ++generation
   const id = wallpaperId(props.cell.path)
+  let media: HtmlDocument | undefined
   active.value = true
   try {
     if (props.cell.config.info.media_type === 'html') {
-      const data = await invoke<ArrayBuffer>('get_media', {
-        id,
-        expectedEntry: props.cell.config.info.entry_point
-      })
-      if (token !== generation) return
-      const surface = htmlSurface(
-        data,
-        24,
-        props.options.params,
-        props.cell.config.info.entry_point
-      )
+      const entry = props.cell.config.info.entry_point
+      media = await readHtml(id, entry)
+      if (token !== generation) return media.api.close()
+      const surface = htmlSurface(media.data, 24, props.options.params, entry, media.api)
       frame = surface
       timer = window.setTimeout(() => {
         if (token === generation) fail()
@@ -78,6 +72,7 @@ async function start() {
       clearTimeout(timer)
       surface.setOptions(props.options)
       surface.show()
+      surface.startApi()
     } else {
       video.value!.src = videoUrl(id)
       video.value!.playbackRate = props.options.speed
@@ -85,6 +80,7 @@ async function start() {
     }
     if (token === generation) previewLayout()
   } catch (e) {
+    media?.api.close()
     if (token === generation) fail(e)
   }
 }

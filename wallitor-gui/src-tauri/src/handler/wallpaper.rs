@@ -19,7 +19,7 @@ use properties::Properties;
 // The GUI and local agent share a single writer for config changes and ID allocation.
 static WRITER: Mutex<()> = Mutex::new(());
 
-fn writer() -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn writer() -> std::sync::MutexGuard<'static, ()> {
     WRITER
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -321,18 +321,63 @@ fn read_media(root: &Path, id: &str) -> Result<Vec<u8>, String> {
     .map_err(|e| format!("wallitor:readWallpaper|{e}"))
 }
 
-fn html_payload(root: &Path, id: &str, expected_entry: &str) -> Result<Vec<u8>, String> {
+pub(crate) struct HtmlDocument {
+    pub bytes: Vec<u8>,
+    pub entry: std::ops::Range<usize>,
+    pub options: Map<String, Value>,
+}
+
+fn runtime_options(config: Config) -> Map<String, Value> {
+    let mut options = config.option.extra;
+    let mut params = match options.remove("params") {
+        Some(Value::Object(map)) => map,
+        _ => Map::new(),
+    };
+    for (key, prop) in config.properties {
+        params.entry(key).or_insert(prop.default);
+    }
+    options.insert("params".into(), Value::Object(params));
+    options
+}
+
+pub(crate) fn read_options(
+    root: &Path,
+    id: &str,
+    entry: &str,
+) -> Result<Map<String, Value>, String> {
+    open_generation(root, id, entry).map(|(_, config)| runtime_options(config))
+}
+
+pub(crate) fn html_document(
+    root: &Path,
+    id: &str,
+    expected_entry: &str,
+) -> Result<HtmlDocument, String> {
     let (dir, config) = open_generation(root, id, expected_entry)?;
     let (media, kind) = media_path(&dir, &config)?;
     if kind != "html" {
         return Err("wallitor:mismatch".into());
     }
-    if project::entry_directory(&config.info.entry_point).is_some() {
-        project_bundle::encode(media.parent().ok_or("wallitor:badEntry")?)
+    let (bytes, entry) = if project::entry_directory(&config.info.entry_point).is_some() {
+        project_bundle::snapshot(media.parent().ok_or("wallitor:badEntry")?)
+            .map(|s| (s.bytes, s.entry))
     } else {
-        read_html(&media)
+        read_html(&media).map(|bytes| {
+            let len = bytes.len();
+            (bytes, 0..len)
+        })
     }
-    .map_err(|e| format!("wallitor:readWallpaper|{e}"))
+    .map_err(|e| format!("wallitor:readWallpaper|{e}"))?;
+    Ok(HtmlDocument {
+        bytes,
+        entry,
+        options: runtime_options(config),
+    })
+}
+
+#[cfg(test)]
+fn html_payload(root: &Path, id: &str, expected_entry: &str) -> Result<Vec<u8>, String> {
+    html_document(root, id, expected_entry).map(|doc| doc.bytes)
 }
 
 #[tauri::command]
@@ -340,10 +385,17 @@ pub async fn get_media(
     view: tauri::Webview,
     id: String,
     expected_entry: String,
+    session: Option<String>,
 ) -> Result<Response, String> {
     crate::sandbox::ensure(&view).await?;
     tauri::async_runtime::spawn_blocking(move || {
-        html_payload(&resource_dir()?, &id, &expected_entry)
+        let _guard = writer();
+        let root = resource_dir()?;
+        let doc = crate::wallpaper_api::checked_document(&root, &id, &expected_entry)?;
+        if let Some(token) = session {
+            crate::wallpaper_api::attach(&view, token, root, id, expected_entry, &doc)?;
+        }
+        Ok::<_, String>(doc.bytes)
     })
     .await
     .map_err(|e| format!("wallitor:readWallpaper|{e}"))?
@@ -362,6 +414,7 @@ fn sample_files(filename: &str) -> io::Result<(&'static [u8], &'static [u8])> {
         };
     }
     match filename {
+        "tide-clock.html" => sample!("tide-clock"),
         "bloom.html" => sample!("bloom"),
         "gargantua.html" => sample!("gargantua"),
         "fishing-village.html" => sample!("fishing-village"),
@@ -457,6 +510,7 @@ fn publish_folder(root: &Path, folder: &Path) -> io::Result<String> {
     while root.join(id.to_string()).try_exists()? {
         id += 1;
     }
+    crate::wallpaper_api::invalidate(root, &id.to_string());
     fs::rename(folder, root.join(id.to_string()))?;
     Ok(id.to_string())
 }
@@ -573,11 +627,19 @@ pub async fn set_favorite(id: String, value: bool) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn set_wallpaper_options(
+    window: tauri::WebviewWindow,
     id: String,
     expected_entry: String,
     option: Opt,
 ) -> Result<(), String> {
-    library::set_options(&resource_dir()?, &id, &expected_entry, option)
+    if window.label() != "main" {
+        return Err("wallitor:permissionsFailed".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        library::set_options(&resource_dir()?, &id, &expected_entry, option)
+    })
+    .await
+    .map_err(|_| "wallitor:permissionsFailed")?
 }
 
 #[tauri::command]
@@ -675,6 +737,7 @@ mod tests {
     #[test]
     fn samples_import_as_independent_local_copies() {
         for slug in [
+            "tide-clock",
             "bloom",
             "gargantua",
             "fishing-village",

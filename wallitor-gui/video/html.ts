@@ -1,4 +1,5 @@
 import runtime from './frame.js?raw'
+import type { Snapshots, HtmlDocument } from './wallpaperApi'
 import type { LayoutEvent } from '@/ts/playback'
 import { projectFolder } from '@/ts/library'
 import { projectDocument } from './project'
@@ -21,12 +22,18 @@ function prelude(fps: number, params: WallpaperParams, project: boolean) {
 <script data-fps="${fps}" data-params="${encodeURIComponent(JSON.stringify(params))}">${runtime}</script>`
 }
 
-export function htmlSurface(data: ArrayBuffer, fps = 0, initial?: WallpaperParams, entry = '') {
+export function htmlSurface(
+  data: ArrayBuffer,
+  fps = 0,
+  initial?: WallpaperParams,
+  entry = '',
+  api?: HtmlDocument['api']
+) {
   const project = !!projectFolder(entry)
   const source = project
     ? projectDocument(data)
     : new TextDecoder('utf-8', { fatal: true }).decode(data)
-  const frame = document.createElement('iframe')
+  let frame = document.createElement('iframe')
   frame.sandbox.add('allow-scripts')
   frame.allow = [
     'camera',
@@ -60,31 +67,73 @@ export function htmlSurface(data: ArrayBuffer, fps = 0, initial?: WallpaperParam
   let dirty = false
   // The port belongs to the original sandbox document. A replacement page
   // in the same iframe must never inherit a stream of pointer positions.
-  let cursor: MessagePort | undefined
+  let port: MessagePort | undefined
+  let disconnected = false
+  let replacing = false
+  function disconnect() {
+    disconnected = true
+    api?.close()
+    port?.close()
+    port = undefined
+  }
+  const nativeInputs = !!api?.desktop
+  function deliver(snapshots: Snapshots | null) {
+    port?.postMessage({ type: 'wallitor:api', detail: snapshots })
+    // Old wallpapers get private events backed by the very same Rust grant.
+    // The browser clones each message separately, so an old listener can
+    // neither mutate a v1 snapshot nor authorize itself via wallpaper options.
+    if (!nativeInputs || !port) return
+    for (const name of ['trail', 'cursor', 'layout']) {
+      const sample = snapshots?.[name]
+      if (snapshots && !sample) continue
+      if (sample?.status === 'paused' && name !== 'cursor') continue
+      const detail = sample?.status === 'ready' ? sample.value : null
+      if (name === 'trail' && (detail as TrailOptions | null)?.opacity === 0) sendTrail(null)
+      else port.postMessage({ type: 'wallitor:' + name, detail })
+    }
+  }
   let trail: TrailOptions | null = null
+  let layout: LayoutEvent | null = null
   let zoom = 1
   let anchorX = 0.5
   let anchorY = 0.5
   function sendTrail(detail: TrailOptions | null) {
-    cursor?.postMessage({ type: 'wallitor:trail', detail })
+    port?.postMessage({ type: 'wallitor:trail', detail })
   }
   // Keep playback and layout events in FIFO order on the original port.
   function sendPlayback(type: 'wallitor:pause' | 'wallitor:resume') {
-    if (cursor) cursor.postMessage({ type })
-    else frame.contentWindow?.postMessage(type, '*')
+    if (port) port.postMessage({ type })
+    else if (!disconnected) frame.contentWindow?.postMessage(type, '*')
   }
   function sendParams() {
-    frame.contentWindow?.postMessage({ type: 'wallitor:params', params }, '*')
+    if (port) port.postMessage({ type: 'wallitor:params', detail: params })
+    else if (!disconnected)
+      frame.contentWindow?.postMessage({ type: 'wallitor:params', params }, '*')
     dirty = false
+  }
+  function sendFps() {
+    if (port) port.postMessage({ type: 'wallitor:fps', detail: fps })
+    else if (!disconnected) frame.contentWindow?.postMessage({ type: 'wallitor:fps', fps }, '*')
   }
   frame.srcdoc =
     prelude(Number(fps), params, project) + source.replace(/^\s*<!doctype html\s*>/i, '')
-  const controller = new AbortController()
+  let controller = new AbortController()
 
   return {
     paused: false,
+    nativeInputs,
+    get failed() {
+      return disconnected
+    },
     prepare(container: HTMLElement = document.body) {
       return new Promise<void>((resolve, reject) => {
+        let loaded = false
+        frame.onload = () => {
+          if (loaded) disconnect()
+          loaded = true
+        }
+        const aborted = () => reject(new Error('wallitor:playerClosed'))
+        controller.signal.addEventListener('abort', aborted, { once: true })
         window.addEventListener(
           'message',
           (event) => {
@@ -94,14 +143,18 @@ export function htmlSurface(data: ArrayBuffer, fps = 0, initial?: WallpaperParam
               event.origin !== 'null'
             )
               return
+            if (event.data === 'wallitor:port') {
+              if (!port && !disconnected) port = event.ports?.[0]
+              return
+            }
             if (event.data === 'wallitor:ready') {
               ready = true
-              cursor = event.ports?.[0]
               if (trail) sendTrail(trail)
               if (dirty) sendParams()
               resolve()
             } else if (event.data === 'wallitor:failed') reject(new Error('wallitor:scriptFailed'))
             else return
+            controller.signal.removeEventListener('abort', aborted)
             controller.abort()
           },
           { signal: controller.signal }
@@ -112,15 +165,54 @@ export function htmlSurface(data: ArrayBuffer, fps = 0, initial?: WallpaperParam
     show() {
       frame.style.opacity = '1'
     },
+    startApi() {
+      if (!port) return api?.close()
+      void api?.start(deliver, this.paused, async () => {
+        // Destroy any JS references to previously delivered data. Reusing
+        // the original srcdoc keeps the exact bytes bound to the Rust session
+        // even if the project was edited on disk after initial verification.
+        const container = frame.parentElement
+        if (!container || disconnected) throw new Error('wallitor:playerClosed')
+        const fresh = frame.cloneNode(false) as HTMLIFrameElement
+        frame.onload = null
+        port?.close()
+        port = undefined
+        frame.remove()
+        frame = fresh
+        ready = false
+        dirty = true
+        replacing = true
+        controller = new AbortController()
+        const timeout = setTimeout(() => controller.abort(), 10000)
+        try {
+          await this.prepare(container)
+          if (!port || disconnected) throw new Error('wallitor:playerClosed')
+          sendFps()
+          if (this.paused) sendPlayback('wallitor:pause')
+          else if (layout) this.setLayout(layout)
+        } catch (error) {
+          this.dispose()
+          throw error
+        } finally {
+          clearTimeout(timeout)
+          replacing = false
+        }
+      })
+    },
+    refreshApi() {
+      api?.refresh()
+    },
+    deliver,
     get cursorReady() {
-      return !!cursor
+      return !!port || (replacing && !disconnected)
     },
     setLayout(detail: LayoutEvent | null) {
-      if (this.paused && detail) return
-      cursor?.postMessage({ type: 'wallitor:layout', detail })
+      if (nativeInputs || (this.paused && detail)) return
+      layout = detail
+      port?.postMessage({ type: 'wallitor:layout', detail })
     },
     moveCursor(point: [number, number] | null) {
-      if (!cursor || !trail || this.paused) return
+      if (nativeInputs || !port || !trail || this.paused) return
       if (point && !point.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)) return
       // Undo scale() around transform-origin so the wallpaper can draw at
       // detail.x * innerWidth, detail.y * innerHeight even when zoomed.
@@ -128,9 +220,10 @@ export function htmlSurface(data: ArrayBuffer, fps = 0, initial?: WallpaperParam
         x: anchorX + (point[0] - anchorX) / zoom,
         y: anchorY + (point[1] - anchorY) / zoom
       }
-      cursor.postMessage({ type: 'wallitor:cursor', detail })
+      port.postMessage({ type: 'wallitor:cursor', detail })
     },
     setOptions(options: Required<Personalization>) {
+      api?.refresh()
       Object.assign(frame.style, wallpaperStyle(options))
       zoom = options.zoom
       anchorX = options.x / 100
@@ -138,7 +231,7 @@ export function htmlSurface(data: ArrayBuffer, fps = 0, initial?: WallpaperParam
       // Snapshot the plain fields even if the Vue preview uses a reactive proxy.
       const nextTrail =
         options.trail.kind === 'custom' && options.trail.opacity > 0 ? { ...options.trail } : null
-      if (JSON.stringify(nextTrail) !== JSON.stringify(trail)) {
+      if (!nativeInputs && JSON.stringify(nextTrail) !== JSON.stringify(trail)) {
         trail = nextTrail
         sendTrail(trail)
       }
@@ -152,20 +245,22 @@ export function htmlSurface(data: ArrayBuffer, fps = 0, initial?: WallpaperParam
     setFps(next: number) {
       if (fps === next) return
       fps = next
-      frame.contentWindow?.postMessage({ type: 'wallitor:fps', fps }, '*')
+      sendFps()
     },
     pause() {
       this.paused = true
+      api?.refresh(true)
       sendPlayback('wallitor:pause')
     },
     async play() {
       this.paused = false
+      api?.refresh(false)
       sendPlayback('wallitor:resume')
     },
     dispose() {
       if (trail) sendTrail(null)
-      cursor?.close()
-      cursor = undefined
+      disconnect()
+      frame.onload = null
       ready = false
       controller.abort()
       frame.remove()

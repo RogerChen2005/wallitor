@@ -1,5 +1,13 @@
 # 壁纸个性化与 HTML 项目 / Wallpaper personalization
 
+## HTML 壁纸数据权限
+
+1.4.0 的[只读 API](html-api-cn.md) 由 Rust 提供数据。在 **添加壁纸 → 内置示例** 中添加「潮汐时钟」，选择封面，在 **个性化 → 数据权限** 逐项开启系统主题、显示语言、系统负载、电源状态、音频频谱和单个图标位置。其他壁纸只会列出自己声明的项。动态预览使用模拟数据，桌面播放时才会收到获准的真实数据。
+
+开关立即生效，无需点 **保存效果**。音频频谱可能反映通话和通知声，单个图标位置可能反映排列习惯，这两项需要额外确认。点 **全部撤销** 会清空旧快照并停止共享可选数据，无法收回页面已经复制的值。自绘拖尾、由壁纸避让和跨屏联动仍由各自的开关控制。
+
+授权保存在 `%LOCALAPPDATA%\Wallitor\permissions-v1.json`，绑定本地壁纸库、壁纸 ID、入口和实际加载的文件内容。旧版 `config.json` 不会授予新权限。特别是 **由壁纸避让** 只开启合并区域，读取单个图标位置还需独立授权 `desktop.icons`。
+
 ## 试用自绘拖尾
 
 打开 **添加壁纸 → HTML 文件夹**，选中随程序提供的 [comet](../skills/wallitor/templates/comet) 目录。点击卡片，打开 **动态预览**，将 **鼠标拖尾** 切换到 **由壁纸绘制**。在预览内移动鼠标，或用测试按钮播放一段模拟轨迹。切换到内置效果时，页面会收到结束通知。视频只支持内置效果。
@@ -10,7 +18,7 @@
 
 从 1.3.4 开始，可在每张壁纸的 **个性化** 中单独设置以下效果，默认都关闭。
 
-- **桌面图标 → 压暗图标背景** 适用于视频和 HTML。播放器为图标下方的画面加一层柔和的阴影，网页收不到图标位置。
+- **桌面图标 → 压暗图标背景** 适用于视频和 HTML。播放器为图标下方的画面加一层柔和的阴影。此效果本身不向网页提供图标位置。
 - **桌面图标 → 由壁纸避让** 允许可信的 HTML 页面接收图标占用的大致区域，不含名称、路径或文件内容。试试「流光」，观察亮带如何绕开图标。
 - **跨屏联动** 允许兼容的 HTML 页面接收当前屏幕的相对位置和共享时间起点。选 **多屏同图**，将「流光」应用到所有屏幕，即可让各屏分别绘制同一场景的一部分。这个开关可独立使用，无需分享图标位置。
 
@@ -72,9 +80,11 @@ resource/
 3. 点 **保存效果**，或带着改动点 **应用**，Pinia 的 `saveStyle` 调用 Rust 的 `set_wallpaper_options`。后端在写锁内按 ID 重新读取配置，确认入口仍与草稿的 `expectedEntry` 一致，再校验参数并用同目录临时文件替换 `config.json`。如果 Agent 已替换源码，旧草稿无法给新页面授权。
 4. 保存成功后，主窗口通过 `wallitor:options` 通知播放同一版本壁纸的播放器。各屏共享视觉参数，保留各自的本次静音选择。页面不用重载即可接收新值。
 
-自绘拖尾、由壁纸避让和跨屏联动都由用户在本机授权，不能通过 `wallitor-properties` 开启。导出时包内不保留这些授权，本机设置不变。导入分享包或用 CLI `update` 替换源码后，需确认新代码可信再重新开启。请勿直接覆盖库内文件，入口检查无法识别同一路径下的内容变化。
+自绘拖尾、由壁纸避让和跨屏联动都由用户在本机授权，不能通过 `wallitor-properties` 开启。导出时包内不保留这些授权，本机设置不变。导入分享包或用 CLI `update` 替换源码后，需确认新代码可信再重新开启。请勿直接覆盖库内文件。Wallitor 在重新读取文档或检查权限时才会核对内容摘要。
 
 ## HTML runtime API
+
+For Wallitor 1.4.0 and later, see the [read-only `window.wallitor` API](html-api.md) and [TypeScript declarations](../skills/wallitor/wallitor.d.ts). Rust produces the v1 snapshots. Optional access is per wallpaper and takes effect immediately under **Personalize → Data permissions**. The asset helper and events below retain their existing behavior. In particular, `wallitor:params` includes unsaved preview edits, while `window.wallitor.get('params')` reads the saved values merged with defaults.
 
 Choose **HTML folder** to copy a project rooted at `index.html`. A single-file import copies only the selected HTML. Keep CSS, scripts, images and fonts inside the project. Use relative references such as `<link rel="stylesheet" href="./style.css">` and `<script src="./comet.js" defer></script>`. See [CLI usage and file limits](agent.md) and [package format](wallpaper-package.md).
 

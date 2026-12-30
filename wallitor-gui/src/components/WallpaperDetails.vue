@@ -8,6 +8,7 @@ import type { Cell } from '@/ts/types'
 import { useWallpaperStore } from '@/store'
 import type { WallpaperDraft } from '@/ts/wallpaperDraft'
 import EffectControls from './EffectControls.vue'
+import DataPermissions from './DataPermissions.vue'
 import LiveWallpaper from './LiveWallpaper.vue'
 import DisplayPicker from './DisplayPicker.vue'
 
@@ -27,9 +28,16 @@ const emit = defineEmits<{
 const store = useWallpaperStore()
 const error = ref('')
 const saving = ref(false)
+const permissions = ref<InstanceType<typeof DataPermissions>>()
 const { style, mute, dirty } = toRefs(props.draft)
 const pending = computed(
-  () => saving.value || store.busy || store.applying || store.queueBusy || !!props.disabled
+  () =>
+    saving.value ||
+    !!permissions.value?.saving ||
+    store.busy ||
+    store.applying ||
+    store.queueBusy ||
+    !!props.disabled
 )
 async function submit(apply: boolean) {
   if (pending.value) return
@@ -111,6 +119,12 @@ async function submit(apply: boolean) {
     </div>
     <fieldset :disabled="pending">
       <EffectControls v-model="style" :config="cell.config" :disabled="pending" />
+      <DataPermissions
+        v-if="cell.config.info.media_type === 'html'"
+        ref="permissions"
+        :cell="cell"
+        :disabled="pending"
+      />
     </fieldset>
     <footer>
       <div v-if="!docked" class="target">

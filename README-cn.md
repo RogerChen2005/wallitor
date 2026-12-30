@@ -7,7 +7,7 @@
 
 Wallitor 在 Windows 桌面图标后播放本地视频和 HTML 动态壁纸。可以给每块屏幕设置不同壁纸，也可以多屏同图或跨屏铺满。游戏全屏或应用窗口最大化时，壁纸可自动暂停。
 
-[English](README.md) · [下载 Windows x64 版](https://github.com/r3turNO/wallitor/releases/latest) · [从源码构建](#在-windows-x64-上构建)
+[English](README.md) · [下载 Windows x64 版](https://github.com/r3turNO/wallitor/releases/latest) · [HTML 壁纸 API](docs/html-api-cn.md) · [从源码构建](#在-windows-x64-上构建)
 
 ![Wallitor 壁纸库居中显示在内置「春溪垂钓」壁纸上](.github/images/wallitor-zh-CN.png)
 
@@ -24,6 +24,8 @@ Wallitor 在 Windows 桌面图标后播放本地视频和 HTML 动态壁纸。�
 表中大小沿用各版本 GitHub 附件的标注。请将安装包与安装包、ZIP 与 ZIP 对比。各项目捆绑的引擎、运行库和示例不同，数据不含单独安装的依赖，不能据此判断安装占用、内存或 GPU 开销。
 
 ### 近期更新
+
+**1.4.0** 借助[只读 HTML 壁纸 API](docs/html-api-cn.md)，可以制作时钟、音频可视化或避开单个桌面图标的场景。数据由 Rust 提供。时钟可以直接使用，可选数据默认关闭，在 **个性化 → 数据权限** 中按壁纸逐项开启。
 
 **1.3.4** 重新添加内置的[海风渔村](examples/fishing-village.html)，即可调整景深强度和镜头视差。给新版[流光](examples/bloom.html)选择 **桌面图标 → 由壁纸避让**，光带会绕开图标。多屏同图时开启 **跨屏联动**，即可拼接连续画面。这两项授权默认关闭。详见[个性化与数据权限](docs/personalization.md)和[开发记录](docs/development-1.3.3-1.3.4.md)。
 
@@ -48,7 +50,9 @@ uv run .\skills\wallitor\scripts\preview.py .\skills\wallitor\templates\comet --
 
 ### 内置壁纸
 
-选择 **添加到壁纸库** 即可复制示例及封面。也可在浏览器中直接打开 [examples](examples) 里的文件。
+选择 **添加到壁纸库** 即可复制示例及封面。试试[潮汐时钟](examples/tide-clock.html)，让时钟跟随 Windows 主题、显示 CPU 和内存使用率，让波浪随声音律动。**动态预览** 使用模拟数据。在独立浏览器中也能打开[示例文件](examples)，但无法读取 Wallitor API。
+
+[![潮汐时钟中的模拟频谱和系统读数](wallitor-gui/src/assets/examples/tide-clock.jpg)](examples/tide-clock.html)
 
 | [卡冈图雅 · WebGL 2，支持回退到 Canvas](examples/gargantua.html) | [海风渔村 · 景深与视差](examples/fishing-village.html) |
 | --- | --- |
@@ -120,6 +124,8 @@ Wallitor 会在启动时匿名检查 GitHub 正式版，离线时静默跳过。
 | `settings.json` | 语言、偏好、屏幕分配和轮换队列 |
 | `resource/<id>/` | 每张壁纸的 `config.json`、可选封面，以及 `res/` 下的导入文件。请备份整个 `resource` 目录。 |
 
+HTML API 授权保存在 `%LOCALAPPDATA%\Wallitor\permissions-v1.json`，仅适用于当前 Windows 用户和壁纸库。迁移壁纸库或替换壁纸后，请重新核对权限。
+
 设置文件无法读取时，保存和启动轮换会暂停。修复文件后点 **重试读取**。也可选择 **备份并重置**，将原始文件另存为 `settings-*.json.bak`，恢复默认偏好并清空队列。壁纸库会保留。
 
 ## 1.3.1 稳定性改进
@@ -136,6 +142,7 @@ Wallitor 会在启动时匿名检查 GitHub 正式版，离线时静默跳过。
 放大窗口后，右侧常驻屏幕布局和壁纸详情。较窄时，详情显示在抽屉中。选择封面，点 **动态预览** 试用效果。**保存效果** 会更新所有正在播放同一壁纸的屏幕。应用壁纸时也会保存改动。
 
 - 可调整画面缩放、位置和 HTML 壁纸声明的参数。视频还支持音量、播放速度和显示方式。
+- **数据权限** 列出 HTML 壁纸请求的可选数据。开关立即生效，点击 **全部撤销** 即可停止共享这些数据。详见[权限与隐私](docs/html-api-cn.md#权限与隐私)和 [TypeScript 类型声明](skills/wallitor/wallitor.d.ts)。
 - 鼠标拖尾默认关闭。流光、星尘和萤火每秒最多采样 30 次，暂停播放时停止采样。只有用户为 HTML 壁纸明确开启 **由壁纸绘制**（`custom`），页面才会收到鼠标坐标。导入分享包后需重新开启。详见[个性化与 HTML 事件](docs/personalization.md)。
 - 多选后可批量收藏、移入逻辑文件夹或加入队列。轮换支持顺序、随机和按每天的本地时间切换。全局快捷键可显示主窗口、暂停或恢复、静音或切换下一张。
 

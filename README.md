@@ -7,7 +7,7 @@
 
 Wallitor plays local videos and HTML wallpapers behind the desktop icons on Windows. Give each display its own wallpaper, mirror one across several screens or span the entire desktop. Playback can pause when a game or maximized window covers a screen.
 
-[简体中文](README-cn.md) · [Download for Windows x64](https://github.com/r3turNO/wallitor/releases/latest) · [Build from source](#build-on-windows-x64)
+[简体中文](README-cn.md) · [Download for Windows x64](https://github.com/r3turNO/wallitor/releases/latest) · [HTML wallpaper API](docs/html-api.md) · [Build from source](#build-on-windows-x64)
 
 ![Wallitor library centered over the built-in Spring Creek wallpaper](.github/images/wallitor-en.png)
 
@@ -24,6 +24,8 @@ The [Wallitor 1.3.2 installer](https://github.com/r3turNO/wallitor/releases/tag/
 Sizes follow the labels on the linked GitHub assets. Compare setup with setup and ZIP with ZIP. Bundled engines, runtimes and sample content vary. These figures exclude separately installed prerequisites and do not measure installed size, RAM or GPU use.
 
 ### Recent changes
+
+**1.4.0** · Build a clock, a sound visualizer or a scene that avoids individual icons with the [read-only HTML API](docs/html-api.md). Rust supplies the data. The clock works immediately. Optional data is off by default and can be enabled per wallpaper under **Personalize → Data permissions**.
 
 **1.3.4** · Add a fresh copy of [Harbor breeze](examples/fishing-village.html) to adjust depth of field and camera parallax. Try [Bloom](examples/bloom.html) with **Desktop icons → Adapt scene** to bend the ribbons around icons. Enable **Sync displays** to line up the scene across monitors. Both options are off by default. See [wallpaper controls](docs/personalization.md) for details about what each wallpaper can receive.
 
@@ -48,7 +50,9 @@ Open **Assets** on the [release page](https://github.com/r3turNO/wallitor/releas
 
 ### Built-in wallpapers
 
-Choose **Add to library** to copy a sample and its cover. You can also open the files in [examples](examples) in a browser.
+Choose **Add to library** to copy a sample and its cover. Try [Tide Clock](examples/tide-clock.html) to see the clock follow the Windows theme, display CPU and memory usage, and animate to sound. **Live preview** uses simulated data. A standalone browser can open the [example files](examples) but has no Wallitor API.
+
+[![Tide Clock with a simulated spectrum and system readings](wallitor-gui/src/assets/examples/tide-clock.jpg)](examples/tide-clock.html)
 
 | [Gargantua · WebGL 2 with a Canvas fallback](examples/gargantua.html) | [Harbor breeze · Depth of field and parallax](examples/fishing-village.html) |
 | --- | --- |
@@ -120,6 +124,8 @@ Before upgrading, **Quit** from the tray and back up both items beside `wallitor
 | `settings.json` | Language, preferences, display assignments and queues |
 | `resource/<id>/` | Each entry’s `config.json`, optional cover and imported files under `res/`. Back up the entire `resource` directory. |
 
+HTML API grants stay local to the Windows user and library in `%LOCALAPPDATA%\Wallitor\permissions-v1.json`. Review permissions again after moving your library or replacing a wallpaper.
+
 Unreadable settings disable saving and queue startup. Repair the file and choose **Reload settings**, or use **Back up and reset** to preserve the original as `settings-*.json.bak`, restore defaults and clear queues. Your library stays intact.
 
 ## 1.3.1 stability improvements
@@ -136,6 +142,7 @@ Unreadable settings disable saving and queue startup. Repair the file and choose
 Enlarge the window to keep the display map and wallpaper details on the right. Smaller windows use a drawer. Select a cover and open **Live preview** to try changes before applying them. **Save effects** updates all screens playing the same wallpaper. Applying also saves changes.
 
 - Adjust zoom, position and HTML controls. Videos also support volume, playback speed and fit.
+- For HTML wallpapers, **Data permissions** lists the optional data the page requests. Each switch takes effect immediately. **Revoke all** stops sharing these values. See [privacy and revocation](docs/html-api.md#permissions-and-privacy) and the [TypeScript declarations](skills/wallitor/wallitor.d.ts).
 - Cursor trails default to off. Light, Stardust and Fireflies use up to 30 desktop samples per second and stop sampling on pause. Only HTML wallpapers with **Drawn by wallpaper** (`custom`) explicitly enabled receive pointer coordinates. Shared packages require a fresh opt-in. See [personalization and HTML events](docs/personalization.md).
 - Select multiple items to favorite, move into logical folders or add to a queue. Choose sequential, shuffle or daily schedules in local time. Global shortcuts can show Wallitor, pause or resume, mute or skip.
 
