@@ -1,5 +1,10 @@
 # <img src="wallitor-gui/src/assets/logo.svg" width="40" alt=""> Wallitor
 
+[![GitHub Stars](https://img.shields.io/github/stars/r3turNO/wallitor?style=flat&logo=github&label=Stars&color=c58a05)](https://github.com/r3turNO/wallitor/stargazers)
+[![Latest release](https://img.shields.io/github/v/release/r3turNO/wallitor?style=flat&label=Release&color=1677df)](https://github.com/r3turNO/wallitor/releases/latest)
+[![Release asset downloads](https://img.shields.io/github/downloads/r3turNO/wallitor/total?label=Downloads&color=0d9488)](https://github.com/r3turNO/wallitor/releases)
+[![Windows build](https://img.shields.io/github/actions/workflow/status/r3turNO/wallitor/build-windows.yml?event=push&label=Windows)](https://github.com/r3turNO/wallitor/actions/workflows/build-windows.yml)
+
 Wallitor plays local videos and HTML wallpapers behind the desktop icons on Windows. Give each display its own wallpaper, mirror one across several screens or span the entire desktop. Playback can pause when a game or maximized window covers a screen.
 
 [简体中文](README-cn.md) · [Download for Windows x64](https://github.com/r3turNO/wallitor/releases/latest) · [Build from source](#build-on-windows-x64)
@@ -18,7 +23,7 @@ The [Wallitor 1.3.2 installer](https://github.com/r3turNO/wallitor/releases/tag/
 
 Sizes follow the labels on the linked GitHub assets. Compare setup with setup and ZIP with ZIP. Bundled engines, runtimes and sample content vary. These figures exclude separately installed prerequisites and do not measure installed size, RAM or GPU use.
 
-### In development
+### Recent changes
 
 **1.3.4** · Add a fresh copy of [Harbor breeze](examples/fishing-village.html) to adjust depth of field and camera parallax. Try [Bloom](examples/bloom.html) with **Desktop icons → Adapt scene** to bend the ribbons around icons. Enable **Sync displays** to line up the scene across monitors. Both options are off by default. See [wallpaper controls](docs/personalization.md) for details about what each wallpaper can receive.
 

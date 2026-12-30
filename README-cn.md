@@ -1,5 +1,10 @@
 # <img src="wallitor-gui/src/assets/logo.svg" width="40" alt=""> Wallitor
 
+[![GitHub Stars](https://img.shields.io/github/stars/r3turNO/wallitor?style=flat&logo=github&label=Stars&color=c58a05)](https://github.com/r3turNO/wallitor/stargazers)
+[![最新版本](https://img.shields.io/github/v/release/r3turNO/wallitor?style=flat&label=Release&color=1677df)](https://github.com/r3turNO/wallitor/releases/latest)
+[![发布附件下载次数](https://img.shields.io/github/downloads/r3turNO/wallitor/total?label=Downloads&color=0d9488)](https://github.com/r3turNO/wallitor/releases)
+[![Windows 构建状态](https://img.shields.io/github/actions/workflow/status/r3turNO/wallitor/build-windows.yml?event=push&label=Windows)](https://github.com/r3turNO/wallitor/actions/workflows/build-windows.yml)
+
 Wallitor 在 Windows 桌面图标后播放本地视频和 HTML 动态壁纸。可以给每块屏幕设置不同壁纸，也可以多屏同图或跨屏铺满。游戏全屏或应用窗口最大化时，壁纸可自动暂停。
 
 [English](README.md) · [下载 Windows x64 版](https://github.com/r3turNO/wallitor/releases/latest) · [从源码构建](#在-windows-x64-上构建)
@@ -18,7 +23,7 @@ Wallitor 在 Windows 桌面图标后播放本地视频和 HTML 动态壁纸。�
 
 表中大小沿用各版本 GitHub 附件的标注。请将安装包与安装包、ZIP 与 ZIP 对比。各项目捆绑的引擎、运行库和示例不同，数据不含单独安装的依赖，不能据此判断安装占用、内存或 GPU 开销。
 
-### 开发中的版本
+### 近期更新
 
 **1.3.4** 重新添加内置的[海风渔村](examples/fishing-village.html)，即可调整景深强度和镜头视差。给新版[流光](examples/bloom.html)选择 **桌面图标 → 由壁纸避让**，光带会绕开图标。多屏同图时开启 **跨屏联动**，即可拼接连续画面。这两项授权默认关闭。详见[个性化与数据权限](docs/personalization.md)和[开发记录](docs/development-1.3.3-1.3.4.md)。
 
