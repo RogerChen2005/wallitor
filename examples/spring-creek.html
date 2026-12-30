@@ -526,7 +526,9 @@ function post(x,y,h,wet=false) {
 function dock() {
   // Far posts disappear behind the boards. Only the river end needs a
   // reflected foot. The first few planks rest on the grassy bank.
-  for(const i of [.6,8.5])post(...board(i,1,-11),i>8?27:15)
+  const bankPost=.6, riverPost=11.5
+  post(...board(bankPost,1,-11),15)
+  post(...board(riverPost,1,-11),27)
   polygon(wood[0],...board(0),...board(13),...board(13,1),...board(13,1,5),
     ...board(13,0,6),...board(0,0,6))
   polygon(wood[2],...board(0),...board(13),...board(13,0,4),...board(0,0,4))
@@ -551,7 +553,8 @@ function dock() {
   for(let j=0;j<24;j++) {
     box(...board(range(.3,11),rand()),int(1,3),1,pick(['#fff1cc','#ffabb3','#eb8a89']))
   }
-  for(const i of [.6,8.5])post(...board(i,0,-10),i>8?26:15,i>8)
+  post(...board(bankPost,0,-10),15)
+  post(...board(riverPost,0,-10),26,true)
   g.save()
   g.translate(4,6)
   // Wooden creel with a reed handle.
@@ -649,7 +652,7 @@ function fisherman() {
   g.restore()
   // A small calico companion sits on the boards to the left.
   g.save()
-  g.translate(seatX-25-181,seatY+2-191)
+  g.translate(seatX-30-181,seatY+2-191)
   oval(184,191,11,2,'#6339478c')
   sprite(170,175,{x:ink,o:'#ee863b',b:'#ae573d',w:'#ffedca',s:'#e2b48d',d:'#61404b'},[
     '..........x.....x...',
