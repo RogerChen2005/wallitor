@@ -1,5 +1,7 @@
 html {
   color-scheme: light;
+  --system-ui-font: 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --ui-font: var(--system-ui-font);
   --text-color: #192337;
   --muted: #58677c;
   --bd-color: rgb(46 65 101 / 14%);
@@ -8,25 +10,34 @@ html {
   --panel: rgb(250 252 255 / 95%);
   --bg-hover-fill: rgb(86 116 159 / 12%);
   --accent: #1567c6;
+  --accent-fill: #dceaff;
   --danger: #bd3539;
+  --rail-width: 30px;
+  --rail-inset: 16px;
   --titlebar-height: 50px;
+  --control-shadow: 0 1px 2px rgb(23 44 80 / 6%), inset 0 1px rgb(255 255 255 / 48%);
   --shadow: 0 4px 12px rgb(23 44 80 / 8%);
   --shadow-edge-glow: inset 0 1px 0 rgb(255 255 255 / 50%);
 }
 
-html.dark {
-  color-scheme: dark;
-  --text-color: #f2f5fc;
-  --muted: #b0bdd1;
-  --bd-color: rgb(217 230 255 / 14%);
-  --bg-color: rgb(22 27 35 / 80%);
-  --surface: rgb(51 58 72 / 64%);
-  --panel: rgb(34 40 50 / 95%);
-  --bg-hover-fill: rgb(156 174 198 / 16%);
-  --accent: #85c6ff;
-  --danger: #ff9195;
-  --shadow: 0 4px 14px rgb(0 0 0 / 16%);
-  --shadow-edge-glow: inset 0 1px 0 rgb(255 255 255 / 5%);
+/* Match the system before Vue mounts, including the first WebView paint. */
+@media (prefers-color-scheme: dark) {
+  html {
+    color-scheme: dark;
+    --text-color: #f2f5fc;
+    --muted: #b0bdd1;
+    --bd-color: rgb(217 230 255 / 14%);
+    --bg-color: rgb(22 27 35 / 80%);
+    --surface: rgb(51 58 72 / 64%);
+    --panel: rgb(34 40 50 / 95%);
+    --bg-hover-fill: rgb(156 174 198 / 16%);
+    --accent: #85c6ff;
+    --accent-fill: #233e5d;
+    --danger: #ff9195;
+    --control-shadow: 0 1px 2px rgb(0 0 0 / 14%), inset 0 1px rgb(255 255 255 / 5%);
+    --shadow: 0 4px 14px rgb(0 0 0 / 16%);
+    --shadow-edge-glow: inset 0 1px 0 rgb(255 255 255 / 5%);
+  }
 }
 
 html,
@@ -38,14 +49,11 @@ body,
 }
 
 body {
-  font:
-    14px/1.5 'Segoe UI',
-    'Microsoft YaHei UI',
-    system-ui,
-    sans-serif;
+  font: 14px/1.5 var(--ui-font);
+  --el-font-family: var(--ui-font);
   color: var(--text-color);
   background: var(--bg-color);
-  --el-color-primary: #196bc9;
+  --el-color-primary: #1967cd;
   --el-border-radius-base: 8px;
   --el-text-color-primary: var(--text-color);
   --el-text-color-regular: var(--text-color);
@@ -57,6 +65,15 @@ body {
 #app {
   display: flex;
   flex-direction: column;
+}
+
+input,
+textarea,
+select,
+.el-input__inner,
+.el-textarea__inner,
+.el-button {
+  font-family: inherit;
 }
 
 button {
@@ -77,7 +94,8 @@ button:disabled {
   pointer-events: none;
 }
 
-button:focus-visible {
+button:focus-visible,
+.el-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -102,7 +120,8 @@ h2 {
 .page {
   flex: 1;
   min-height: 0;
-  padding: 12px clamp(16px, 3.5vw, 52px) 0;
+  min-width: 0;
+  padding: 10px clamp(16px, 1.7vw, 28px) 14px clamp(10px, 1.6vw, 25px);
 }
 
 .icon-button {
@@ -115,23 +134,104 @@ h2 {
   width: 34px;
 }
 
-.icon-button:hover {
+.icon-button:enabled:hover {
+  color: var(--accent);
   background: var(--bg-hover-fill);
+}
+.icon-button:disabled {
+  opacity: 0.45;
+}
+
+.icon-button,
+.el-button,
+.rail button,
+.filters button {
+  transition:
+    color 140ms,
+    background-color 140ms,
+    border-color 140ms,
+    box-shadow 140ms,
+    scale 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.el-button, .icon-button, .rail button, .filters button):enabled:active {
+    scale: 0.97;
+  }
 }
 
 .el-button > span {
   gap: 6px;
 }
 
-.el-button.el-button--primary {
-  --el-button-hover-bg-color: #135daf;
-  --el-button-hover-border-color: #135daf;
-  --el-button-active-bg-color: #104f94;
-  --el-button-active-border-color: #104f94;
+@media (forced-colors: none) {
+  html {
+    scrollbar-color: color-mix(in srgb, var(--muted) 44%, transparent) transparent;
+  }
+  .el-button:not(.is-text, .is-link, .is-disabled) {
+    box-shadow: var(--control-shadow);
+  }
+  .el-button:not(.el-button--primary, .el-button--danger) {
+    --el-button-hover-text-color: var(--accent);
+    --el-button-hover-bg-color: var(--accent-fill);
+    --el-button-hover-border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+  }
+  .el-button.el-button--primary:not(.is-disabled, .is-text, .is-link) {
+    border-color: transparent;
+    color: white;
+    background: linear-gradient(175deg, #176fe2, #155ac9) border-box;
+    box-shadow:
+      inset 0 1px rgb(255 255 255 / 24%),
+      0 2px 5px rgb(18 85 190 / 18%);
+  }
+  .el-button.el-button--primary:enabled:hover {
+    background: linear-gradient(175deg, #1766d8, #104eb7) border-box;
+    box-shadow:
+      inset 0 1px rgb(255 255 255 / 24%),
+      0 3px 9px rgb(18 85 190 / 27%);
+  }
+  .el-button.el-button--primary:enabled:active {
+    background: #104cac;
+    box-shadow: none;
+  }
+  .el-popper.el-select__popper,
+  .el-popper.el-dropdown__popper {
+    --el-bg-color-overlay: light-dark(#fafcff, #222832);
+    --el-popper-border-radius: 10px;
+    --el-fill-color-light: var(--bg-hover-fill);
+    --el-color-primary: var(--accent);
+    border-radius: 10px;
+  }
+  .el-switch {
+    --el-switch-off-color: var(--surface);
+  }
+  .el-switch:not(.is-checked) .el-switch__core {
+    border-color: var(--muted);
+  }
+  .el-switch .el-switch__core .el-switch__action {
+    width: 12px;
+    height: 12px;
+    left: 3px;
+    background: var(--muted);
+  }
+  .el-switch.is-checked .el-switch__core .el-switch__action {
+    left: calc(100% - 15px);
+    background: white;
+  }
+  .el-switch:has(input:focus-visible) .el-switch__core {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
 }
 
 .el-overlay {
   --el-overlay-color-lighter: rgb(10 23 45 / 30%);
+}
+
+/* Leave native window actions and the drag region reachable while editing. */
+.el-overlay.is-drawer {
+  top: var(--titlebar-height);
+  height: auto;
 }
 
 .el-dialog.wallitor-dialog,
@@ -188,6 +288,7 @@ h2 {
 
 .wallitor-drawer .wallpaper-details-body {
   padding-bottom: 0;
+  scroll-padding-bottom: 180px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -195,6 +296,6 @@ h2 {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
 }

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWallpaperStore } from '@/store'
+import { useLibraryView } from '@/store/libraryView'
+import { noFolder } from '@/ts/library'
 import { locale } from '@/i18n'
 import {
   AUTO_PAUSE,
@@ -82,6 +84,148 @@ beforeEach(async () => {
 })
 
 afterEach(() => vi.useRealTimers())
+
+describe('library preferences', () => {
+  it.each([undefined, 'unknown'])('defaults legacy preference values (%s)', async (value) => {
+    const store = useWallpaperStore()
+    api.invoke.mockResolvedValueOnce(
+      JSON.stringify({ ...store.settings, library_layout: value, library_sort: value })
+    )
+    await store.loadSettings()
+    expect(store.settings).toMatchObject({ library_layout: 'comfortable', library_sort: 'newest' })
+  })
+
+  it('uses the default font for legacy settings and keeps the previous font on failed writes', async () => {
+    const store = useWallpaperStore()
+    api.invoke.mockResolvedValueOnce(JSON.stringify({ ...store.settings, ui_font: undefined }))
+    await store.loadSettings()
+    expect(store.settings.ui_font).toBe('')
+    await store.saveSettings({ ...store.settings, ui_font: '思源黑体 SC' })
+    expect(api.invoke).toHaveBeenLastCalledWith('set_settings', {
+      settings: expect.objectContaining({ ui_font: '思源黑体 SC' })
+    })
+    api.invoke.mockResolvedValueOnce(false)
+    await expect(store.saveSettings({ ...store.settings, ui_font: '' })).rejects.toThrow()
+    expect(store.settings.ui_font).toBe('思源黑体 SC')
+    await store.saveSettings({ ...store.settings, ui_font: '' })
+    expect(store.settings.ui_font).toBe('')
+  })
+
+  it('commits layout and sort together only after a successful settings write', async () => {
+    const store = useWallpaperStore()
+    const preferences = { library_layout: 'list', library_sort: 'name' } as const
+    api.invoke.mockResolvedValueOnce(false)
+    await expect(store.saveSettings({ ...store.settings, ...preferences })).rejects.toThrow()
+    expect(store.settings).toMatchObject({ library_layout: 'comfortable', library_sort: 'newest' })
+    await store.saveSettings({ ...store.settings, ...preferences })
+    expect(api.invoke).toHaveBeenLastCalledWith('set_settings', {
+      settings: expect.objectContaining(preferences)
+    })
+    expect(store.settings).toMatchObject(preferences)
+  })
+
+  it('combines sidebar filters, resets them together and sorts without reordering the library', () => {
+    const store = useWallpaperStore()
+    const library = useLibraryView()
+    store.wpList = [
+      { ...cell, config: { ...cell.config, name: 'View 10', folder: 'Sky' } },
+      { ...other, config: { ...other.config, name: 'View 2', folder: 'Sky', favorite: true } },
+      { ...cell, path: 'unfiled', config: { ...cell.config, name: 'Mountain', favorite: true } }
+    ]
+    library.query = 'view'
+    library.filters = { type: 'video', folder: 'Sky', favorites: true, tag: '' }
+    library.sort = 'name'
+    expect(library.folders).toEqual(['Sky'])
+    expect(library.items.map((item) => item.path)).toEqual([other.path])
+    library.resetFilters()
+    expect(library.filtered).toBe(false)
+    expect(library.items.map((item) => item.path)).toEqual(['unfiled', other.path, cell.path])
+    expect(store.wpList.map((item) => item.path)).toEqual([cell.path, other.path, 'unfiled'])
+  })
+
+  it('keeps temporary sorting until the saved default sort changes', async () => {
+    const store = useWallpaperStore()
+    const library = useLibraryView()
+    expect(library.sort).toBe('newest')
+    library.sort = 'oldest'
+    expect(store.settings.library_sort).toBe('newest')
+    expect(api.invoke).not.toHaveBeenCalled()
+    await store.saveSettings({ ...store.settings, library_layout: 'compact' })
+    expect(library.sort).toBe('oldest')
+    await store.saveSettings({ ...store.settings, library_sort: 'name' })
+    expect(library.sort).toBe('name')
+  })
+})
+
+describe('library pages', () => {
+  beforeEach(() => {
+    useWallpaperStore().wpList = [
+      { ...cell, config: { ...cell.config, name: 'Clouds', folder: 'Sky', tags: ['Blue'] } },
+      {
+        ...other,
+        config: { ...other.config, name: 'Stars', folder: 'Sky', tags: ['Night'], favorite: true }
+      },
+      {
+        ...cell,
+        path: 'loose',
+        config: { ...cell.config, name: 'Forest', tags: ['Green'], favorite: true }
+      }
+    ]
+  })
+
+  it('keeps searches, filters and temporary sorting independent across pages', () => {
+    const library = useLibraryView()
+    const favorites = useLibraryView({ favorites: true })
+    const folder = useLibraryView({ folder: 'Sky' })
+    library.query = 'Clouds'
+    favorites.filters.tag = 'Green'
+    folder.sort = 'name'
+    expect(library.items.map((item) => item.path)).toEqual([cell.path])
+    expect(favorites.items.map((item) => item.path)).toEqual(['loose'])
+    expect(folder.items.map((item) => item.path)).toEqual([cell.path, other.path])
+    expect(folder.filtered).toBe(false)
+    expect(favorites.sort).toBe('newest')
+    expect(library.sort).toBe('newest')
+    expect(favorites.tags).toEqual(['Green', 'Night'])
+    expect(folder.tags).toEqual(['Blue', 'Night'])
+  })
+
+  it('clears filters without leaving favorites, a folder or the unfiled collection', () => {
+    for (const [scope, paths] of [
+      [{ favorites: true }, [other.path, 'loose']],
+      [{ folder: 'Sky' }, [cell.path, other.path]],
+      [{ folder: noFolder }, ['loose']]
+    ] as const) {
+      const page = useLibraryView(scope)
+      page.query = 'missing'
+      page.filters.type = 'html'
+      expect(page.items).toEqual([])
+      page.resetFilters()
+      expect(page.filtered).toBe(false)
+      expect(page.items.map((item) => item.path)).toEqual(paths)
+    }
+  })
+
+  it('updates mounted pages and tags after moving or unfavoriting a wallpaper', async () => {
+    const store = useWallpaperStore()
+    const sky = useLibraryView({ folder: 'Sky' })
+    const unfiled = useLibraryView({ folder: noFolder })
+    const favorites = useLibraryView({ favorites: true })
+    expect(sky.items).toHaveLength(2)
+    expect(unfiled.items).toHaveLength(1)
+    expect(favorites.items).toHaveLength(2)
+    const stars = store.wpList[1]!
+    await store.moveWallpapers([stars], '')
+    expect(sky.items.map((item) => item.path)).toEqual([cell.path])
+    expect(sky.tags).toEqual(['Blue'])
+    expect(unfiled.items.map((item) => item.path)).toEqual([other.path, 'loose'])
+    expect(favorites.items).toHaveLength(2)
+    await store.toggleFavorite(stars)
+    expect(favorites.items.map((item) => item.path)).toEqual(['loose'])
+    expect(favorites.tags).toEqual(['Green'])
+    expect(unfiled.items).toHaveLength(2)
+  })
+})
 
 describe('tray controls', () => {
   it('updates menu labels and available commands with the active media and locale', async () => {
@@ -213,6 +357,61 @@ describe('wallpaper library', () => {
     await store.deleteWallpaper(cell)
     expect(api.invoke).toHaveBeenCalledWith('del_folder', { id: '1700000000' })
     expect(api.invoke).toHaveBeenLastCalledWith('read_resource_dir')
+  })
+
+  it('renames every file in one write and keeps metadata when a refresh returns a stale snapshot', async () => {
+    const store = useWallpaperStore()
+    const entries = [cell, other].map((item) => ({
+      ...item,
+      config: { ...item.config, folder: 'Sky' }
+    }))
+    store.wpList = entries
+    const stale = JSON.stringify({
+      files: Object.fromEntries(entries.map((item) => [item.path, { 'config.json': 'config' }])),
+      configs: Object.fromEntries(entries.map((item) => [item.path, item.config]))
+    })
+    let finish!: (resource: string) => void
+    api.invoke.mockReturnValueOnce(
+      new Promise<string>((resolve) => {
+        finish = resolve
+      })
+    )
+    const loading = store.loadWallpapers()
+    await store.toggleFavorite(store.wpList[0]!)
+    await store.moveWallpapers([...store.wpList, store.wpList[0]!], '  Night  ')
+    expect(api.invoke).toHaveBeenLastCalledWith('move_wallpapers', {
+      ids: ['1700000000', '17000000009'],
+      folder: 'Night'
+    })
+    finish(stale)
+    expect(await loading).toBe(true)
+    expect(store.wpList.map((item) => item.config.folder)).toEqual(['Night', 'Night'])
+    expect(store.wpList[0]?.config.favorite).toBe(true)
+    expect(store.busy).toBe(false)
+  })
+
+  it('leaves the entire selection in place on a failed folder write', async () => {
+    const store = useWallpaperStore()
+    store.wpList = [cell, other].map((item) => ({
+      ...item,
+      config: { ...item.config, folder: 'Sky' }
+    }))
+    api.invoke.mockRejectedValueOnce(new Error('write failed'))
+    await expect(store.moveWallpapers(store.wpList, 'Night')).rejects.toThrow('write failed')
+    expect(store.wpList.map((item) => item.config.folder)).toEqual(['Sky', 'Sky'])
+    expect(store.busy).toBe(false)
+  })
+
+  it('validates folder names by Unicode code point and skips empty selections', async () => {
+    const store = useWallpaperStore()
+    store.wpList = [{ ...cell, config: { ...cell.config } }]
+    const name = '🌌'.repeat(100)
+    await store.moveWallpapers([], name)
+    await expect(store.moveWallpapers(store.wpList, name + 'x')).rejects.toThrow()
+    await expect(store.moveWallpapers(store.wpList, 'a\u0000b')).rejects.toThrow()
+    expect(api.invoke).not.toHaveBeenCalled()
+    await store.moveWallpapers(store.wpList, name)
+    expect(store.wpList[0]?.config.folder).toBe(name)
   })
 
   it('keeps valid entries when another configuration is corrupt', async () => {

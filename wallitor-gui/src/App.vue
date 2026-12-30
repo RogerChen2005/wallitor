@@ -9,10 +9,12 @@ import { PAUSE_STATUS, type PauseUpdate } from '@/ts/playback'
 import { setLucideProps, X } from '@lucide/vue'
 import { RouterView } from 'vue-router'
 import { ElButton, ElConfigProvider, ElMessage, ElMessageBox } from 'element-plus'
+import LibrarySidebar from '@/components/LibrarySidebar.vue'
 import TitleBar from '@/components/TitleBar.vue'
 import UpdateNotice from '@/components/UpdateNotice.vue'
 import { useWallpaperStore } from '@/store'
 import { useTray } from '@/ts/tray'
+import { uiFontStack } from '@/ts/uiFont'
 import { recordDiagnostic } from '@/ts/diagnostics'
 
 setLucideProps({ size: 16, strokeWidth: 1.6, nonScalingStroke: true })
@@ -35,6 +37,9 @@ const settingsError = ref('')
 const restoring = ref(false)
 watchEffect(() => {
   document.documentElement.lang = locale.value
+})
+watchEffect(() => {
+  document.documentElement.style.setProperty('--ui-font', uiFontStack(store.settings.ui_font))
 })
 let refreshTimer: number | undefined
 function updateTheme() {
@@ -110,15 +115,26 @@ onUnmounted(() => {
         t('reset')
       }}</ElButton>
     </section>
-    <RouterView v-if="store.settingsReady || settingsError" v-slot="{ Component }">
-      <KeepAlive include="HomeView">
-        <component :is="Component" />
-      </KeepAlive>
-    </RouterView>
+    <div v-if="store.settingsReady || settingsError" class="app-body">
+      <LibrarySidebar />
+      <RouterView v-slot="{ Component, route }">
+        <KeepAlive include="HomeView,FoldersView">
+          <component :is="Component" :key="route.name" />
+        </KeepAlive>
+      </RouterView>
+    </div>
   </ElConfigProvider>
 </template>
 
 <style scoped>
+.app-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
 .settings-error {
   display: flex;
   align-items: center;

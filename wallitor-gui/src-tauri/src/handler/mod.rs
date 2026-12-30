@@ -1,5 +1,6 @@
 pub mod apply;
 pub mod file;
+pub mod fonts;
 pub mod wallpaper;
 
 use std::fs;

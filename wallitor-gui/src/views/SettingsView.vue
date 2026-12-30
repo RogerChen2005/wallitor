@@ -6,17 +6,18 @@ import { ElButton, ElMessage, ElOption, ElSelect, ElSwitch } from 'element-plus'
 import { invoke } from '@tauri-apps/api/core'
 import { diagnosticReport } from '@/ts/diagnostics'
 import { checkForUpdates, checkingUpdates, openGitHub, silentUpdateAvailable } from '@/ts/updates'
+import FontPicker from '@/components/FontPicker.vue'
 import Shortcuts from '@/components/GlobalShortcuts.vue'
 import { useWallpaperStore } from '@/store'
 import PauseExceptions from '@/components/PauseExceptions.vue'
 import { ArrowLeft, ArrowUpRight, ChevronDown } from '@lucide/vue'
+import LibraryLayoutPicker from '@/components/LibraryLayoutPicker.vue'
 import type { Settings } from '@/ts/types'
 
 const router = useRouter()
 const store = useWallpaperStore()
 const saving = ref(false)
 const exporting = ref(false)
-
 async function exportReport() {
   if (exporting.value) return
   exporting.value = true
@@ -29,7 +30,7 @@ async function exportReport() {
     exporting.value = false
   }
 }
-const disabled = computed(() => saving.value || !store.settingsReady)
+const disabled = computed(() => saving.value || store.updating || !store.settingsReady)
 const powerFailed = ref(false)
 let powerTimer: number | undefined
 const powerStatus = computed(() => {
@@ -194,6 +195,32 @@ async function save(change: Partial<Settings>) {
       </div>
       <h2>{{ t('appearance') }}</h2>
       <div class="group">
+        <section class="font-setting">
+          <FontPicker
+            :model-value="store.settings.ui_font"
+            :disabled="disabled"
+            @change="save({ ui_font: $event })"
+          />
+        </section>
+        <section>
+          <h3>{{ t('libraryViews') }}</h3>
+          <LibraryLayoutPicker :disabled="disabled" />
+        </section>
+        <section>
+          <h3>{{ t('defaultSort') }}</h3>
+          <ElSelect
+            :aria-label="t('defaultSort')"
+            class="title-style"
+            :suffix-icon="ChevronDown"
+            :model-value="store.settings.library_sort"
+            :disabled="disabled"
+            @change="save({ library_sort: $event })"
+          >
+            <ElOption value="newest" :label="t('newest')" />
+            <ElOption value="oldest" :label="t('oldest')" />
+            <ElOption value="name" :label="t('byName')" />
+          </ElSelect>
+        </section>
         <section>
           <div>
             <h3>{{ t('titleStyle') }}</h3>
@@ -270,15 +297,8 @@ async function save(change: Partial<Settings>) {
 
 <style scoped>
 .settings {
+  padding: 12px clamp(16px, 3.5vw, 52px) 0;
   overflow-y: auto;
-}
-
-.settings .el-switch {
-  --el-switch-off-color: #8995a6;
-}
-
-html.dark .settings .el-switch {
-  --el-switch-off-color: #526073;
 }
 
 .container {

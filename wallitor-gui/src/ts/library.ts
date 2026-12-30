@@ -1,7 +1,14 @@
-import type { Cell } from './types'
+import type { Cell, LibrarySort } from './types'
 
 export function projectFolder(entry: string) {
   return /^(project(?:-[A-Za-z0-9]+)?)\/index\.html$/.exec(entry)?.[1]
+}
+
+export const noFolder = '\u0000'
+
+// Match the Rust library's limit in Unicode scalar values, including non-BMP names.
+export function isValidFolderName(name: string) {
+  return Array.from(name).length <= 100 && !/\p{Cc}/u.test(name)
 }
 
 export interface LibraryFilters {
@@ -18,7 +25,7 @@ export function cleanTags(tags: string[]) {
 export function filterWallpapers(items: Cell[], search: string, filters?: LibraryFilters) {
   const keyword = search.trim().toLowerCase()
   return items.filter(({ config }) => {
-    if (filters?.folder && (config.folder || '\u0000') !== filters.folder) return false
+    if (filters?.folder && (config.folder || noFolder) !== filters.folder) return false
     if (filters?.favorites && !config.favorite) return false
     if (
       filters?.type &&
@@ -37,6 +44,36 @@ export function filterWallpapers(items: Cell[], search: string, filters?: Librar
       ...(config.tags ?? [])
     ].some((value) => value.toLowerCase().includes(keyword))
   })
+}
+
+export function sortWallpapers(items: Cell[], order: LibrarySort, locale: string) {
+  if (order === 'name') {
+    const collator = new Intl.Collator(locale, { numeric: true })
+    return items.sort((a, b) => collator.compare(a.config.name, b.config.name))
+  }
+  const direction = order === 'oldest' ? 1 : -1
+  return items.sort((a, b) => direction * (a.config.info.created - b.config.info.created))
+}
+
+export interface FolderPreview {
+  name: string
+  count: number
+  covers: Cell[]
+}
+
+export function folderPreviews(items: Cell[], order: LibrarySort, locale: string) {
+  const groups = new Map<string, FolderPreview>()
+  for (const item of sortWallpapers([...items], order, locale)) {
+    const name = item.config.folder || noFolder
+    const group = groups.get(name) ?? { name, count: 0, covers: [] as Cell[] }
+    group.count++
+    if (group.covers.length < 3) group.covers.push(item)
+    groups.set(name, group)
+  }
+  const collator = new Intl.Collator(locale, { numeric: true })
+  return [...groups.values()].sort((a, b) =>
+    a.name === noFolder ? 1 : b.name === noFolder ? -1 : collator.compare(a.name, b.name)
+  )
 }
 
 export function mediaName(path: string) {

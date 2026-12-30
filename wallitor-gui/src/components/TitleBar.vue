@@ -2,13 +2,11 @@
 import { t } from '@/i18n'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { useRouter } from 'vue-router'
 import { useWallpaperStore } from '@/store'
 import UpdateProgress from './UpdateProgress.vue'
-import { Copy, Maximize2, Minimize2, Minus, Settings, Square, X } from '@lucide/vue'
+import { Copy, Maximize2, Minimize2, Minus, Square, X } from '@lucide/vue'
 
 const appWindow = getCurrentWebviewWindow()
-const router = useRouter()
 const store = useWallpaperStore()
 const isMac = computed(() => store.settings.title_bar === 'mac')
 const maximized = ref(false)
@@ -30,15 +28,6 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximized))
       Wallitor
       <UpdateProgress />
     </div>
-    <button
-      id="titlebar-settings"
-      class="icon-button"
-      :title="t('settings')"
-      :aria-label="t('settings')"
-      @click="router.push('/settings')"
-    >
-      <Settings :size="18" />
-    </button>
     <div class="controls" role="group" :aria-label="t('windowControls')">
       <button
         class="minimize"
@@ -80,7 +69,7 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximized))
 .titlebar {
   flex: none;
   height: var(--titlebar-height);
-  padding: 0 10px 0 16px;
+  padding: 0 10px 0 var(--rail-inset);
   user-select: none;
   gap: 10px;
 }
@@ -93,21 +82,14 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximized))
 }
 
 .brand img {
-  width: 30px;
+  width: var(--rail-width);
+  height: var(--rail-width);
   pointer-events: none;
 }
 
 .controls {
   flex: none;
   gap: 2px;
-}
-
-.titlebar:not(.mac) .controls::before {
-  content: '';
-  height: 16px;
-  width: 1px;
-  margin-right: 6px;
-  background: var(--bd-color);
 }
 
 .controls button {

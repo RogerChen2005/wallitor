@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>流光 · Bloom</title>
+<style>
+  html,body,canvas { display:block; width:100%; height:100%; margin:0; overflow:hidden; background:#10104b }
+</style>
+<script type="application/json" id="wallitor-properties">
+{
+  "tint":       { "type":"color", "label":"色彩 · Color", "default":"#3578ff" },
+  "speed":      { "type":"range", "label":"流动速度 · Speed", "min":0, "max":100, "step":1, "default":60 },
+  "brightness": { "type":"range", "label":"亮度 · Brightness", "min":0, "max":100, "step":1, "default":80 }
+}
+</script>
+</head>
+<body>
+<canvas aria-label="流光 · Bloom"></canvas>
+<script>
+(() => {
+  'use strict'
+
+  // The three twisting stacks from the Wallitor film. Each instance is a
+  // continuous sheet. Derive both surface tangents while evaluating its spine.
+  const vertex = `#version 300 es
+    uniform float t;
+    uniform vec2 fit;
+    uniform bool sky;
+    out vec3 pos, normal;
+    out vec2 loc;
+    flat out float id;
+
+    mat2 turn(float a) {
+      float c = cos(a), s = sin(a);
+      return mat2(c,s,-s,c);
+    }
+
+    void main() {
+      if (sky) {
+        loc = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+        gl_Position = vec4(loc*2.-1.,0.,1.);
+        loc.y = 1.-loc.y;
+        return;
+      }
+      id = float(gl_InstanceID);
+      float group = floor(id/7.);
+      float k = mod(id,7.)-3.;
+      float x = float(gl_VertexID % 193)/24.-4.;
+      float v = float(gl_VertexID / 193)/12.-1.;
+      loc = vec2(x,v);
+      float a = x*1.83 + .68*sin(.39*t+group*.9) + group*1.9 + .19*t;
+      float angle = .87*x + .8*sin(a*.8+1.27) + .43*t + group*1.56 + .09*k + .43;
+      float ripple = .7*x+t*.67;
+      float widthPhase = 1.34*x+t*.47+group;
+      float w = .67 + .22*cos(widthPhase);
+      float wave = v*3.14+x+.3*t;
+      float thick = .078*k + .115*(v*v-.3) + .03*sin(wave);
+      mat2 twist = turn(angle);
+      vec2 offset = twist*vec2(v*w, thick);
+      pos = vec3(x + .082*v*v*sin(a) + .13*group-.28,
+                 .55*sin(a)+.08*cos(ripple)+.34*(group-1.)+.01*k,
+                 .21*sin(a+1.)-.83*(group-1.));
+      pos.yz += offset;
+      vec3 dx = vec3(1.+.082*v*v*1.83*cos(a),
+                     .55*1.83*cos(a)-.056*sin(ripple), .21*1.83*cos(a+1.));
+      dx.yz += twist*vec2(-.22*1.34*v*sin(widthPhase), .03*cos(wave))
+             + vec2(-offset.y,offset.x)*(.87+.64*1.83*cos(a*.8+1.27));
+      vec3 dv = vec3(.164*v*sin(a), twist*vec2(w,.23*v+.03*3.14*cos(wave)));
+      mat2 roll = turn(-.32);
+      pos.xy = roll*pos.xy;
+      normal = normalize(cross(dx,dv));
+      normal.xy = roll*normal.xy;
+      gl_Position = vec4(pos.xy*fit,-pos.z*.27,1.-pos.z*.145);
+    }`
+
+  const fragment = `#version 300 es
+    precision highp float;
+    uniform bool sky;
+    uniform float t;
+    uniform mat3 palette;
+    in vec3 pos, normal;
+    in vec2 loc;
+    flat in float id;
+    out vec4 pixel;
+
+    void main() {
+      if (sky) {
+        float glow = clamp(loc.x*.52-loc.y*.74+.52,0.,1.);
+        pixel = vec4(palette*mix(vec3(.047,.016,.24),vec3(.28,.42,.99),glow),1.);
+        return;
+      }
+      vec3 N = normalize(normal);
+      vec3 V = normalize(vec3(0.,0.,6.9)-pos);
+      if (dot(V,N)<0.) N = -N;
+      float k = mod(id,7.)/6., g = floor(id/7.);
+      float a = .5+.49*sin(loc.x*1.05+.25*t+g*2.6+2.1*k+.84*loc.y+1.8);
+      vec3 high = vec3(.23,1.018,.96);
+      vec3 base = mix(vec3(.135,.026,.78),vec3(0.,.59,1.06),smoothstep(.06,.74,a));
+      base = mix(base,high,smoothstep(.65,1.,a)*.88);
+      float band = .5+.5*cos(loc.x*.95-g*1.44+t*.37+loc.y*1.65+1.35*k);
+      base = mix(base,vec3(1.048,.197,.824),smoothstep(.58,1.,band));
+
+      vec3 R = reflect(-V,N);
+      float fresnel = pow(max(0.,1.-abs(dot(N,V))),2.8);
+      float light = dot(normalize(vec3(-.62,-.79,.72)),N)*.5+.5;
+      float edge = 1.-abs(loc.y);
+      float glint = pow(max(0.,dot(R,normalize(vec3(-.15,-.78,.6)))),18.);
+      float stripe = pow(.5+.5*cos(R.y*4.3+R.z*.82-1.35),7.);
+      float ao = mix(.43+.57*smoothstep(0.,.24,edge+.012),1.,smoothstep(.82,1.,k));
+      vec3 col = base*(.47+light*.54+fresnel*.55)*ao;
+      col += base*vec3(.58,.72,1.)*(.14*stripe+.25*glint);
+      col += vec3(.57,.78,1.)*(.38*fresnel+.29*glint+.17*stripe);
+      col += mix(high,vec3(1.),.38)*(.36*exp(-edge*133.)+.08*exp(-edge*18.));
+      pixel = vec4(palette*col,1.);
+    }`
+
+  function webgl(gl) {
+    const program = gl.createProgram()
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+      const shader = gl.createShader(type)
+      gl.shaderSource(shader, source)
+      gl.compileShader(shader)
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
+      gl.attachShader(program, shader)
+      gl.deleteShader(shader)
+    }
+    gl.linkProgram(program)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
+    gl.useProgram(program)
+    const uniform = name => gl.getUniformLocation(program, name)
+    const sky = uniform('sky'), time = uniform('t'), fit = uniform('fit'), colors = uniform('palette')
+    // One indexed strip per row, shared by all 21 sheets. 0xffff restarts the strip.
+    const indices = []
+    for (let row = 0; row < 24; row++) {
+      for (let i = row*193; i < (row+1)*193; i++) indices.push(i, i+193)
+      indices.push(0xffff)
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW)
+    return {
+      budget: 1440000,
+      rate: 30,
+      resize(w, h) {
+        gl.viewport(0, 0, w, h)
+        const scale = Math.max(1, w/h * 9/16)
+        // Film frames were read top row first. Match that orientation and the cover.
+        gl.uniform2f(fit, scale*h/w, -scale)
+      },
+      recolor(matrix) { gl.uniformMatrix3fv(colors, false, matrix) },
+      draw(t) {
+        gl.clear(gl.DEPTH_BUFFER_BIT)
+        gl.disable(gl.DEPTH_TEST)
+        gl.uniform1i(sky, 1)
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        gl.enable(gl.DEPTH_TEST)
+        gl.uniform1i(sky, 0)
+        gl.uniform1f(time, t)
+        gl.drawElementsInstanced(gl.TRIANGLE_STRIP, indices.length, gl.UNSIGNED_SHORT, 0, 21)
+      }
+    }
+  }
+
+  // Software rendering uses animated Bézier bands, with no per-pixel JS loop.
+  function canvasBands(ctx) {
+    let colors
+    const stops = [[12,4,61],[62,98,232],[23,11,97],[58,40,217],
+                   [9,204,255],[113,252,255],[255,56,212],[255,178,241]]
+    return {
+      budget: 921600,
+      rate: 20,
+      resize(w,h) {
+        const s = Math.max(w/1600,h/900)
+        ctx.setTransform(s,0,0,s,(w-1600*s)/2,(h-900*s)/2)
+      },
+      recolor(m) {
+        colors = stops.map(rgb => {
+          const mapped = rgb.map((_, i) => Math.round(m[i]*rgb[0]+m[i+3]*rgb[1]+m[i+6]*rgb[2]))
+          return 'rgb('+mapped.join(',')+')'
+        })
+      },
+      draw(t) {
+        const bg = ctx.createLinearGradient(300,0,920,880)
+        bg.addColorStop(0,colors[1])
+        bg.addColorStop(1,colors[0])
+        ctx.fillStyle = bg
+        ctx.fillRect(0,0,1600,900)
+        for (let stack = 2; stack >= 0; stack--) {
+          const a = t*.48 + stack*2.3
+          ctx.save()
+          ctx.translate(800,450+90*Math.sin(a))
+          ctx.rotate([-.32,.42,-.66][stack]+.17*Math.cos(a))
+          for (let i = 6; i >= 0; i--) {
+            const x = 180*Math.sin(a+.07*i)
+            const y = 49*i-340+stack*70
+            const bend = 530+160*Math.cos(a-.12*i)
+            const path = new Path2D()
+            path.moveTo(-1400,y+480)
+            path.bezierCurveTo(-300+x,y-bend*1.3, x,y+bend*1.6,1400,y-610)
+            path.lineTo(1400,y-340)
+            path.bezierCurveTo(230+x,y+bend*1.9,-560+x,y-bend*.65,-1400,y+890)
+            path.closePath()
+            const gradient = ctx.createLinearGradient(-700+x,y,820+x,y+150)
+            const order = stack === 0 ? [3,4,5,6,3,2,4] : [2,3,6,7,4,3,2]
+            order.forEach((index,j) => gradient.addColorStop(j/6,colors[index]))
+            ctx.fillStyle = gradient
+            ctx.fill(path)
+            const shade = ctx.createLinearGradient(0,y-30,0,y+246)
+            shade.addColorStop(0,'rgb(7 3 56 / 72%)')
+            shade.addColorStop(1,'rgb(7 3 56 / 0%)')
+            ctx.fillStyle = shade
+            ctx.fill(path)
+            // Rim light follows the curved top edge of each band.
+            ctx.beginPath()
+            ctx.moveTo(-1400,y+480)
+            ctx.bezierCurveTo(-300+x,y-bend*1.3,x,y+bend*1.6,1400,y-610)
+            ctx.lineWidth = 1.8
+            ctx.strokeStyle = colors[5]
+            ctx.shadowColor = colors[2]
+            ctx.shadowBlur = 15
+            ctx.stroke()
+            ctx.shadowBlur = 0
+          }
+          ctx.restore()
+        }
+      }
+    }
+  }
+
+  // Rotate the palette around the neutral RGB axis. The default tint maps
+  // to an identity matrix so the original highlights and blues stay intact.
+  function palette(tint, brightness) {
+    const [r,g,b] = tint.match(/[\da-f]{2}/gi).map(hex => parseInt(hex,16))
+    const hue = (r,g,b) => Math.atan2(Math.sqrt(3)*(g-b),2*r-g-b)
+    const angle = hue(r,g,b) - hue(53,120,255)
+    const value = Math.max(r,g,b)
+    const saturation = Math.min(1,(value-Math.min(r,g,b))/Math.max(value,1)*255/202)
+    const c = Math.cos(angle)*saturation, s = Math.sin(angle)*saturation/Math.sqrt(3)
+    const gray = (1-c)/3, a = c+gray, p = gray+s, q = gray-s
+    return [a,p,q,q,a,p,p,q,a].map(v => v*value/255*brightness/80)
+  }
+
+  let canvas = document.querySelector('canvas')
+  let effect, frame = 0, last = null, time = 2, paused = false
+  const options = {tint:'#3578ff',speed:60,brightness:80}
+
+  function render() {
+    effect.recolor(palette(options.tint,options.brightness))
+    effect.draw(time)
+  }
+  function resize() {
+    const w = Math.max(innerWidth,1), h = Math.max(innerHeight,1)
+    const ratio = Math.min(devicePixelRatio || 1, Math.sqrt(effect.budget/(w*h)))
+    canvas.width = Math.max(1, Math.round(w*ratio))
+    canvas.height = Math.max(1, Math.round(h*ratio))
+    effect.resize(canvas.width,canvas.height)
+    render()
+  }
+  function fallback() {
+    const fresh = canvas.cloneNode(false)
+    canvas.replaceWith(fresh)
+    canvas = fresh
+    effect = canvasBands(canvas.getContext('2d',{alpha:false}))
+    resize()
+  }
+  function animate(now) {
+    if (last === null) last = now
+    if (now-last >= 1000/effect.rate - 1) {
+      time += Math.min(100,now-last)*options.speed/180000
+      last = now
+      effect.draw(time)
+    }
+    frame = requestAnimationFrame(animate)
+  }
+  function syncPlayback() {
+    cancelAnimationFrame(frame)
+    last = null
+    if (!paused && !document.hidden && options.speed > 0) frame = requestAnimationFrame(animate)
+  }
+  try {
+    const gl = canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'low-power'})
+    if (gl) {
+      effect = webgl(gl)
+      resize()
+      canvas.addEventListener('webglcontextlost',fallback,{once:true})
+    } else fallback()
+  } catch (error) {
+    console.warn(error.message)
+    fallback()
+  }
+  window.addEventListener('resize',resize)
+  window.addEventListener('wallitor:params',({detail}) => {
+    if (/^#[\da-f]{6}$/i.test(detail?.tint)) options.tint = detail.tint
+    for (const key of ['speed','brightness']) {
+      if (Number.isFinite(detail?.[key])) options[key] = Math.max(0,Math.min(100,detail[key]))
+    }
+    render()
+    syncPlayback()
+  })
+  window.addEventListener('wallitor:pause',() => { paused = true; syncPlayback() })
+  window.addEventListener('wallitor:resume',() => { paused = false; syncPlayback() })
+  document.addEventListener('visibilitychange',syncPlayback)
+  syncPlayback()
+})()
+</script>
+</body>
+</html>

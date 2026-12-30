@@ -8,7 +8,8 @@ import type { Resource, ResourceDir, wpConfig, Cell, Settings } from '@/ts/types
 import { createDesktop, isGroup } from './displays'
 import { createDisplayRefresh } from './displayRefresh'
 import { createRotation } from './rotation'
-import { cleanTags, projectFolder } from '@/ts/library'
+import { normalizeUiFont } from '@/ts/uiFont'
+import { cleanTags, isValidFolderName, projectFolder } from '@/ts/library'
 import { recordDiagnostic } from '@/ts/diagnostics'
 
 import { releaseCovers } from '@/ts/covers'
@@ -75,6 +76,9 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   })
   const settings = ref<Settings>({
     title_bar: 'win',
+    ui_font: '',
+    library_layout: 'comfortable',
+    library_sort: 'newest',
     auto_pause: true,
     pause_fullscreen: true,
     auto_start: false,
@@ -335,11 +339,18 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   onScopeDispose(displayRefresh.dispose)
 
   let generation = 0
-  // A scan and a successful favorite write can complete in either order.
-  const favoritesDuringScan = new Map<string, boolean>()
+  // Scans and metadata writes can complete in either order. Keep committed
+  // changes when an older snapshot arrives after the write.
+  type Metadata = Pick<wpConfig, 'favorite' | 'folder'>
+  const changesDuringScan = new Map<string, Metadata>()
+  function updateMetadata(cell: Cell, change: Metadata) {
+    Object.assign(cell.config, change)
+    if (loading.value)
+      changesDuringScan.set(cell.path, { ...changesDuringScan.get(cell.path), ...change })
+  }
   async function loadWallpapers() {
     const current = ++generation
-    favoritesDuringScan.clear()
+    changesDuringScan.clear()
     loading.value = true
     failure.value = ''
     unreadable.value = 0
@@ -358,8 +369,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       }
       releaseCovers(wpList.value)
       for (const item of items) {
-        const saved = favoritesDuringScan.get(item.path)
-        if (saved !== undefined) item.config.favorite = saved
+        const saved = changesDuringScan.get(item.path)
+        if (saved) Object.assign(item.config, saved)
       }
       wpList.value = items
       desktop.syncLibrary(wpList.value)
@@ -404,10 +415,27 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     busy.value = true
     try {
       await invoke('set_favorite', { id: wallpaperId(cell.path), value })
-      cell.config.favorite = value
-      if (loading.value) favoritesDuringScan.set(cell.path, value)
+      updateMetadata(cell, { favorite: value })
       const current = wpList.value.find((item) => item.path === cell.path)
-      if (current) current.config.favorite = value
+      if (current && current !== cell) current.config.favorite = value
+    } finally {
+      busy.value = false
+    }
+  }
+
+  async function moveWallpapers(cells: Cell[], folder: string) {
+    checkIdle()
+    const name = folder.trim()
+    if (!isValidFolderName(name)) throw new Error(t('badFolder'))
+    const paths = new Set(cells.map((cell) => cell.path))
+    if (!paths.size) return
+    const ids = Array.from(paths, wallpaperId)
+    busy.value = true
+    try {
+      await invoke('move_wallpapers', { ids, folder: name })
+      for (const cell of wpList.value) {
+        if (paths.has(cell.path)) updateMetadata(cell, { folder: name })
+      }
     } finally {
       busy.value = false
     }
@@ -489,6 +517,11 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       })
     }
     if (loaded.language !== 'en') loaded.language = 'zh-CN'
+    loaded.ui_font = normalizeUiFont(loaded.ui_font)
+    if (loaded.library_layout !== 'compact' && loaded.library_layout !== 'list')
+      loaded.library_layout = 'comfortable'
+    if (loaded.library_sort !== 'oldest' && loaded.library_sort !== 'name')
+      loaded.library_sort = 'newest'
     locale.value = loaded.language
     loaded.auto_start = await isEnabled().catch(() => loaded.auto_start)
     await desktop.setPolicy(pausePolicy(loaded))
@@ -560,6 +593,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     guardedWallpaperUpdate,
     tags,
     toggleFavorite,
+    moveWallpapers,
     saveStyle,
     previewStyle: desktop.setStyle,
     loading,

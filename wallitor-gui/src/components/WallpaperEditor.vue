@@ -24,6 +24,7 @@ const props = defineProps<{ cell?: Cell; initialSample?: WallpaperSample; initia
 const emit = defineEmits<{ close: []; saved: [] }>()
 const store = useWallpaperStore()
 const visible = ref(true)
+const nameField = ref<InstanceType<typeof ElInput>>()
 const name = ref(props.cell?.config.name ?? mediaName(props.initialMedia ?? ''))
 const tags = ref([...(props.cell?.config.tags ?? [])])
 const description = ref(props.cell?.config.info.description ?? '')
@@ -188,6 +189,7 @@ async function save() {
     :show-close="!busy"
     :close-on-click-modal="false"
     :close-on-press-escape="!busy"
+    @opened="cell && nameField?.select()"
     @closed="emit('close')"
   >
     <form id="wallpaper-form" @submit.prevent="save">
@@ -226,6 +228,7 @@ async function save() {
           <label for="wallpaper-name">{{ t('title') }}</label>
           <ElInput
             id="wallpaper-name"
+            ref="nameField"
             v-model="name"
             :disabled="busy"
             :placeholder="t('nameHint')"

@@ -42,6 +42,7 @@ pub fn run() -> ExitCode {
     let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
         handler::apply::list_displays,
         handler::apply::power_status,
+        handler::fonts::list_font_families,
         handler::file::get_file,
         handler::wallpaper::get_media,
         handler::wallpaper::get_thumbnail,

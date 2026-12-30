@@ -58,7 +58,7 @@ const items = computed(() => {
       run: () => emit('queue', cell)
     },
     { icon: FolderInput, label: t('moveFolder'), run: () => emit('move', cell) },
-    { icon: Pencil, label: t('edit'), run: () => emit('edit', cell) },
+    { icon: Pencil, label: t('edit'), shortcut: 'F2', run: () => emit('edit', cell) },
     { icon: PackageOpen, label: t('exportWallpaper'), run: () => emit('export', cell) },
     {
       icon: Trash2,
