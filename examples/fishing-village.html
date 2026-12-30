@@ -3,11 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>风吹过橘瓦港</title>
+  <title>海风渔村 · Fishing Village</title>
   <style>
     html,body { margin:0; overflow:hidden; background:#65cef0 }
-    canvas { display:block; width:100vw; height:100vh }
+    canvas { display:block; width:100vw; height:100vh; image-rendering:pixelated }
   </style>
+  <script type="application/json" id="wallitor-properties">
+  {
+    "depth": {"type":"range","label":"景深强度 · Depth of field","min":0,"max":100,"step":1,"default":68},
+    "parallax": {"type":"range","label":"镜头视差 · Parallax","min":0,"max":100,"step":1,"default":55}
+  }
+  </script>
 </head>
 <body>
 <canvas aria-label="晴日海湾里的渔船、灯塔与橘色瓦顶的小镇"></canvas>
@@ -22,7 +28,8 @@ function rand(n=1) {
   return n*(seed>>>0)/4294967296
 }
 const pick = a => a[floor(rand(a.length))]
-let W,H,X,Y,F,S,ctx,sky,sea,reflection,planes
+let W,H,X,Y,F,S,ctx,sea,reflection,planes,lighting
+let depth=68,parallax=55,mirror=false
 function surface(w=W,h=H) {
   const c = document.createElement('canvas')
   c.width = w
@@ -64,7 +71,7 @@ function color(c,k=1,haze=0) {
 
 // The eye is 7.3 m above the water. Local axes can turn independently for
 // houses, boats and pontoons. Keep verticals upright, as in a shift lens.
-function P(x,y,z) {return [X+F*x/z,Y+F*(7.3-y)/z]}
+function P(x,y,z) {return [X+F*x/z,Y+F*((mirror?-7.3:7.3)-y)/z]}
 function basis(x,y,z,a=0) {
   const c=cos(a),s=sin(a)
   return (u,v,w)=>P(x+u*c-w*s,y+v,z+u*s+w*c)
@@ -80,6 +87,7 @@ function curve(c,n,a,b,d) {
 
 // Cumulus clouds painted in a cool shadow layer, a cream rim and lit lobes.
 function cloud(x,y,w,h) {
+  if(x+w<0||x-w>W||y+h<0)return
   const puffs=[]
   for(let i=0;i<72;i++){
     const t=rand(2)-1
@@ -98,6 +106,7 @@ function cloud(x,y,w,h) {
     const fill=grad(y-h*.72,y+h*.05,[layers[layer],layers[layer],['#82c5ec','#a1ceef','#c4dff8','#e1f2ff'][layer]])
     for(const [dx,dy,rx,ry] of puffs) {
       const skew=.55+.5*sin(dx/w*25)
+      if(dx+rx<0||dx-rx*1.2>W||dy-ry*2>Y+1)continue
       dot(fill,dx-rx*.047*layer,dy-ry*.24*layer*skew,rx*(1-layer*.071),ry*(1-layer*.09))
     }
   }
@@ -106,9 +115,8 @@ function cloud(x,y,w,h) {
   }
 }
 function background() {
-  ctx=sky
-  ctx.fillStyle=grad(0,Y,['#1766c9','#30abec','#76d8f8','#d8f4fa'])
-  ctx.fillRect(0,0,W,Y+2)
+  ctx.fillStyle=grad(0,Y,['#20589e','#44a6cc','#96e4e6','#ffeeba'])
+  ctx.fillRect(-40,-40,W+80,Y+52)
   cloud(X-F*.79,Y-F*.16,F*.94,F*.24)
   cloud(X-F*.32,Y-F*.105,F*.46,F*.116)
   cloud(X+F*.27,Y-F*.075,F*.61,F*.14)
@@ -116,9 +124,9 @@ function background() {
   cloud(X+F*.027,Y-F*.304,F*.29,F*.041)
   for(let i=0;i<19;i++) cloud(rand(W),Y-rand(.075)*F,F*(.045+rand(.21)),.022*F)
   for(let layer=0;layer<4;layer++){
-    const points=[[0,Y+2]]
+    const points=[[-32,Y+22]]
     let noise=0
-    for(let x=0;x<=W+4;x+=2) {
+    for(let x=-32;x<=W+32;x+=2) {
       const u=(x-X)/F
       const ridge=.081+.08*cos(u*4+1.4)+.034*cos(u*12+layer)+.015*sin(27*u+layer)
       noise=noise*.73+rand(.006)-.003
@@ -126,187 +134,270 @@ function background() {
       const h=ridge+islands+.007*sin(u*48+layer)+.006*cos(u*63+2*layer)+noise-.024*layer
       points.push([x,Y-max(0,h)*F])
     }
-    points.push([W,Y+1])
-    poly(['#a7d8eb','#87c6e0','#69adce','#5198bb'][layer],...points)
+    points.push([W+32,Y+22])
+    poly(['#acdcdb','#80bfc8','#5796ae','#367690'][layer],...points)
   }
-  ctx=sea
-  ctx.fillStyle=grad(Y,H,['#2999cc','#37c5d3','#35c5bc','#1496a9','#127391'])
+}
+function bay() {
+  ctx.fillStyle=grad(Y,H,['#17638e','#25b8c7','#46e2cd','#1ba9ac','#0d707e','#124257'])
+  ctx.fillRect(0,Y-1,W,H-Y+1)
+  const sun=X+F*.27
+  const light=ctx.createRadialGradient(sun,Y,0,sun,Y,F*.54)
+  light.addColorStop(0,'#fff2a180')
+  light.addColorStop(.55,'#dbffcc33')
+  light.addColorStop(1,'#d1ffeb00')
+  ctx.fillStyle=light
   ctx.fillRect(0,Y,W,H-Y)
-  for(let i=0;i<470;i++) {
-    const d=rand()**2
-    dot('#bcf9ff62',rand(W),Y+F*(d*.32),rand(F*.033),S*rand(.85))
+  for(let i=0;i<6;i++){
+    const u=[.205,.26,.36,.408,.29,.32][i]
+    const x=X+F*u,y=Y+F*(.012+.007*i),r=F*(.009+.004*(i%3))
+    line('#41677b',r*.16,[x-r*.53,y],[x+r*.39,y])
+    poly(i%3?'#fff4d6':'#ffa881',[x,y-r],[x+r*.34,y-r*.13],[x,y-r*.13])
+    poly('#e6fbf5',[x-r*.45,y-r*.16],[x-r*.08,y-r*.12],[x-r*.08,y-r*.84])
+    dot('#fffad298',x,y+r*.25,r*.13,r*.25)
   }
-  for(let i=0;i<5200;i++) {
-    const t=rand(),x=rand(W), y=Y+(H-Y)*t
-    const r=(.002+.032*t)*F*rand()
-    dot(pick(['#79fff339','#2276aa33','#1aa5c244','#ebffff44']),x,y,r,r*.04)
+  // Broken bands of colour become wider and farther apart towards the shore.
+  for(let i=0;i<3300;i++) {
+    const d=rand()**1.4,x=rand(W),y=Y+(H-Y)*d
+    const r=(.003+.052*d)*F*(.13+rand()),h=(.45+d*2.1)*S
+    const color=pick(['#a7fff738','#124c7936','#0a798e56','#fffaca59'])
+    poly(color,[x-r,y],[x-r*.26,y-h],[x+r,y],[x+r*.47,y+h*.53],[x,y+h*.35])
+    if(i%4===0) dot(color,x+r*.65,y+h*2.4,r*.35,h*.36)
   }
 }
 
 // Tree crowns have a single light source and clusters of small sunlit leaves.
 function tree(x,y,z,size,tall=false) {
   const [u,v]=P(x,y,z),r=F*size/z
+  if(u+r<-W*.05||u-r>W*1.05||(!mirror&&v<0))return
   const a=tall?.21:.47,h=tall?1.45:1
   line('#443936',.095*r,[u,v],[u,v-r*.58*h])
-  const palette=tall?['#124a51','#226755','#33854c','#8fba47']:
-    pick([['#134e56','#19765b','#4c9c43','#9ece49'],['#145052','#32874d','#67b53c','#bfdd52']])
+  const palette=tall?['#132f47','#105152','#398047','#b2c157']:
+    pick([['#12384b','#12645b','#4a9848','#b2d552'],['#163349','#226855','#80b639','#e2de57']])
   dot(palette[0],u,v-r*.63*h,r*a,r*h*.53)
   for(let i=0;i<55;i++){
     const t=rand(tau),d=sqrt(rand())
     const dx=cos(t)*d,dy=sin(t)*d
     const shade=max(0,min(3,floor(1.6-dx*.61-dy*1.6+rand(.8)-.4)))
-    dot(palette[shade],u+r*a*dx,v-r*h*(.68-.47*dy),r*a*(.12+rand(.23)),r*h*(.06+rand(.1)))
+    const px=u+r*a*dx,py=v-r*h*(.68-.47*dy),rx=r*a*(.12+rand(.23)),ry=r*h*(.06+rand(.1))
+    dot(palette[shade],px,py,rx,ry)
+    if(!mirror&&rx>2) {
+      const fill=palette[min(3,shade+1)]
+      for(let k=0;k<5;k++) {
+        const x=px+rx*sin(k*7.9+i)*.85,y=py-ry*(.71+.26*cos(k+i))
+        ctx.fillStyle=fill
+        ctx.fillRect(round(x),round(y),max(1,round(rx*.35)),max(1,round(ry*.27)))
+      }
+    }
   }
 }
 function rock(x,y,z,size) {
   const p=basis(x,y,z),r=size
-  const a=p(-r,-.06,0),b=p(-r*.74,r*.57,-.2*r),c=p(r*.15,r*.72,.1*r)
-  const d=p(r*.83,r*.32,0),e=p(r,-.06,-.2*r),f=p(-r*.16,r*.34,-r*.8)
-  poly('#47647a',a,b,c,d,e)
-  poly('#95a3a2',a,b,f,p(-r*.3,-.06,-r*.65))
-  poly('#e7cfac',b,c,d,f)
-  poly('#6e8293',f,d,e,p(r*.08,-.06,-.76*r))
+  const k=sin(942*x+z)
+  const a=p(-r,-.06,0),b=p(-r*.74,r*(.53+k*.27),-.2*r),c=p(r*(.19+.33*k),r*(.78-.18*k),.1*r)
+  const d=p(r*.83,r*(.34-.18*k),0),e=p(r,-.06,-.2*r),f=p(-r*.16,r*(.35+.2*k),-r*.8)
+  poly('#1f455a',a,b,c,d,e)
+  poly(k>0?'#869897':'#667881',a,b,f,p(-r*.3,-.06,-r*.65))
+  poly(k<-.2?'#b4b19c':'#f6d29d',b,c,d,f)
+  poly('#485e71',f,d,e,p(r*.08,-.06,-.76*r))
+  line('#ffebb1',.022*F*r/z,b,c)
   line('#c0fff0',.014*F*r/z,a,p(-.14*r,0,-.8*r),e)
 }
 
 function house(x,y,z,w,d,h,angle,shop=false) {
-  const p=basis(x,y,z,angle),q=F/z,A=w/2,B=d/2,rise=.31*d
-  const plaster=pick(['#fff6d4','#ffedc9','#ffdcad','#fff7e4','#ffefd4','#f5c490'])
-  const tile=pick(['#ec613a','#e45a30','#d84a26','#ce4b35','#f3813d','#d84c36'])
-  const trim=pick(['#367fa0','#23797a','#457379','#8f5742','#2c708b'])
-  const haze=min(.26,max(0,(z-23)*.006))
-  const facing=angle>0?1:-1
-  const corner=-facing*A
-  const wallLight=.94+.1*cos(angle+.4)
-  const quad=(c,u,v,u2,v2,a=-B)=>poly(c,p(u,v,a),p(u2,v,a),p(u2,v2,a),p(u,v2,a))
-  // Paint each facade and its windows on a shared plane.
-  poly(color(plaster,.70,haze+.08),p(corner,0,-B),p(corner,0,B),p(corner,h,B),
-       p(corner,h+rise,0),p(corner,h,-B))
-  for(const t of [-B*.56,B*.32]) {
-    poly('#315978',p(corner,h-.5,t),p(corner,h-.5,t+.40),
-      p(corner,h-1.36,t+.40),p(corner,h-1.36,t))
+  const p=basis(x,y,z,angle), q=F/z, A=w/2, B=d/2, rise=.31*d
+  const haze=min(.32,max(0,(z-24)*.009))
+  const tint=(c,k=1)=>color(c,k,haze)
+  const plaster=pick(['#fff6d7','#ffe8c0','#ffd69c','#fff9e7','#ffefcf','#f2bc87'])
+  const tile=pick(['#eb6031','#d85230','#c34b33','#f57734','#dc4830'])
+  const trim=pick(['#287491','#24827e','#357981','#a04f3b','#26608a'])
+  const quad=(c,l,b,r,t,k=-B)=>poly(c,p(l,b,k),p(r,b,k),p(r,t,k),p(l,t,k))
+  const uAxis=x*cos(angle)+z*sin(angle), side=uAxis>0?-1:1
+  const dark=tint('#23425c'), white=tint('#fff4cf')
+  if(abs(uAxis)>A){
+    const g=(v,t)=>p(side*A,v,t)
+    poly(side<0?tint(plaster,1.03):tint('#83b2c4'),g(0,-B),g(0,B),g(h,B),g(h+rise,0),g(h,-B))
+    poly('#164d795e',g(h-.38,-B),g(h+rise-.29,0),g(h-.38,B),g(h,B),g(h+rise,0),g(h,-B))
+    for(const t of [-.88,.42]){
+      poly(dark,g(h-.45,t),g(h-.45,t+.44),g(h-1.37,t+.44),g(h-1.37,t))
+      line('#e5e1bd',q*.08,g(h-1.37,t-.08),g(h-1.37,t+.53))
+    }
+    dot(dark,...g(h+.17,0),q*.13)
   }
-  dot('#304a65',...p(corner,h+.2,0),.12*q,.13*q)
-  quad(color(plaster,wallLight,haze),-A,0,A,h)
-  quad(color('#baa594',.9,haze),-A,0,A,.19)
-  quad(color(plaster,.67,haze),-A,h-.21,A,h)
-  poly('#3d578331',p(-A,h-.14,-B),p(-A*.1,h-.14,-B),p(A*.8,0,-B),p(-A,0,-B))
-  const floors=max(1,round(h/1.85)),cols=max(2,round(w/1.4))
-  for(let row=0;row<floors;row++){
-    const v=.43+row*(h/floors)
+  const wall=tint(plaster,.97-.16*sin(angle))
+  quad(grad(p(0,h,-B)[1],p(0,0,-B)[1],[wall,wall,tint('#b2cbcb')]),-A,0,A,h)
+  quad('#44688268',-A,0,A,.22)
+  quad('#31558564',-A,h-.34,A,h)
+  quad('#44344498',-A,h-.22,A,h)
+  quad(white,-A,.22,-A+.07,h-.34)
+  quad('#36768a60',A-.09,0,A,h-.32)
+  // Window recesses, painted shutters, and the cool cast shadow below each sill.
+  const floors=max(1,round(h/1.95)), cols=max(2,round(w/1.45))
+  for(let j=shop?1:0;j<floors;j++){
     for(let i=0;i<cols;i++){
-      const u=-A+(i+.5)*w/cols
-      const base=row===0&&i===0?0:v
-      quad('#ebd3b1',u-.35,base-.04,u+.35,v+.99)
-      quad(color('#264766',1,haze),u-.28,base,u+.28,v+.91)
-      quad(color('#70afbb',1,haze),u-.225,base+.11,u+.21,v+.78)
-      quad(color('#244361',1,haze),u-.2,base+.18,u+.21,v+.52)
-      quad('#ffe6be',u-.02,base,u+.02,v+.91)
-      for(const s of [-1,1]) quad(trim,u+s*.29,base,u+s*.45,v+.9)
-      quad('#80564a',u-.36,base-.08,u+.36,base)
-      if(row&&rand()<.48) {
-        for(let j=0;j<10;j++) dot(pick(['#e65862','#f7999e','#43904f']),...p(u+rand(.61)-.3,base+rand(.12),-B),q*.068)
+      const u=-A+(i+.5)*w/cols, v=(j+.22)*h/floors
+      const top=min(v+1,h-.4), base=j||i?v:0
+      quad('#26567a55',u-.34,base-.17,u+.52,top-.13)
+      quad(tint('#ce9972'),u-.32,base-.03,u+.32,top+.07)
+      quad(dark,u-.28,base,u+.28,top)
+      quad(tint('#5cafbd'),u-.22,top-.53,u+.22,top-.15)
+      quad(white,u-.025,base,u+.025,top)
+      quad(white,u-.26,top-.56,u+.26,top-.51)
+      for(const s of [-1,1]){
+        quad(tint(trim),u+s*.3,base,u+s*.49,top)
+        quad(tint(trim,.67),u+s*.43,base,u+s*.49,top)
+      }
+      quad(white,u-.38,base-.055,u+.38,base+.025)
+      if(j&&rand()<.43){
+        quad('#964535',u-.36,base-.11,u+.36,base+.08,-B-.09)
+        quad('#f37b47',u-.39,base+.04,u+.39,base+.12,-B-.09)
+        for(let n=-1;n<=1;n++){
+          dot('#277551',...p(u+n*.22,base+.14,-B-.12),q*.16,q*.11)
+          dot(n?'#f95767':'#ffe9a8',...p(u+n*.21,base+.23,-B-.13),q*.08)
+        }
       }
     }
   }
-  if(shop) {
-    quad('#284563',-A+.17,.19,A-.17,1.18)
+  if(shop){
+    const cloth=pick([trim,'#ca4235','#168588','#df8130'])
+    quad(dark,-A+.17,0,A-.17,1.34)
+    for(let i=0;i<cols;i++){
+      const u=-A+(i+.5)*w/cols, s=.36*w/cols
+      quad('#42758b',u-s,.28,u+s,1.11)
+      poly('#8ad2d6aa',p(u-s,.38,-B),p(u-s,.86,-B),p(u+s,1.03,-B))
+      quad('#784137',u-s,.04,u+s,.3)
+      quad('#dc8853',u-s,.26,u+s,.34)
+    }
     for(let j=0;j<10;j++){
-      const l=-A+.04+j*(w-.08)/10,r=l+(w-.08)/10
-      const shade=j%2?'#fff4dc':trim
-      poly(shade,p(l,1.52,-B),p(r,1.52,-B),p(r,1.16,-B-.62),p(l,1.16,-B-.62))
-      quad(shade,l,1.16,r,1.04,-B-.62)
+      const l=-A+.06+j*(w-.12)/10,r=l+(w-.12)/10, c=j%2?'#fff5cb':cloth
+      poly(c,p(l,1.62,-B),p(r,1.62,-B),p(r,1.27,-B-.7),p(l,1.27,-B-.7))
+      quad(color(c,.75),l,1.12,r,1.27,-B-.7)
     }
   }
   const roof=(u,t)=>p(u,h+rise*(1-abs(t)/B),t)
-  poly(color(tile,.75,haze),roof(-A-.15,B+.23),roof(A+.15,B+.23),roof(A+.15,0),roof(-A-.15,0))
-  poly(color(tile,1,haze),roof(-A-.15,0),roof(A+.15,0),roof(A+.15,-B-.23),roof(-A-.15,-B-.23))
-  for(let i=1;i<9;i++) {
-    const b=-i*(B+.23)/9
-    line('#8b352c64',q*.035,roof(-A-.15,b),roof(A+.15,b))
-  }
-  for(let i=-A;i<=A;i+=.21) line('#ffbb7370',.032*q,roof(i,0),roof(i,-B-.23))
-  line('#8d3931',q*.11,roof(-A-.16,-B-.23),roof(A+.16,-B-.23))
-  line('#ff924b',q*.086,roof(-A-.14,0),roof(A+.17,0))
-  if(rand()<.78) {
-    const u=A*.55
-    quad('#fce0b5',u,h+rise*.68,u+.31,h+rise+.55,-.28)
-    quad('#a76144',u-.08,h+rise+.48,u+.39,h+rise+.61,-.28)
+  const L=-A-.17,R=A+.17,E=-B-.23
+  poly(tint(tile,.66),roof(L,-E),roof(R,-E),roof(R,0),roof(L,0))
+  poly(grad(roof(0,0)[1],roof(0,E)[1],[tint(tile,1.15),tint(tile),tint(tile,.84)]),
+       roof(L,0),roof(R,0),roof(R,E),roof(L,E))
+  for(let i=1;i<6;i++) line('#84233465',q*.046,roof(L,i*E/6),roof(R,i*E/6))
+  for(let i=L;i<R;i+=.24) line('#ffca7880',q*.047,roof(i,0),roof(i,E))
+  line(tint('#783237'),q*.125,roof(L,E),roof(R,E))
+  line(tint('#ffbd69'),q*.071,roof(L,0),roof(L,E),roof(R,E))
+  line(tint('#ffb557'),q*.105,roof(L,0),roof(R,0))
+  if(rand()<.65){
+    const u=A*.46,v=h+rise+.48
+    poly('#71344091',roof(u,-.36),roof(u+.42,-.36),roof(u+.86,-1),roof(u+.5,-1))
+    quad(white,u,v-.72,u+.33,v,-.36)
+    quad('#975d54',u+.22,v-.72,u+.33,v,-.36)
+    quad('#9d4234',u-.06,v-.03,u+.39,v+.11,-.36)
+    quad('#ffa458',u-.06,v+.09,u+.39,v+.15,-.36)
   }
 }
 
 function tower(x,y,z,r,h,light=false) {
-  const p=basis(x,y,z),q=F/z
-  function drum(bottom,top,r0,r1,c){
-    for(let i=0;i<24;i++){
-      const a=tau*i/24,b=tau*(i+1)/24
-      if(sin(a+.13)-x/z*cos(a+.13)>.1) continue
-      const sun=max(0,-cos(a)*.8-sin(a)*.59)
-      const shade=color(c,.65+.42*sun,.03)
-      poly(shade,p(cos(a)*r0,bottom,sin(a)*r0),p(cos(b)*r0,bottom,sin(b)*r0),
-        p(cos(b)*r1,top,sin(b)*r1),p(cos(a)*r1,top,sin(a)*r1))
+  const p=basis(x,y,z,-Math.atan2(x,z)), q=F/z
+  const ring=(a,v,k)=>p(cos(a)*r*k,v,sin(a)*r*k)
+  const ink='#243c59', cream='#fff9df'
+  // Faceted stone drums; the last facets pick up reflected light from the bay.
+  function drum(b,t,k,l,c,shade) {
+    poly(shade,p(-r*k,b,0),p(r*k,b,0),p(r*l,t,0),p(-r*l,t,0))
+    for(let i=0;i<14;i++){
+      const a=PI*(1+i/14), e=a+PI/14
+      const fill=i<2?color(c,1.1):i<7?c:i<9?color(c,.9):i<13?shade:color(shade,1.19)
+      poly(fill,ring(a,b,k),ring(e+.008,b,k),ring(e+.008,t,l),ring(a,t,l))
     }
   }
-  for(let i=0;i<5;i++) drum(i*h/5,(i+1)*h/5,r*(1-i*.063),r*(1-(i+1)*.063),
-    light&&i%2?'#ed5138':'#fff6de')
+  for(let i=0;i<5;i++){
+    const red=light&&i%2
+    drum(i*h/5,(i+1)*h/5,1-i*.063,1-(i+1)*.063,red?'#f44930':cream,red?'#a52d3c':'#84b9cd')
+  }
   for(let i=0;i<3;i++){
-    const y=h*(.14+i*.31)
-    poly('#224568',p(-r*.11,y,-r),p(r*.1,y,-r),p(r*.1,y+.61,-r),p(-r*.11,y+.61,-r))
+    const v=h*(.14+i*.31), d=-r*(.95-i*.1)
+    line('#b9937b',q*.34,p(-.16,v,d),p(-.16,v+.59,d))
+    line(ink,q*.23,p(-.16,v,d),p(-.16,v+.54,d))
+    line(cream,q*.09,p(-.38,v,d),p(.06,v,d))
   }
-  drum(h,h+.23,r*.98,r*.98,'#233c56')
-  drum(h+.23,h+1.35,r*.61,r*.61,light?'#68d2df':'#fff0bc')
-  for(let i=0;i<12;i++) {
-    const a=i*tau/12
-    const u=cos(a)*r,v=sin(a)*r
-    line('#243950',.055*q,p(u,h+.2,v),p(u,h+.78,v),p(cos(a+tau/12)*r,h+.78,sin(a+tau/12)*r))
-    line('#28435d',.085*q,p(u*.62,h+.22,v*.62),p(u*.62,h+1.36,v*.62))
+  drum(h-.4,h,.72,.8,'#b0b6bc','#4a779d')
+  drum(h,h+.2,.98,.98,'#75414a',ink)
+  drum(h+.2,h+.27,1,1,cream,'#7797af')
+  drum(h+.27,h+1.36,.58,.58,light?'#60cadc':'#e9af62','#195581')
+  const lamp=p(-r*.16,h+.9,-r*.61)
+  dot('#ffdb6c',...lamp,q*.28)
+  dot('#ffffe3',...lamp,q*.16)
+  for(let i=0;i<8;i++){
+    const a=PI*(1+i/8), b=a+PI/8
+    line(ink,q*.05,ring(a,h+.21,.95),ring(a,h+.73,.95),ring(b,h+.73,.95))
+    if(i%2===0)line(ink,q*.08,ring(a,h+.28,.61),ring(a,h+1.4,.61))
   }
-  drum(h+1.35,h+1.52,r*.76,r*.76,'#a7392e')
-  drum(h+1.52,h+2.2,r*.80,.009,'#e24628')
-  line('#414052',.04*q,p(0,h+2.18,0),p(0,h+2.8,0))
-  dot('#ffd889',...p(0,h+2.8,0),q*.08)
+  drum(h+1.35,h+1.5,.79,.79,'#93362d',ink)
+  drum(h+1.5,h+2.24,.8,.035,'#f04425','#852d3c')
+  line(ink,q*.055,p(0,h+2.2,0),p(0,h+2.91,0))
+  dot('#ffce70',...p(0,h+2.91,0),q*.09)
 }
 
-// Quay blocks are sorted individually so a receding street can curve uphill.
-function village() {
+// Always lay out every block first, so each depth pass sees the same streets.
+function village(first=0,last=6) {
   const queue=[]
   const add=(z,draw)=>queue.push({z,draw})
   for(let row=0;row<7;row++){
     let x=-46
-    const z=29+row*4.8
-    const edge=5-row*.86
+    const z=29+row*4.8, edge=5-row*.86
     while(x<edge){
-      const w=3+rand(2.15)
-      const a=x+w*.50
+      const w=3+rand(2.15), a=x+w*.5
       const y=.93+row*(1.18+max(0,1-abs(a+19)/24)*1.06)
-      const d=z+rand(1.0)
-      if(a<edge){
+      const d=z+rand(1), block=seed
+      if(a<edge&&row>=first&&row<=last&&P(a+w,0,d)[0]>-F*.13&&P(a-w,0,d)[0]<W+F*.13){
         add(d+.15,()=>{
+          seed=block
           const p=basis(a,0,d)
-          poly('#7a945d',p(-w*.66,0,-2),p(w*.66,0,-2),p(w*.66,y,-2),p(-w*.66,y,-2))
-          for(let j=0;j<4;j++)tree(a+rand(w)-w*.5,y-.65,d+1,2+rand(2.25),rand()<.25)
+          if(row)poly('#587f64',p(-w*.66,0,-2),p(w*.66,0,-2),p(w*.66,y,-2),p(-w*.66,y,-2))
+          line('#f3d99e',.09*F/d,p(-w*.66,y,-2),p(w*.66,y,-2))
+          for(let j=0;j<4;j++) tree(a+rand(w)-w*.5,y-.65,d+1,2+rand(2.25),rand()<.25)
           house(a,y,d,w-.16,3.2,2.6+rand(2.35),pick([.16,.23,-.15,-.34,.39]),row===0)
         })
-        add(d-1.9,()=>tree(a-w*.48,y-.22,d-1.75,1.38+rand(1.7),rand()<.5))
+        add(d-1.9,()=>{
+          seed=block^87351
+          tree(a-w*.48,y-.22,d-1.75,1.38+rand(1.7),rand()<.5)
+        })
       }
       x+=w
     }
   }
-  if(W/H<1.15) add(34,()=>tower(-.48,2.6,34,1.08,8.3))
-  else add(38,()=>tower(-8,5.25,38,1.25,7.9))
-  queue.sort((a,b)=>b.z-a.z).forEach(o=>o.draw())
-  const q=basis(0,0,25)
-  poly('#617a89',q(-35,0,0),q(5,0,0),q(5,.83,0),q(-35,.83,0))
-  poly('#f3daac',q(-35,.83,0),q(5,.83,0),q(5,.9,2.7),q(-35,.90,2.7))
-  for(let x=-30;x<5;x+=.77) {
-    line('#435c70',1,q(x,0,0),q(x,.83,0))
-    if(rand()<.36) line('#4a4545',.14*F/25,q(x,.85,0),q(x,1.08,0))
+  if(first<=2&&last>=2){
+    if(W/H<1.15) add(34,()=>tower(-.48,2.6,34,1.08,8.3))
+    else add(38,()=>tower(-8,5.25,38,1.25,7.9))
   }
-  line('#ffe0ad',F/145,q(-35,.75,0),q(5,.75,0))
-  for(let x=-27;x<5;x+=.94)line('#d4bb9a',.45*S,q(x,.84,0),q(x,.91,2))
+  const end=seed
+  queue.sort((a,b)=>b.z-a.z).forEach(o=>o.draw())
+  seed=end
+  if(first!==0)return
+  const q=basis(0,0,25), k=F/25
+  poly('#46657a',q(-35,0,0),q(5,0,0),q(5,.83,0),q(-35,.83,0))
+  if(!mirror)poly('#f4d29b',q(-35,.83,0),q(5,.83,0),q(5,.9,2.7),q(-35,.9,2.7))
+  for(let j=0;j<2;j++)for(let a=-32+j*.58;a<5;a+=1.16){
+    const b=.11+j*.32, r=min(a+1.12,5)
+    poly(pick(['#758e9f','#668697','#83a0a7','#609196']),q(a,b,0),q(r,b,0),q(r,b+.29,0),q(a,b+.29,0))
+  }
+  line('#ad8566',.14*k,q(-35,.75,0),q(5,.75,0))
+  line('#fff1be',.10*k,q(-35,.84,0),q(5,.84,0))
+  line('#89e6dc',.05*k,q(-35,.04,0),q(5,.04,0))
+  for(let x=-31;x<5;x+=1.27)line('#bf936a99',.025*k,q(x,.84,0),q(x,.91,2.6))
+  for(let x=-27;x<5;x+=3.4){
+    const b=q(x,.88,.16)
+    dot('#81594d91',b[0]+.2*k,b[1],.36*k,.065*k)
+    line('#28465a',.14*k,b,q(x,1.07,.16))
+    dot('#3a4953',...q(x,1.09,.16),.15*k,.07*k)
+    if(x<4){
+      const t=q(x+.75,.45,-.06)
+      dot('#203d54',...t,.27*k,.31*k)
+      dot('#6e8290',...t,.13*k,.16*k)
+      line('#f9cd7d',.035*k,q(x+.75,.9,0),q(x+.75,.68,-.08))
+    }
+  }
   for(let x=-24;x<5;x+=5.7) {
     const lamp=q(x,3.38,.6)
     const base=q(x,.84,.6)
+    poly('#61497660',base,q(x+.21,.84,.61),q(x+1.54,.85,1.45),q(x+1.2,.85,1.41))
     line('#374551',2*S,lamp,base)
     dot('#253e4e',...lamp,4*S,6*S)
     dot('#fff3b1',...lamp,2.4*S,3.8*S)
@@ -321,10 +412,11 @@ function village() {
       }
     }
   }
-  for(let n=0;n<4;n++)for(let j=0;j<17;j++) {
+  for(let n=0;n<4;n++)for(let j=0;j<7;j++) {
     const x=-17+6*n+rand(2)
     tree(x,.9,26,.31+rand(.4))
   }
+  for(let i=0;i<9;i++)tree(4.5+i*.17,.36,25.7,.72+rand(.73))
   for(let i=0;i<24;i++)rock(5+rand(1.5),0,27-rand(2.5),rand(.6)+.2)
 }
 
@@ -344,218 +436,491 @@ function headland() {
   for(let i=0;i<35;i++)rock(9.5+rand(1.6),0,23-rand(1.3),.25+rand(.58))
 }
 
-function boat(x,z,a,s,paint) {
-  const m=basis(x,0,z,a), q=F*s/z
-  const p=(u,v,w=0)=>m(s*u,s*v,s*w)
-  dot('#07375b40',...p(0,.0),q*2.39,q*.39)
-  function hull(y,r) {
-    return [[-2.95,.00],[-2.24,-.60],[-1.15,-.90],[1.9,-.82],[2.37,-.62],
-      [2.37,.62],[1.9,.82],[-1.15,.90],[-2.24,.60]].map(([u,v])=>
-        p(u*r,y+(max(0,-u-1.6)**2*.19+.07*u*u/7)*y,v*r))
+// Anchor each miniature on the perspective water plane. A long-lens local
+// projection keeps parallel deck edges nearly horizontal at the frame edges.
+function miniature(x,z,yaw,pitch) {
+  if(mirror)pitch=-pitch
+  const [cx,cy]=P(x,0,z),scale=F/z
+  const c=cos(yaw),s=sin(yaw),rise=sin(pitch),up=cos(pitch)
+  return (u,v,w)=>{
+    const lateral=u*c-w*s,forward=u*s+w*c
+    const k=scale/(1+(forward*up-v*rise)/(z*5))
+    return [cx+lateral*k,cy-(v*up+forward*rise)*k]
   }
-  const water=hull(0,.87), stripe=hull(.26,.94),trim=hull(.62,.99),deck=hull(.76,1)
-  for(let i=0;i<5;i++){
-    const j=i+1
-    poly('#1c3952',water[i],water[j],stripe[j],stripe[i])
-    poly(color(paint,1-i*.055),stripe[i],stripe[j],trim[j],trim[i])
-    poly('#fff5d7',trim[i],trim[j],deck[j],deck[i])
+}
+function boat(x,z,heading,s,paint,tender) {
+  const dir=heading<0?-1:1, q=F*s/z
+  const m=miniature(x,z,heading,.211)
+  const p=(u,v,w=0)=>m(dir*s*u,s*v,s*w)
+  const ink='#122e45',cream='#fff5db',sun='#ffe3a2'
+  const stroke=(c,n,...pts)=>line(c,q*n,...pts.map(t=>p(...t)))
+  const side=(c,l,r,b,t,w)=>poly(c,p(l,b,w),p(r,b,w),p(r,t,w),p(l,t,w))
+  const flat=(c,l,r,a,b,h)=>poly(c,p(l,h,a),p(r,h,a),p(r,h,b),p(l,h,b))
+  // Half-beam and sheer at each frame of an eight-metre fishing launch.
+  const frames=[[-4.15,0,1.46],[-3.94,.42,1.39],[-3.55,.81,1.30],[-2.94,1.11,1.19],
+    [-2.22,1.29,1.10],[-1.4,1.36,1.04],[0,1.38,1],[2.67,1.29,.98],[3.58,1.12,1],[3.81,.94,1.04]]
+  const edge=(u,w,h,f,sign,trim=0)=>p(u*(.88+.12*f),h*f,sign*(w*(.81+.19*f)-trim))
+  function ring(f,trim=0) {
+    const points=frames.map(([u,w,h])=>edge(u,w,h,f,1,trim))
+    for(const [u,w,h] of [...frames].reverse())points.push(edge(u,w,h,f,-1,trim))
+    return points
   }
-  poly('#d69d63',...deck)
-  poly('#80634d',...hull(.79,.89))
-  line('#eef9df',q*.045,...deck,deck[0])
-  for(let i=0;i<4;i++) {
-    const u=1.7-rand(.63)
-    poly('#d49654',p(u,.81,-.64),p(u+.38,.81,-.64),p(u+.38,1.12,-.64),p(u,1.12,-.64))
-    line('#79402b',q*.023,p(u,.94,-.64),p(u+.38,.94,-.64))
-  }
-  const pipe=(u,v,w,y)=>line('#eff8ed',q*.039,p(u,v,w),p(u,y,w))
-  poly('#b8d4cd',p(-.63,.76,-.6),p(-.63,.76,.6),p(-.47,2.03,.6),p(-.47,2.03,-.6))
-  poly('#fff3dc',p(-.63,.76,-.67),p(1.22,.76,-.67),p(1.22,2.03,-.67),p(-.47,2.03,-.67))
-  for(let j=0;j<3;j++){
-    const u=-.38+j*.5
-    poly('#1e5071',p(u,1.43,-.68),p(u+.4,1.43,-.68),p(u+.43,1.92,-.68),p(u+.03,1.92,-.68))
-    poly('#72c1d2',p(u+.06,1.61,-.68),p(u+.25,1.9,-.68),p(u+.35,1.9,-.68))
-  }
-  poly('#1d4c65',p(-.55,1.45,-.52),p(-.55,1.45,.52),p(-.48,1.94,.52),p(-.48,1.94,-.52))
-  poly(paint,p(-.7,2.06,-.81),p(1.45,2.06,-.81),p(1.45,2.06,.81),p(-.7,2.06,.81))
-  line('#fff6da',q*.07,p(-.7,2.09,-.81),p(1.45,2.09,-.81))
-  for(let i=-2;i<=2;i++){
-    const u=i*.81
-    pipe(u,.76,-.72,1.04)
-    if(i) {
-      dot('#152e45',...p(u,.62,-.90),q*.127,q*.178)
-      dot('#748084',...p(u,.62,-.91),q*.066,q*.094)
+  // Keep the cast shadow aligned with the keel at every heading.
+  if(!mirror)poly('#07264079',...ring(0).map(([x,y])=>[x+q*.28,y+q*.071]))
+  poly('#11445c',...ring(0))
+  for(let j=frames.length-2;j>=0;j--){
+    const a=frames[j],b=frames[j+1]
+    for(const sign of [1,-1]){
+      const strip=(f,g,c)=>poly(c,edge(...a,f,sign),edge(...b,f,sign),edge(...b,g,sign),edge(...a,g,sign))
+      strip(0,1,ink)
+      strip(.10,.91,color(paint,sign===1?.64:1.23-j*.06))
+      strip(.16,.22,'#83d4d3')
+      strip(.71,.89,cream)
+      strip(.79,.83,'#d45c35')
+      strip(.93,1,sun)
     }
   }
-  line('#fff8d8',q*.028,p(-2.8,1.24),p(-1.6,1.04,-.75),p(1.9,1.04,-.75))
-  line('#774b30',q*.078,p(-1,.79),p(-1,6.2))
-  line('#fff2b2',q*.023,p(-1.017,.79),p(-1.017,6.2))
-  line('#563d30',q*.074,p(-1.89,4.7),p(-.14,4.7))
-  curve('#20394e',q*.018,p(-1,6),p(-2.9,1.01),q*.54)
-  curve('#20394e',q*.018,p(-1,5.73),p(2.22,.76),q*.76)
-  line('#465154',q*.018,p(-1.85,4.7),p(-1,6),p(-.15,4.7))
-  line('#8f573b',q*.05,p(.83,2.07),p(.83,3.95))
-  line('#feefb2',q*.035,p(.83,3.9),p(.83,4.35))
-  line('#324967',q*.073,p(.55,3.57),p(1.08,3.57))
-  dot('#f3ebcf',...p(.83,4.35),q*.068)
-  poly('#d54e2c',p(.71,2.1),p(.71,2.39),p(1,2.39),p(1,2.1))
-  line('#1c3949',q*.09,p(.66,2.42),p(1.04,2.42))
-  for(let j=0;j<7;j++){
-    const u=j*.18-.53
-    line('#da9f66',q*.018,p(u,2.07,-.78),p(u,2.07,.78))
+  if(!mirror){
+    poly('#eeb16b',...ring(1))
+    poly('#654139',...ring(1,.12))
+    poly('#ad7046',...ring(1,.21))
+    for(let u=-2.9;u<3.54;u+=.28)stroke('#694c43',.018,[u,1.05,-.91],[u,1.05,.92])
+    line(cream,q*.056,...ring(1))
   }
-  poly('#ff5237',p(-1,6.19),p(-1,5.75),p(-.29,6.03))
-  dot('#ec5230',...p(.79,1.11,-.76),q*.21)
-  dot('#fff0cf',...p(.79,1.11,-.76),q*.119)
-  for(let i=0;i<38;i++) dot('#c4ffec',...p(rand(4.6)-2.32,.02,-.84-rand(.2)),q*rand(.16),q*.013)
+  function rail(d){
+    const posts=frames.filter((_,i)=>[0,2,4,5,6,7,9].includes(i))
+    for(const [u,w,h] of posts) stroke(cream,.036,[u,h,d*w],[u,h+.49,d*w])
+    line(cream,q*.04,...posts.map(([u,w,h])=>p(u,h+.49,w*d)))
+  }
+  if(!mirror)rail(1)
+  if(tender) {
+    if(mirror)return
+    // An open tender tied up below the village, without a wheelhouse.
+    for(const u of [-2.34,-1,.38,2.32]) flat(sun,u,u+.36,-1.07,1.07,1.13)
+    for(const u of [-1.94,.21])stroke('#ebcc8c',.11,[u,1.2,-.76],[u+1.4,1.2,.85])
+    stroke(ink,.36,[3.5,.8],[3.5,1.67])
+    stroke('#ce3728',.51,[3.5,1.63],[3.5,1.93])
+    return
+  }
+  // A shaded working deck, lobster pots and a coil of line in the stern.
+  if(!mirror)flat('#563b3d9c',-.95,2.27,-1.04,1,1.04)
+  for(const u of [1.7,2.53]){
+    side('#844527',u,u+.74,1.01,1.58,-.83)
+    if(!mirror)flat('#eeb55d',u,u+.74,-.83,.08,1.58)
+    for(let i=0;i<3;i++)stroke('#d07a38',.115,[u,1.1+i*.18,-.84],[u+.74,1.1+i*.18,-.84])
+    for(const x of [u+.08,u+.66])stroke(sun,.042,[x,1.03,-.85],[x,1.57,-.85])
+  }
+  for(let i=0;i<10;i++)dot(i%2?'#fa8734':'#ffe4a4',...p(1.9+.14*i,1.62+.06*sin(i),-.38),q*.091)
+  if(!mirror)for(let i=0;i<4;i++)dot(i%2?'#6b4627':'#f8cf7c',...p(-2.56,1.25),q*(.49-.084*i),q*(.26-.044*i))
+  // Wheelhouse. The bow windows and side glazing meet at a common post.
+  const front=(c,l,r,b,t)=>poly(c,p(-1.3,b,l),p(-1.3,b,r),p(-1.3,t,r),p(-1.3,t,l))
+  side('#ffe8ba',-1.3,1.27,1,2.9,-.94)
+  front('#a9cdcd',-.94,.94,1,2.9)
+  front('#5a829a',-.94,.94,2.59,2.9)
+  side('#b58560',-1.3,1.27,1,1.15,-.95)
+  side('#ad9584',-1.3,1.27,2.61,2.9,-.95)
+  for(const w of [-.84,.04]){
+    front(ink,w,w+.79,1.82,2.65)
+    front('#246589',w+.05,w+.74,1.9,2.61)
+    poly('#81cce2',p(-1.3,2.59,w+.05),p(-1.3,2.59,w+.54),p(-1.3,1.96,w+.05))
+    stroke(ink,.027,[-1.31,1.82,w+.47],[-1.31,2.31,w+.23])
+  }
+  for(const u of [-1.19,-.37,.45]){
+    side(ink,u,u+.73,1.9,2.67,-.95)
+    side('#225075',u+.05,u+.69,1.96,2.56,-.96)
+    poly('#55b8d2',p(u+.04,2.56,-.96),p(u+.45,2.56,-.96),p(u+.04,2.04,-.96))
+    stroke('#b7eff0',.041,[u+.18,2.01,-.96],[u+.6,2.52,-.96])
+  }
+  stroke('#a17156',.031,[.35,1.12,-.97],[.35,2.78,-.97],[1.2,2.78,-.97],[1.2,1.12,-.97])
+  stroke(ink,.062,[.9,1.67,-.98],[1.08,1.67,-.98])
+  flat(ink,-1.53,1.48,-1.12,1.12,2.86)
+  side(cream,-1.53,1.48,2.87,3.0,-1.12)
+  if(!mirror){
+    flat(paint,-1.53,1.48,-1.12,1.12,3)
+    for(let i=0;i<7;i++)stroke('#aff6ef90',.032,[-1.48,3.01,i*.34-1],[1.46,3.01,i*.34-1])
+  }
+  stroke('#fffad3',.068,[-1.53,3,1.12],[-1.53,3,-1.12],[1.48,3,-1.12])
+  // A short signal mast, a radar bar and stays fixed to the rail.
+  stroke(ink,.106,[-.37,3],[-.37,5.58])
+  stroke(sun,.047,[-.395,3],[-.395,5.58])
+  stroke(ink,.048,[-.37,4.14],[.81,3.05])
+  stroke(cream,.092,[-.37,4.35,-.67],[-.37,4.35,.67])
+  for(const d of [-1,1])dot(d===1?'#a2f7b2':'#ff5c3d',...p(-.37,4.44,d*.65),q*.091)
+  stroke(cream,.036,[.96,3],[.96,4.8])
+  stroke(ink,.061,[.96,3.66],[-.35,3.66])
+  stroke(cream,.124,[.31,3.74],[1.35,3.74])
+  for(const u of [-3.52,3.7])curve('#17374c',q*.018,p(-.37,5.13),p(u,u<0?1.76:1.51,.71),q*.31)
+  dot(cream,...p(-.37,5.6),q*.073)
+  poly('#ff4731',p(-.34,5.49),p(.41,5.35),p(.86,5.45),p(.59,5.22),p(.86,5.04),p(.32,4.94),p(-.34,5.08))
+  stroke(sun,.048,[-.31,5.46],[.41,5.32])
+  // Life ring, mooring cleats and rubber fenders.
+  const [cx,cy]=p(-.65,1.56,-1)
+  dot('#d8442b',cx,cy,q*.325,q*.335)
+  for(let i=0;i<4;i++){
+    const a=i*PI*.5+.74
+    line(cream,q*.105,[cx+cos(a)*q*.18,cy+sin(a)*q*.18],[cx+cos(a)*q*.29,cy+sin(a)*q*.29])
+  }
+  dot('#ffe9c5',cx,cy,q*.182)
+  rail(-1)
+  for(const i of [3,5,6,7]){
+    const [u,w,h]=frames[i]
+    stroke('#dca26a',.045,[u,h+.47,-w],[u,h*.74,-w-.08])
+    const [x,y]=p(u,h*.73,-w-.1)
+    dot('#0d2335',x,y,q*.161,q*.234)
+    dot('#526875',x-q*.018,y-q*.046,q*.103,q*.137)
+    dot('#102943',x,y,q*.079,q*.11)
+  }
+  if(mirror)return
+  for(let i=0;i<58;i++){
+    const [u,w]=frames[floor(rand(frames.length))]
+    dot('#c7ffecb8',...p(u*.9+rand(.66)-.33,0,-w*.85-rand(.28)),q*rand(.25),q*.022)
+  }
 }
 
+// The decking, beams, posts and bollards share a single 3D frame.
 function pier(x) {
-  const p=basis(x,0,12,-.5)
-  const q=F/12
-  poly('#493638',p(-2.1,.1,-1),p(7,.1,-1),p(7,.84,-1),p(-2.1,.84,-1))
-  poly('#795343',p(-2.1,.1,-1),p(-2.1,.1,1),p(-2.1,.84,1),p(-2.1,.84,-1))
-  for(let i=0;i<4;i++) {
-    const y=.22+i*.16
-    line('#7b5243',q*.034,p(-2.1,y,-1),p(4,y,-1))
-  }
-  for(let i=0;i<36;i++) {
-    const u=-2.1+i*.27
-    poly(pick(['#cb9261','#ddaa71','#c9905c','#edb97a']),p(u,.85,-1),p(u+.265,.85,-1),
-      p(u+.265,.85,1),p(u,.85,1))
-    line('#704c3c',q*.016,p(u,.85,-1),p(u,.85,1))
+  const z=11.65, p=miniature(x,z,-.235,.256),q=F/z,span=1.16,deck=.94
+  const plank=(c,u,v,a,b,y)=>poly(c,p(u,y,a),p(v,y,a),p(v,y,b),p(u,y,b))
+  function timber(u,w){
+    const x=p(u,0,w),top=p(u,1.67,w),s=(x[1]-top[1])/1.67
+    line('#2d2931',s*.268,x,top)
+    for(const [offset,color] of [[-.078,'#a35832'],[-.042,'#d79450'],[0,'#85402a'],[.085,'#674035']]){
+      line(color,s*.045,[x[0]+s*offset,x[1]],[top[0]+s*offset,top[1]])
+    }
     for(let k=0;k<4;k++){
-      const x=u+rand(.24),z=rand(1.5)-1
-      line('#86554460',q*.009,p(x,.85,z),p(x,.85,z+rand(.53)))
+      const y=top[1]+s*(.16+.046*k)
+      line(k===3?'#794023':'#ffe1a5',s*.041,[top[0]-.144*s,y],[top[0]+.144*s,y-.042*s])
+    }
+    dot('#ffc579',...top,s*.137,s*.064)
+    dot('#bb7745',...top,s*.091,s*.042)
+    dot('#fbc67b',...top,s*.073,s*.026)
+    dot('#c4faf0',...x,s*.27,s*.015)
+  }
+  const posts=[.12,1.9,3.68,5.46]
+  for(const u of posts)timber(u,span)
+  for(let i=1;i<posts.length;i++) {
+    curve('#885126',q*.059,p(posts[i-1],1.51,span),p(posts[i],1.51,span),q*.62)
+    curve('#ffda89',q*.03,p(posts[i-1],1.535,span),p(posts[i],1.535,span),q*.62)
+  }
+  for(let i=0;i<3;i++){
+    const y=deck-.16*i
+    const wood=['#865535','#543732','#302635'][i]
+    poly(wood,p(0,y,-span),p(6,y,-span),p(6,y-.164,-span),p(0,y-.164,-span))
+    poly('#85513c',p(0,y,span),p(0,y,-span),p(0,y-.16,-span),p(0,y-.16,span))
+    line('#301f29',.026*q,p(0,y,span),p(0,y,-span),p(6,y,-span))
+  }
+  if(mirror){
+    plank('#352735',0,6,-span,span,deck-.48)
+    for(const u of posts)timber(u,-span)
+    return
+  }
+  plank('#534036',0,6,-span,span,deck)
+  for(let i=0;i<20;i++){
+    const u=.3*i,v=u+.285
+    plank(pick(['#cc8753','#d29356','#f3ba6c','#ce874a','#efac67']),u,v,-span,span,deck)
+    for(let k=0;k<6;k++){
+      const x=u+rand(.28),w=rand(1.7)-span
+      line('#78422769',.013*q,p(x,deck,w),p(x+.014,deck,w+rand(.42)))
+    }
+    for(const w of [-.93,.91])dot('#493338',...p(u+.14,deck,w),q*.029,q*.024)
+    line('#ffdc8c',q*.025,p(u,deck,span),p(u,deck,-span),p(v,deck,-span))
+  }
+  for(const u of posts){
+    plank('#3a27354a',u-.065,u+.18,-span,span,deck)
+    dot('#38283964',...p(u,deck,.92),q*.23,q*.082)
+  }
+  // Wooden fish boxes with dark slats on the side facing the viewer.
+  for(const u of [1.12,2.06]){
+    const h=deck+.51
+    plank('#72413287',u,u+1.4,-.75,.33,deck)
+    poly('#bb7438',p(u,deck,-.34),p(u,deck,.42),p(u,h,.42),p(u,h,-.34))
+    poly('#713e2a',p(u,deck,-.34),p(u+.88,deck,-.34),p(u+.88,h,-.34),p(u,h,-.34))
+    plank('#f7b254',u,u+.88,-.34,.42,h)
+    plank('#814324',u+.055,u+.82,-.29,.36,h)
+    for(let k=0;k<4;k++){
+      const y=deck+.07+.12*k
+      line('#c4844d',q*.101,p(u,y,-.34),p(u+.87,y,-.34))
+      line('#efa45a',q*.101,p(u,y,-.34),p(u,y,.42))
+    }
+    for(const x of [u+.06,u+.8])line('#fac479',q*.065,p(x,deck,-.35),p(x,h,-.35))
+  }
+  for(let i=0;i<5;i++){
+    const r=.32-.05*i
+    const rope=Array.from({length:22},(_,j)=>p(.52+cos(.3*j)*r,deck+.02,sin(.3*j)*r))
+    line('#804829',q*.073,...rope)
+    line('#ffecaf',q*.04,...rope)
+  }
+  for(const u of posts) timber(u,-span)
+  for(let i=1;i<posts.length;i++){
+    curve('#543730',q*.064,p(posts[i-1],1.46,-span),p(posts[i],1.46,-span),q*.68)
+    curve('#f2b969',q*.041,p(posts[i-1],1.48,-span),p(posts[i],1.48,-span),q*.68)
+  }
+  const buoy=p(.77,.63,-1.26)
+  line('#86543b',q*.045,p(.73,.98,-span),buoy)
+  dot('#d63a21',...buoy,q*.21,q*.31)
+  dot('#ff8b30',buoy[0]-q*.061,buoy[1]-q*.032,q*.139,q*.243)
+  dot('#fff2c8',...buoy,q*.21,q*.061)
+  dot('#fffced',buoy[0]-q*.087,buoy[1]-q*.16,q*.046)
+  // A gull on the end piling gives the timber a visible scale.
+  const [gx,gy]=p(posts[0],1.67,span)
+  ctx.save()
+  ctx.translate(gx,gy)
+  ctx.scale(q,q)
+  ctx.fillStyle='#f78e2c'
+  for(const x of [-.075,.043])ctx.fillRect(x,-.164,.024,.161)
+  dot('#fdf7da',0,-.21,.225,.122)
+  poly('#192838',[0,-.27],[.38,-.246],[.22,-.18])
+  poly('#789cab',[-.12,-.27],[-.04,-.31],[.28,-.24],[.046,-.17])
+  dot('#fffde7',-.161,-.34,.092,.111)
+  poly('#f6ac24',[-.226,-.38],[-.391,-.34],[-.23,-.32])
+  dot('#132e3a',-.198,-.37,.016)
+  ctx.restore()
+}
+
+// Nearest branches frame the harbour. The leaves, blossom clusters and
+// their highlights share the same branches, even as the camera translates.
+function garden(right,near) {
+  ctx.save()
+  ctx.translate(right?W:0,H)
+  ctx.scale(right?-1:1,1)
+  const width=min(F*.36,W*.30), height=F*(right?.139:.226)
+  const flowers=['#ab2448','#e8435c','#ff7482','#ffc08c','#fff1c8']
+  const leaves=near?['#071e34','#0b3541','#175757','#54813c','#adb834']:
+    ['#102540','#104855','#01745b','#639a37','#c1da50']
+  function leaf(x,y,r,angle,tone) {
+    const u=r*cos(angle),v=r*sin(angle)
+    const a=[x,y],b=[x+u*.55-v*.27,y+v*.55+u*.27],c=[x+u,y+v],d=[x+u*.41+v*.22,y+v*.41-u*.22]
+    poly(leaves[tone],a,b,c,d)
+    poly(leaves[min(4,tone+1)],a,c,d)
+  }
+  for(let i=0;i<64;i++) {
+    const d=rand(),x=(d-.11)*width,y=-(.28+rand(.76))*(1-d*.86)*height
+    const r=F*(.014+rand(.031)),shade=near?0:1
+    curve('#172d38',r*.16,[x-r,r],[x,y],-r*.63)
+    for(let j=0;j<22;j++){
+      const a=rand(tau),m=rand()
+      leaf(x+r*m*cos(a),y+r*m*sin(a),r*(.42+rand(.73)),a,shade+floor(rand(2))+(sin(a)<-.56?1:0))
+    }
+    if(i%3===0){
+      for(let j=0;j<18;j++){
+        const a=rand(tau),px=x+cos(a)*rand(r*.91),py=y-r+sin(a)*rand(r*.8)
+        const k=floor(rand(2))+(py<y-r?1:0),s=F*(.003+rand(.006))
+        for(let n=0;n<5;n++)dot(flowers[k+(n>2?1:0)],px+s*cos(n*1.257),py+s*sin(n*1.257),s*.88,s*.72)
+        dot('#ffde58',px,py,s*.45)
+      }
     }
   }
-  for(const side of [1,-1]) {
-    let last
-    for(let j=0;j<5;j++){
-      const u=-2+j*2
-      const t=p(u,1.5,side*1.02),b=p(u,side===1?.85:0,side*1.02)
-      if(last) curve('#dca55e',q*.049,last,t,q*.56)
-      line('#59372f',q*.248,t,b)
-      line('#a46e46',q*.09,[t[0]-q*.065,t[1]],[b[0]-q*.065,b[1]])
-      for(let k=0;k<4;k++)line('#eed0a0',q*.038,p(u-.14,1.31+.04*k,side*1.02),p(u+.14,1.31+.04*k,side*1.02))
-      dot('#ffdca2',...t,q*.128,q*.054)
-      dot('#a56d45',...t,q*.076,q*.026)
-      last=t
+  ctx.restore()
+}
+function canopy() {
+  const end=min(W*.28,F*.46)
+  curve('#2c3030',F*.017,[-F*.1,F*.15],[end,-.05*F],-F*.13)
+  for(let i=0;i<30;i++){
+    const t=rand(),x=end*(t-.12),y=F*(.14*(1-t)**2-.05+rand(.056))
+    curve('#273e32',S*3,[x-F*.06,-8],[x,y],-8*S)
+    for(let j=0;j<28;j++){
+      const a=rand(tau),r=rand(F*.057)
+      const u=x+cos(a)*r,v=y+sin(a)*r,k=F*(.006+rand(.031))
+      const shade=pick(['#0d3542','#16423c','#2e7137','#899f31','#d6d13c'])
+      poly(shade,[u,v],[u+k*.6,v+k*.14],[u+k,v+k],[u+k*.23,v+k*.62])
     }
-  }
-  for(let j=0;j<3;j++){
-    const u=1.12+j*.83,v=.85+(j===1?.12:0)
-    poly('#a8622c',p(u,v,-.69),p(u+.78,v,-.69),p(u+.78,v+.55,-.69),p(u,v+.55,-.69))
-    poly('#ffc375',p(u,v+.55,-.69),p(u+.78,v+.55,-.69),p(u+.78,v+.55,.05),p(u,v+.55,.05))
-    for(let k=0;k<4;k++)line('#704533',q*.02,p(u,v+.12*k,-.69),p(u+.77,v+.12*k,-.69))
-    for(const xx of [u+.07,u+.70])line('#f3a755',q*.063,p(xx,v,-.69),p(xx,v+.55,-.69))
   }
 }
 
-// Cache static geometry in depth planes. Boat bobbing and camera displacement
-// use the plane's distance, and the same transform is mirrored into the bay.
-function plane(z,draw,bob=0) {
-  const depth=P(0,0,z)[1]
-  const h=z<=12 ? H : min(H,round(depth+F*.09))
-  ctx=surface(W,h)
+// Each surface is cropped to its subject with a margin for camera travel.
+// Blur the layer once before compositing, so light spills around silhouettes
+// without defocusing the subject in front of them.
+function plane(z,draw,blur,bounds,bob=0,reflect=true) {
+  const startSeed=seed
+  const radius=depth*.01*S*blur
+  const margin=Math.ceil(F*.58/z+radius*3+3)
+  const x=floor(max(0,bounds[0])-margin), y=floor(max(0,bounds[1])-margin)
+  const w=Math.ceil(min(W,bounds[2])-x+margin),h=Math.ceil(min(H,bounds[3])-y+margin)
+  if(w<=0 || h<=0)return
+  ctx=surface(w,h)
+  ctx.translate(-x,-y)
   ctx.lineJoin='round'
   ctx.lineCap='round'
   draw()
-  planes.push({z,canvas:ctx.canvas,depth,bob})
+  let canvas=ctx.canvas
+  if(radius>.3){
+    const lens=surface(w,h)
+    lens.filter='blur('+radius+'px)'
+    lens.drawImage(canvas,0,0)
+    canvas=lens.canvas
+  }
+  // Re-project geometry from below the water. At height zero a point and
+  // its reflection coincide for every z, including the pier legs.
+  let reflected
+  if(reflect){
+    const endSeed=seed
+    seed=startSeed
+    mirror=true
+    ctx=surface(Math.ceil(w/2),Math.ceil((H-Y)/2))
+    ctx.setTransform(.5,0,0,-.5,-x*.5,Y*.5)
+    ctx.lineJoin='round'
+    draw()
+    reflected=ctx.canvas
+    mirror=false
+    seed=endSeed
+  }
+  planes.push({z,x,y,canvas,bob,reflected})
+}
+function boatLayer(x,z,angle,size,paint,blur,bob,tender=false){
+  const [u,v]=P(x,0,z),r=F*size/z
+  plane(z,()=>boat(x,z,angle,size,paint,tender),blur,[u-6.5*r,v-7*r,u+6.5*r,v+2.8*r],bob)
+}
+function glow(x,y,r,inner,outer) {
+  const g=ctx.createRadialGradient(x,y,0,x,y,r)
+  g.addColorStop(0,inner)
+  g.addColorStop(1,outer)
+  dot(g,x,y,r)
+}
+function sunAndShade() {
+  // A warm rim along the sunlit roofs and cool shadow at the edge of the lens.
+  const x=X+F*.225
+  glow(x,Y-F*.08,F*.42,'#fffbd270','#fff7a800')
+  glow(X-F*.49,Y-F*.17,F*.42,'#ffe19445','#ffc96300')
+  ctx.save()
+  ctx.translate(W*.5,H*.46)
+  ctx.scale(W,H)
+  const g=ctx.createRadialGradient(0,0,.32,0,0,.72)
+  g.addColorStop(0,'#00173800')
+  g.addColorStop(.64,'#001b3840')
+  g.addColorStop(1,'#050f26b0')
+  ctx.fillStyle=g
+  ctx.fillRect(-.5,-.46,1,1)
+  ctx.restore()
 }
 function resize() {
-  const scale=min(devicePixelRatio||1,sqrt(2000000/max(1,innerWidth*innerHeight)))
+  // A small internal pixel grid gives the miniatures crisp stepped contours.
+  const scale=min(max(devicePixelRatio||1,800/max(innerWidth,innerHeight,1)),
+    sqrt(1050000/max(1,innerWidth*innerHeight)),2100/max(innerWidth,innerHeight,1))
   W=view.canvas.width=max(2,round(innerWidth*scale))
   H=view.canvas.height=max(2,round(innerHeight*scale))
   X=W*.5
   Y=round(H*.335)
-  // Fit both landmarks on portrait screens; extend the harbor on ultrawide.
   F=min(H*1.05,max(H*.77,W*.525))
   X-=max(0,F*.52-W*.32)
   S=F/940
   seed=2749
   planes=[]
-  sky=surface()
-  sea=surface()
-  reflection=surface()
-  background()
-  plane(25,village)
-  plane(22,headland)
-  plane(22,()=>boat(-10.6,22,.1,.53,'#2083b7'),.045)
-  plane(20,()=>boat(2.25,20,.19,.42,'#ed4b35'),.04)
-  plane(16,()=>boat(5.4,16,-.17,.63,'#206488'),.036)
-  const narrow=W/H<1.15
-  plane(narrow?12:14,()=>boat((W*.34-X)*(narrow?12:14)/F,narrow?12:14,.34,
-    narrow?.74:1.08,'#1886b5'),.05)
-  plane(12,()=>pier((W*.82-X)*12/F))
-  plane(10.5,()=>{
-    for(let i=0;i<65;i++)rock(-7-rand(5),0,11+rand(2),.36+rand(.94))
-    for(let i=0;i<32;i++)tree(-7-rand(5),0,10.5,.5+rand(1.6))
-    for(let i=0;i<38;i++)tree(-6.1-rand(5),-.29,9,.62+rand(1.0))
-    for(let i=0;i<140;i++){
-      const [x,y]=P(-6.75-rand(2.8),.05+rand(1.35),9.3)
-      const r=(.82+rand(2.2))*S
-      const c=pick(['#fff0c4','#fb7096','#dc385e','#ffaf5f'])
-      for(let n=0;n<5;n++)dot(c,x+r*cos(tau*n/5),y+r*sin(tau*n/5),r*.86)
-      dot('#ffcc61',x,y,r*.54)
-    }
-  })
+  reflection=surface(Math.ceil(W/2),Math.ceil((H-Y)/2))
+  plane(120,background,4.6,[0,0,W,Y+14],0,false)
+  sea=surface(W,H-Y)
+  ctx=sea
+  ctx.translate(0,-Y)
+  bay()
+  for(const [row,end,z,blur] of [[4,6,53,2.5],[1,3,37,1.15],[0,0,25,0]]) {
+    seed=3021
+    plane(z,()=>village(row,end),blur,[0,0,X+F*.34,Y+F*.37])
+  }
+  seed=9031
+  plane(22,headland,.54,[X+F*.32,0,W,Y+F*.40])
+  const narrow=W/H<1.15,z=narrow?12:14
+  if(!narrow)boatLayer(-10.6,22,-.23,.39,'#2083b7',.65,.045)
+  boatLayer(2.25,20,.26,.27,'#ed4b35',.35,.04,true)
+  boatLayer(narrow?6.1:5.15,16,-.23,narrow?.32:.457,'#206488',0,.036)
+  boatLayer((W*(narrow?.39:.326)-X)*z/F,z,.185,min(.80,.81*W/F),'#147eb1',0,.05)
+  plane(11.65,()=>pier((W*(narrow?.855:.78)-X)*11.65/F),1.38,[W*.77-F*.18,Y+F*.26,W,H])
+  plane(7.1,()=>garden(false,false),2.4,[0,H-F*.35,W*.42,H],0,false)
+  plane(4.5,canopy,6,[0,0,W*.38,F*.27],0,false)
+  plane(4.2,()=>{
+    ctx.save()
+    ctx.translate(-F*.038,F*.089)
+    garden(false,true)
+    ctx.restore()
+    ctx.translate(F*.095,F*.06)
+    garden(true,true)
+  },7.5,[0,H-F*.27,W,H],0,false)
+  lighting=surface()
+  ctx=lighting
+  sunAndShade()
+  paint()
 }
-
 function gulls(t) {
-  for(let i=0;i<8;i++){
+  for(let i=0;i<7;i++){
     const u=(.57+i*.037+t*.016)%1.32-.16
-    const x=W*u,y=H*(.166+.068*sin(i*4)+.011*cos(t+i*1.4))
-    const r=F*(.009+.004*cos(i*21)),flap=(sin(t*3.42+i*1.78)-.5)*r*.28
+    const x=W*u,y=H*(.134+.065*sin(i*4)+.011*cos(t+i*1.4))
+    const r=F*(.01+.005*cos(i*21)),flap=(sin(t*3.42+i*1.78)-.5)*r*.36
     const a=[x-r,y+flap],b=[x,y],c=[x+r,y+flap-r*.19]
-    curve('#224a71',r*.17,a,b,-r*.36)
-    curve('#224a71',r*.17,b,c,-r*.31)
-    curve('#fff8df',r*.11,a,b,-r*.46)
-    curve('#fff8df',r*.11,b,c,-r*.41)
+    curve('#224a71',r*.19,a,b,-r*.36)
+    curve('#224a71',r*.19,b,c,-r*.31)
+    curve('#fff8df',r*.13,a,b,-r*.46)
+    curve('#fff8df',r*.13,b,c,-r*.41)
   }
 }
-let last=0,t=0
+function shimmer(t){
+  ctx=view
+  for(let i=0;i<480;i++){
+    const d=(i*.618)%1
+    const x=(i%3 ? X+F*(.278+(.04+.32*d)*sin(i*97.13)):W*(.5+.5*sin(i*179)))+F*.005*sin(t+i)
+    const y=Y+(H-Y)*d
+    const k=max(0,sin(t*1.66+579*i))**5
+    if(k<.035 || x<0 || x>W)continue
+    const r=k*(.002+.011*d)*F
+    dot('#fffce4',x,y,r,S*(.57+1.12*d)*k)
+    if(k>.65&&i%5===0){
+      dot('#fffcd3',x,y,r*.13,r*.71)
+      dot('#fff6a328',x,y,r*1.35)
+      dot('#fff8b634',x,y,r*.84)
+    }
+  }
+}
+let last=0,t=0,pending=0
 function animate(now) {
   requestAnimationFrame(animate)
-  if(document.hidden||now-last<47) return
+  if(!planes||document.hidden||now-last<47) return
   t+=min(90,now-last)*.001
   last=now
-  view.drawImage(sky.canvas,0,0)
-  view.drawImage(sea.canvas,0,0)
-  reflection.clearRect(0,Y,W,H-Y)
-  const camera=.11*sin(t*.23),rise=.035*cos(t*.32)
-  for(const obj of planes) {
-    obj.dx=-F*camera/obj.z
-    obj.dy=F*(rise+obj.bob*sin(t*1.5+obj.z))/obj.z
-    reflection.setTransform(1,0,0,-.82,obj.dx,1.82*obj.depth+obj.dy)
-    reflection.drawImage(obj.canvas,0,0)
-  }
-  reflection.resetTransform()
+  paint()
+}
+function paint(){
+  const camera=.005*parallax*sin(t*.24),rise=.00072*parallax*cos(t*.32)
   const dh=H-Y
-  for(let row=0;row<220;row++){
-    const d=row/220,y=Y+floor(dh*d),h=Y+floor(dh*(row+1)/220)-y
-    if(!h) continue
-    const dx=F*(.0004+.0044*d)*(sin(row*1.71+t*2.2)+sin(row*.23-t)+.75*cos(row*2.5+t*.8))
-    const dy=round(3*S*d*sin(row*.49+t))
-    view.globalAlpha=.54-.27*d
-    view.drawImage(reflection.canvas,0,y+dy,W,h,dx,y,W,h)
+  reflection.clearRect(0,0,W,dh)
+  for(const obj of planes) {
+    obj.dx=obj.x-F*camera/obj.z
+    obj.dy=obj.y+F*(rise+obj.bob*sin(t*1.5+obj.z))/obj.z
+    if(obj.reflected)reflection.drawImage(obj.reflected,obj.dx*.5,(obj.dy-obj.y)*.5)
+  }
+  view.drawImage(planes[0].canvas,planes[0].dx,planes[0].dy)
+  view.drawImage(sea.canvas,0,Y)
+  const rows=min(dh,195)
+  for(let row=0;row<rows;row++){
+    const d=row/rows,y=floor(dh*d),h=floor(dh*(row+1)/rows)-y
+    const dx=F*(.0004+.0036*d)*(sin(row*1.71+t*2.2)+sin(row*.23-t)+.75*cos(row*2.5+t*.8))
+    const dy=S*(.24+2*d)*sin(row*.49+t)
+    view.globalAlpha=.55-.095*d+.055*cos(row*2.6+t)
+    view.drawImage(reflection.canvas,0,(y+dy)*.5,W*.5,h*.5,dx,Y+y,W,h)
   }
   view.globalAlpha=1
-  ctx=view
-  for(let i=0;i<310;i++){
-    const d=(i*.618)%1,x=(.5+.5*sin(i*197.43)+.002*sin(t+i))*W
-    const y=Y+dh*d
-    const k=max(0,sin(t*1.6+579*i))**4
-    if(k<.05)continue
-    if(y<H*.61 && (x<X+F*.25||x>X+F*.38))continue
-    dot('#e1fff9',x,y,k*(.001+.008*d)*F,S*.87*k)
+  shimmer(t)
+  for(let i=1;i<planes.length;i++){
+    const obj=planes[i]
+    view.drawImage(obj.canvas,obj.dx,obj.dy)
   }
-  for(const obj of planes) view.drawImage(obj.canvas,obj.dx,obj.dy)
   gulls(t)
+  view.drawImage(lighting.canvas,0,0)
 }
-window.addEventListener('resize',resize)
-// Wait for the embedded viewport to have a size before building cached layers.
-requestAnimationFrame(resize)
+let lensTimer
+function rebuild(){
+  clearTimeout(lensTimer)
+  cancelAnimationFrame(pending)
+  pending=requestAnimationFrame(resize)
+}
+window.addEventListener('wallitor:params',({detail})=>{
+  if(Number.isFinite(detail?.parallax))parallax=max(0,min(100,detail.parallax))
+  const value=Number.isFinite(detail?.depth)?max(0,min(100,detail.depth)):68
+  if(value!==depth){
+    depth=value
+    clearTimeout(lensTimer)
+    if(planes)lensTimer=setTimeout(rebuild,140)
+    else rebuild()
+  }
+})
+window.addEventListener('resize',rebuild)
+rebuild()
 requestAnimationFrame(animate)
 </script>
 </body>

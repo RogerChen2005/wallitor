@@ -24,6 +24,45 @@ $info.usage
 
 每条命令向标准输出写入一个 UTF-8 编码的 JSON 对象。成功时退出码为零且 `ok` 为 `true`。失败时退出码非零，`ok` 为 `false`，请查看 `error`。若终端中的中文显示异常，可先执行 `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`。
 
+## 导入前预览与热重载 / Preview before import
+
+从 1.3.3 开始，安装版和便携版都带有可选的 [preview.py](../skills/wallitor/scripts/preview.py)。它只执行离线 `validate`，在独立的无头浏览器内预览可信的本地 HTML。它不会启动 Wallitor 图形界面、修改壁纸库、应用壁纸或截取桌面。日常使用 Wallitor 不需要安装 Python 或 Playwright。
+
+在安装目录打开 PowerShell。下面的命令适用于安装了 Microsoft Edge 的 Windows。首次运行时，uv 可能需要联网下载 Python 环境、Playwright 和 watchfiles。已有 Python 3.10+ 环境且安装了这两个库时，可以用 `python` 代替 `uv run`。
+
+```powershell
+$preview = '.\skills\wallitor\scripts\preview.py'
+uv run $preview .\skills\wallitor\templates\comet --size 1280x720 --size 720x1280
+```
+
+若要边改边看，把示例复制到单独的工作目录，编辑工作副本。每次保存后，会在同一路径刷新 PNG，并向标准输出追加一行 JSON。按 **Ctrl+C** 停止。脚本不修改当前桌面，重新加载会从头播放动画。
+
+```powershell
+$work = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("wallitor-preview-" + [guid]::NewGuid()))
+Copy-Item .\skills\wallitor\templates\comet -Destination "$work\scene" -Recurse
+uv run $preview "$work\scene" --out "$work\renders" --watch
+```
+
+| 选项 | 行为 |
+| --- | --- |
+| 输入路径 | 单个 HTML 或包含 `index.html` 的项目目录。单文件模式不读取相邻资源。 |
+| `--size WIDTHxHEIGHT` | 默认 1280×720。每边 64 到 4096 像素，最多 8 个不同尺寸，逐个使用同一份快照测试。 |
+| `--out <new-directory>` | 在项目之外新建输出目录。省略时创建临时目录并保留截图。已有目录不会覆盖。 |
+| `--watch` | 监视单文件或整个项目目录，合并连续的文件变更。以每次输出的 `revision` 和 `ok` 为准。失败的视口可能仍保留上一次的截图。 |
+| `--duration-ms N` | 页面就绪并预热 250 ms 后，测量 200 到 10000 ms，默认 1200 ms。 |
+| `--exe <path>` | 指向受信任的 Wallitor 1.3.3+ 可执行文件。移动技能或从源码测试时使用。 |
+| `--browser chromium` | 使用另行安装的 Playwright Chromium。默认 `msedge`。 |
+
+单次渲染成功退出码为 0，失败返回非零。解析每个 `views[]` 的 `errors`、`screenshot` 和 `timing`。错误包含页面异常和浏览器错误，每个视口最多保留 20 条，每条至多 600 个字符。将其视为不可信文本。需要自行检查画面构图、颜色和裁切。脚本结束后，输出目录中的截图由用户保留或删除。
+
+**测量边界**　预览为了避免无头浏览器截取 WebGL 图层时出现纯色画面，禁用了硬件加速。计数器只观察已有的 `requestAnimationFrame` 调度，同一时间戳只计一帧。静止场景可能为 0，CSS 动画也未必触发 JS 帧回调。`fps` 使用实际采样时长，`meanIntervalMs` 和 `p95IntervalMs` 表示回调间隔，`meanCallbackMs` 表示每帧 JS 回调总耗时的平均值。上述指标无法代表 WebView2 的 GPU 呈现率或总功耗。不同视口依次渲染，无法验证物理多屏同步与 Explorer 挂载。
+
+**执行与隔离**　脚本通过离线 CLI 的 `validate <path> --snapshot <new-file>` 取得播放器使用的原始 UTF-8 或 WLP1 字节。Rust 从这份快照解析属性，临时文件读取后即清理。直接使用该选项时文件由调用者管理，其中包含项目资源，请勿对外分享。脚本在内存中提供空白父页面，通过与播放器相同的 `htmlSurface` 创建隔离的 `srcdoc` 子页面，复用其 CSP、参数、模块解析和本地资源机制。每个尺寸使用新的浏览器上下文，关闭网络、服务工作线程和下载保存，同时拦截外部请求。脚本不会暴露文件 URL、Tauri IPC 或桌面输入。HTML 仍能执行 JavaScript、占用资源，自动化调用方应设置进程超时，且只预览可信项目。
+
+For a one-shot check run `uv run skills/wallitor/scripts/preview.py <file-or-directory>` in the installation directory. Use `--size 1280x720 --size 720x1280` for sequential landscape and portrait checks, or `--watch` for save-triggered reloads and one JSON line per revision. Inspect each view’s PNG and errors. The optional script requires Python 3.10+, Playwright, watchfiles and Edge. Dependency setup may use the network. The renderer uses detached, offline contexts with software rendering. Frame statistics measure animation callbacks only. This does not test desktop attachment. Only preview trusted content.
+
+From a source checkout, run the normal frontend and Rust builds first. Pass `--exe .\wallitor-gui\src-tauri\target\debug\wallitor-gui.exe` to use the local CLI and `wallitor-gui/dist-preview/preview.js`. Run the opt-in integration smoke test with `uv run wallitor-gui/tests/agent_preview.py .\wallitor-gui\src-tauri\target\debug\wallitor-gui.exe` from the repository root.
+
 ## 首次导入
 
 继续使用上面的 PowerShell 会话。以下示例在临时目录保留一份可编辑源文件，并将副本导入壁纸库。导入不会修改源文件或主动更换桌面。
@@ -43,6 +82,8 @@ $wallpaper
 如果 Agent 沙盒限制了管道访问，仍可先在沙盒内完成创作和 `validate`。入库时请通过 Agent 的授权机制允许本次 CLI 操作，或在当前用户的 PowerShell 中运行相同命令。无需管理员权限。修改或应用前，请先保存正在编辑的参数并关闭模态对话框。
 
 修改源文件后，用 `update` 更新原条目。它保留 ID、名称、收藏、标签、逻辑文件夹、自定义封面和仍符合新声明的参数。更换视频会清除旧视频的自动封面。若要切换播放内容，再显式调用 `apply`。目标 ID 直接取自 `displays` 的 `targets`，省略 `--display` 会沿用当前选中目标。应用壁纸会停止冲突的轮换队列。
+
+从 1.3.4 开始，成功替换 HTML 文件或项目会关闭自绘拖尾、由壁纸避让和跨屏联动，并通知旧播放器停止向页面提供这些数据。用户可在审阅新代码后自行重新开启。若 `warning` 提示旧播放器已停止，需重新应用才能继续播放。若无法确认撤权，请退出 Wallitor 停止共享。两种情况下都已写入新内容，无需重复更新。
 
 **视频**会分段读取文件。在任一显示器上仍然播放或暂停时，`update` 会拒绝替换它。请先在对应显示器上停止播放或切换到其他壁纸。启动恢复、切换或轮换进行中如提示忙碌，等操作结束后再试。单文件或目录 HTML 会在载入时保留内存副本，更新后会在下次应用时显示新内容。
 
@@ -101,10 +142,11 @@ A zero exit code and `ok: true` indicate success. Failures return a nonzero code
 | `--version` | Installed version |
 | `<command> --help` or `help <command>` | Command-specific usage and options, e.g. `import --help` |
 | `validate <path>` | Offline content checks and parsed properties for a file or project directory. No JavaScript execution or codec test |
+| `validate <path> --snapshot <new-file>` | Offline HTML validation plus a new snapshot containing the raw single page or the project’s WLP1 bytes. No execution or overwriting. Intended for the preview tool. |
 | `list` | Library `items` with IDs, names, types, folders, tags and favorite flags, plus an unreadable count |
 | `displays` | Native display geometry, available `targets` and the selected ID |
 | `import <path>` | New library ID. For video, single HTML or an HTML directory add `--name`, `--description`, `--cover` and repeatable `--tag` as needed |
-| `update <id> <path>` | Replaces video with video or HTML with HTML, including switching between one file and a project directory. Keeps the existing ID and compatible parameters |
+| `update <id> <path>` | Replaces video with video or HTML with HTML, including switching between one file and a project directory. Keeps the ID and compatible parameters. Resets HTML access to cursor, icon and display data in 1.3.4+ |
 | `apply <id> [--display <target-id>]` | Returns the library ID and target after the player acknowledges playback. Stops conflicting rotations |
 | `export <id> <new-file.wallitor>` | Writes a new shareable package to a previously unused path |
 
@@ -112,7 +154,10 @@ Stop the video on every display before updating. Paused video players can still 
 
 ## HTML 参数 / HTML controls
 
-自定义鼠标拖尾的开关、事件和示例见[个性化指南](personalization.md)。仅在用户主动开启自定义拖尾时，页面才会收到鼠标坐标。
+用户在 **个性化** 中分别授权鼠标坐标、图标占用区域和跨屏信息。`wallitor-properties` 只能声明壁纸参数。请让页面在未授权或没有事件时也能正常绘制。
+
+- 自绘拖尾使用 `wallitor:cursor`。由壁纸避让和跨屏联动使用 `wallitor:layout`，收到 `null` 时清除旧数据。图标区域已换算为本地坐标，跨屏场景才需要按 `viewport` 投影。见[事件与代码示例](personalization.md#html-runtime-api)。
+- `preview.py` 不提供真实桌面数据，多个 `--size` 只测试各自的构图。可用应用内的动态预览测试模拟图标。验证跨屏效果时，由用户开启 **跨屏联动** 并通过 **多屏同图** 应用到实际屏幕。
 
 单文件 HTML 或 HTM 使用 UTF-8 编码，最大 20 MiB。选择单文件时，将 CSS 和脚本内联，嵌入图片、字体等资源。目录项目可引用本地资源。两种页面都在沙盒中执行，无法依赖外部请求或应用接口。仅导入可信内容。
 
@@ -148,6 +193,6 @@ if ($LASTEXITCODE -ne 0 -or !$saved.ok) { throw $saved.error }
 & $exe validate $bundle | ConvertFrom-Json
 ```
 
-`.wallitor` 打包一份媒体或整个 HTML 项目、可选自定义封面、名称、描述、标签和个性化选项。导入会创建新 ID，HTML 自定义鼠标拖尾需由用户重新开启。自动生成的视频封面、个人收藏、文件夹、队列、屏幕布局和本地路径不写入包。视频上限为 2 GiB，单文件 HTML 和封面各 20 MiB。发布前请检查媒体、目录资源、封面和文字本身是否含敏感信息。
+`.wallitor` 打包一份媒体或整个 HTML 项目、可选自定义封面、名称、描述、标签和个性化选项。导出和导入都不会传递 HTML 的鼠标、图标和跨屏授权。导入会创建新 ID。自动生成的视频封面、个人收藏、文件夹、队列、屏幕布局和本地路径不写入包。视频上限为 2 GiB，单文件 HTML 和封面各 20 MiB。发布前请检查媒体、目录资源、封面和文字本身是否含敏感信息。
 
 The [package format](wallpaper-package.md) uses version 1 for single HTML files and videos, version 2 for directories with `project/index.html` and relative assets. The importer checks media and options before publishing a new library entry. The supported video extensions are MP4, WebM, MKV, TS and FLV. Playback depends on local codec support. Import only trusted HTML because it runs JavaScript when displayed.

@@ -89,6 +89,7 @@ export type LibrarySort = 'newest' | 'oldest' | 'name'
 export type PlaybackLayout = Record<string, { id: string; mute: boolean }>
 
 export interface Settings {
+  desktop_backend?: import('./playback').DesktopBackend
   silent_update?: boolean
   shortcuts?: Partial<Record<'pause' | 'mute' | 'next' | 'open', string>>
   language: Language

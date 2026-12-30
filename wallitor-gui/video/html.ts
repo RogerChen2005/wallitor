@@ -1,4 +1,5 @@
 import runtime from './frame.js?raw'
+import type { LayoutEvent } from '@/ts/playback'
 import { projectFolder } from '@/ts/library'
 import { projectDocument } from './project'
 import {
@@ -67,6 +68,11 @@ export function htmlSurface(data: ArrayBuffer, fps = 0, initial?: WallpaperParam
   function sendTrail(detail: TrailOptions | null) {
     cursor?.postMessage({ type: 'wallitor:trail', detail })
   }
+  // Keep playback and layout events in FIFO order on the original port.
+  function sendPlayback(type: 'wallitor:pause' | 'wallitor:resume') {
+    if (cursor) cursor.postMessage({ type })
+    else frame.contentWindow?.postMessage(type, '*')
+  }
   function sendParams() {
     frame.contentWindow?.postMessage({ type: 'wallitor:params', params }, '*')
     dirty = false
@@ -109,6 +115,10 @@ export function htmlSurface(data: ArrayBuffer, fps = 0, initial?: WallpaperParam
     get cursorReady() {
       return !!cursor
     },
+    setLayout(detail: LayoutEvent | null) {
+      if (this.paused && detail) return
+      cursor?.postMessage({ type: 'wallitor:layout', detail })
+    },
     moveCursor(point: [number, number] | null) {
       if (!cursor || !trail || this.paused) return
       if (point && !point.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)) return
@@ -146,11 +156,11 @@ export function htmlSurface(data: ArrayBuffer, fps = 0, initial?: WallpaperParam
     },
     pause() {
       this.paused = true
-      frame.contentWindow?.postMessage('wallitor:pause', '*')
+      sendPlayback('wallitor:pause')
     },
     async play() {
       this.paused = false
-      frame.contentWindow?.postMessage('wallitor:resume', '*')
+      sendPlayback('wallitor:resume')
     },
     dispose() {
       if (trail) sendTrail(null)

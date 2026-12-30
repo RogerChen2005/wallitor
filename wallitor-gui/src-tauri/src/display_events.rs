@@ -15,6 +15,8 @@ struct Watch {
     taskbar_created: u32,
 }
 
+pub use crate::host_events::track_host;
+
 fn should_refit(message: u32, event: WPARAM, taskbar_created: u32) -> bool {
     // Explorer can replace WorkerW without changing the desktop geometry.
     // A failed registration returns zero, which must not match WM_NULL.
@@ -55,6 +57,7 @@ unsafe extern "system" fn subclass(
 ) -> LRESULT {
     let watch = context as *mut Watch;
     if message == WM_NCDESTROY {
+        crate::host_events::unwatch();
         // SAFETY: remove the callback before releasing the context from watch().
         unsafe {
             RemoveWindowSubclass(hwnd, Some(subclass), id);

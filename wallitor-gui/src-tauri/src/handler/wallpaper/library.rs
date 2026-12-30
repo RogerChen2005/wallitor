@@ -11,10 +11,16 @@ pub(super) fn valid_folder(folder: &str) -> bool {
     folder.chars().count() <= 100 && !folder.chars().any(char::is_control)
 }
 
-pub(super) fn set_options(root: &Path, id: &str, option: Opt) -> Result<(), String> {
+pub(super) fn set_options(
+    root: &Path,
+    id: &str,
+    expected_entry: &str,
+    mut option: Opt,
+) -> Result<(), String> {
     let _write = writer();
-    let (dir, mut config) = open_entry(root, id)?;
+    let (dir, mut config) = open_generation(root, id, expected_entry)?;
     properties::check_options(&option, &config.properties, &config.info.media_type)?;
+    option.omit_defaults();
     config.option = option;
     save_json(&config_path(&dir), &config).map_err(|e| e.to_string())
 }
@@ -144,6 +150,33 @@ pub(crate) fn validate(path: &Path) -> Result<Value, String> {
     Ok(json!({"type":kind, "properties":props}))
 }
 
+// The offline preview consumes the exact payload the player would receive.
+// Parse controls from that same snapshot, even if the author is still editing.
+pub(crate) fn preview_snapshot(path: &Path, destination: &Path) -> Result<Value, String> {
+    let (bytes, mut report) = if check_source(path)?.is_dir() {
+        let data = project_bundle::snapshot(path).map_err(|e| e.to_string())?;
+        let props = properties::from_html(&data.bytes[data.entry]).map_err(|e| e.to_string())?;
+        (
+            data.bytes,
+            json!({"type":"html","project":true,"properties":props,
+            "files":data.files,"bytes":data.source_bytes}),
+        )
+    } else if media_type(path) == Some("html") {
+        let bytes = read_html(path).map_err(|e| e.to_string())?;
+        let props = properties::from_html(&bytes).map_err(|e| e.to_string())?;
+        (bytes, json!({"type":"html","properties":props}))
+    } else {
+        return Err("Snapshot requires a single HTML file or an HTML project directory".into());
+    };
+    let folder = destination.parent().ok_or("Missing snapshot directory")?;
+    let mut tmp = tempfile::NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
+    tmp.write_all(&bytes).map_err(|e| e.to_string())?;
+    tmp.persist_noclobber(destination)
+        .map_err(|e| e.to_string())?;
+    report["snapshot"] = json!(destination);
+    Ok(report)
+}
+
 pub(crate) fn add(
     path: &Path,
     name: Option<String>,
@@ -220,6 +253,7 @@ fn stage_file(res: &Path, path: &Path, kind: &str) -> Result<(Replacement, Prope
         .ok_or("wallitor:badType")?;
     let mut staged = tempfile::Builder::new()
         .prefix("wallpaper-")
+        .rand_bytes(16)
         .suffix(&format!(".{extension}"))
         .tempfile_in(res)
         .map_err(|e| e.to_string())?;
@@ -254,7 +288,7 @@ fn update_in(root: &Path, id: &str, path: &Path) -> Result<(), String> {
     let (staged, props) = if directory {
         let project = tempfile::Builder::new()
             .prefix("project-")
-            .rand_bytes(8)
+            .rand_bytes(16)
             .tempdir_in(&res)
             .map_err(|e| e.to_string())?;
         let (props, paths) =
@@ -265,10 +299,7 @@ fn update_in(root: &Path, id: &str, path: &Path) -> Result<(), String> {
         stage_file(&res, path, kind)?
     };
     let _write = writer();
-    let (dir, mut config) = open_entry(root, id)?;
-    if config.info.entry_point != original.info.entry_point {
-        return Err("wallitor:busy".into());
-    }
+    let (dir, mut config) = open_generation(root, id, &original.info.entry_point)?;
     let previous = deletion::generation(&res, &config)?;
     // Invalidate before publishing the new entry point. On a failed metadata
     // commit the old video is still intact and can regenerate its thumbnail.
@@ -279,7 +310,10 @@ fn update_in(root: &Path, id: &str, path: &Path) -> Result<(), String> {
             Err(err) => return Err(err.to_string()),
         }
     }
+    // Both replacements are created exclusively inside res while the current
+    // file or directory still exists. The old generation cannot be reused.
     config.info.entry_point = staged.persist()?;
+    config.option.reset_script_grants();
     config.project_files = project_files;
     if let Some(Value::Object(overrides)) = config.option.extra.get_mut("params") {
         overrides.retain(|key, v| props.get(key).is_some_and(|p| p.accepts(v)));
@@ -433,11 +467,16 @@ mod tests {
             fs::read(res.join("project/image.png")).unwrap(),
             [0xf0, 0x9d, 0xff]
         );
-        let option = serde_json::from_value(json!({"mute":true,"params":{"mode":false}})).unwrap();
-        set_options(&root, &id, option).unwrap();
+        let option: Opt = serde_json::from_value(json!({
+            "mute":true,"params":{"mode":false},"icon_mode":"custom","sync_displays":true,
+            "trail":{"kind":"custom","opacity":50}
+        }))
+        .unwrap();
+        set_options(&root, &id, &original.info.entry_point, option.clone()).unwrap();
 
         fs::write(&script, [0xff]).unwrap();
         assert!(update_in(&root, &id, &source).is_err());
+        assert_eq!(open_entry(&root, &id).unwrap().1.option.extra, option.extra);
         assert_eq!(fs::read_dir(&res).unwrap().count(), 1);
         assert_eq!(
             fs::read(res.join("project/js/光 色.js")).unwrap(),
@@ -447,6 +486,23 @@ mod tests {
         update_in(&root, &id, &source).unwrap();
         let (_, current) = open_entry(&root, &id).unwrap();
         assert_eq!(current.option.extra["params"]["mode"], false);
+        assert_eq!(
+            current.option.extra["trail"],
+            json!({"kind":"off","opacity":50})
+        );
+        assert!(!current.option.extra.contains_key("icon_mode"));
+        assert!(!current.option.extra.contains_key("sync_displays"));
+        assert_ne!(current.info.entry_point, original.info.entry_point);
+        assert_eq!(
+            html_payload(&root, &id, &original.info.entry_point).unwrap_err(),
+            "wallitor:busy"
+        );
+        assert_eq!(
+            set_options(&root, &id, &original.info.entry_point, option.clone()).unwrap_err(),
+            "wallitor:busy"
+        );
+        assert!(html_payload(&root, &id, &current.info.entry_point).is_ok());
+        set_options(&root, &id, &current.info.entry_point, option).unwrap();
         let generation = project::entry_directory(&current.info.entry_point).unwrap();
         assert!(generation.starts_with("project-"));
         assert!(!res.join("project").exists());
@@ -458,11 +514,19 @@ mod tests {
         // An explicit file path never imports its siblings, even for index.html.
         fs::write(&index, "standalone").unwrap();
         update_in(&root, &id, &index).unwrap();
+        let (_, standalone) = open_entry(&root, &id).unwrap();
+        assert_ne!(standalone.info.entry_point, current.info.entry_point);
+        assert!(!standalone.option.extra.contains_key("icon_mode"));
+        assert!(!standalone.option.extra.contains_key("sync_displays"));
         assert!(!res.join(generation).exists());
         assert_eq!(fs::read_dir(&res).unwrap().count(), 1);
         assert_eq!(read_media(&root, &id).unwrap(), b"standalone");
         update_in(&root, &id, &source).unwrap();
         assert_eq!(fs::read_dir(&res).unwrap().count(), 1);
+        assert_ne!(
+            open_entry(&root, &id).unwrap().1.info.entry_point,
+            standalone.info.entry_point
+        );
         assert_eq!(fs::read(&script).unwrap(), b"version2");
     }
 
@@ -494,9 +558,11 @@ mod tests {
         let page = r#"<script type="application/json" id="wallitor-properties">{"mode":{"label":"Mode","type":"toggle","default":false}}</script>"#;
         fs::write(&file, page).unwrap();
         let id = import(&root, super::super::tests::add_info(&file)).unwrap();
-        let option =
-            serde_json::from_value(json!({"mute":true,"zoom":1.5,"params":{"mode":true}})).unwrap();
-        set_options(&root, &id, option).unwrap();
+        let option = serde_json::from_value(json!({
+            "mute":true,"zoom":1.5,"params":{"mode":true},"icon_mode":"dim","sync_displays":true
+        }))
+        .unwrap();
+        set_options(&root, &id, "test.html", option).unwrap();
         favorite(&root, &id, true).unwrap();
         move_entries(&root, std::slice::from_ref(&id), "Sky").unwrap();
         fs::write(&file, "").unwrap();
@@ -509,13 +575,40 @@ mod tests {
         assert_eq!(c.folder, "Sky");
         assert_eq!(c.option.extra["params"]["mode"], true);
         assert_eq!(c.option.extra["zoom"], 1.5);
+        assert_eq!(c.option.extra["icon_mode"], "dim");
+        assert!(!c.option.extra.contains_key("sync_displays"));
+        assert_ne!(c.info.entry_point, "test.html");
+        assert_eq!(
+            html_payload(&root, &id, "test.html").unwrap_err(),
+            "wallitor:busy"
+        );
         fs::write(&file, "plain").unwrap();
         update_in(&root, &id, &file).unwrap();
+        assert_ne!(
+            open_entry(&root, &id).unwrap().1.info.entry_point,
+            c.info.entry_point
+        );
         assert_eq!(
             open_entry(&root, &id).unwrap().1.option.extra["params"],
             json!({})
         );
         assert_eq!(fs::read(&file).unwrap(), b"plain");
+    }
+
+    #[test]
+    fn disabled_desktop_options_do_not_add_unknown_keys_for_older_readers() {
+        let root = tempfile::tempdir().unwrap();
+        super::super::tests::entry(root.path(), "video");
+        let opts =
+            serde_json::from_value(json!({"mute":true,"icon_mode":"off","sync_displays":false}))
+                .unwrap();
+        set_options(root.path(), "video", "a.mp4", opts).unwrap();
+        assert!(open_entry(root.path(), "video")
+            .unwrap()
+            .1
+            .option
+            .extra
+            .is_empty());
     }
 
     #[test]

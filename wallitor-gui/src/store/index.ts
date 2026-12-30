@@ -77,6 +77,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   const settings = ref<Settings>({
     title_bar: 'win',
     ui_font: '',
+    desktop_backend: 'auto',
     library_layout: 'comfortable',
     library_sort: 'newest',
     auto_pause: true,
@@ -90,7 +91,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     fps_limit: 0,
     queues: {},
     language: 'zh-CN',
-    version: '1.3.2'
+    version: '1.3.4'
   })
 
   const paused = ref(false)
@@ -115,7 +116,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   const desktop = createDesktop(
     () => pausePolicy(settings.value),
     () => !!(settings.value.queues.all || settings.value.queues.span),
-    () => displayRefresh.playerLost()
+    () => displayRefresh.playerLost(),
+    () => settings.value.desktop_backend
   )
   const power = ref<PowerStatus>({ onBattery: null, percent: null })
   let libraryReady = false
@@ -234,7 +236,10 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     if (applying.value || busy.value || rotation.queueBusy.value) throw new Error(t('busy'))
   }
 
-  async function guardedWallpaperUpdate<T>(id: string, write: () => Promise<T>): Promise<T> {
+  async function guardedWallpaperUpdate(
+    id: string,
+    write: () => Promise<{ id: string; path?: string; warning?: string }>
+  ) {
     checkIdle()
     if (
       !libraryReady ||
@@ -251,10 +256,19 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     if (cell.config.info.media_type !== 'html' && desktop.isPlaying(cell))
       throw new Error(t('stopFirst'))
     // Hold the same lock as playback, hotplug and rotation through the copy,
-    // entry-point swap and library refresh. Never stop a player implicitly.
+    // entry-point swap, library refresh and revocation of old permissions.
     busy.value = true
     try {
-      return await write()
+      const result = await write()
+      if (cell.config.info.media_type !== 'html') return result
+      const { stopped, unconfirmed } = await desktop.revoke(id)
+      if (stopped) await rememberLayout()
+      if (!stopped && !unconfirmed) return result
+      // The source is already committed. Preserve any earlier rescan warning.
+      const warning = unconfirmed
+        ? 'Could not revoke permissions or close a previous player. Exit Wallitor to stop sharing.'
+        : 'Stopped a previous player to revoke permissions. Reapply the wallpaper to resume.'
+      return { ...result, warning: [result.warning, warning].filter(Boolean).join(' ') }
     } finally {
       busy.value = false
     }
@@ -486,9 +500,13 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     busy.value = true
     updating.value = true
     try {
-      await invoke('set_wallpaper_options', { id: wallpaperId(cell.path), option })
+      await invoke('set_wallpaper_options', {
+        id: wallpaperId(cell.path),
+        expectedEntry: cell.config.info.entry_point,
+        option
+      })
       cell.config.option = option
-      await desktop.setStyle(cell.path, option, true)
+      await desktop.setStyle(cell, option)
     } finally {
       busy.value = false
       updating.value = false
@@ -518,6 +536,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     }
     if (loaded.language !== 'en') loaded.language = 'zh-CN'
     loaded.ui_font = normalizeUiFont(loaded.ui_font)
+    loaded.desktop_backend ??= 'auto'
     if (loaded.library_layout !== 'compact' && loaded.library_layout !== 'list')
       loaded.library_layout = 'comfortable'
     if (loaded.library_sort !== 'oldest' && loaded.library_sort !== 'name')
@@ -558,6 +577,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
             : desktop.snapshot()
           : {}
         await persist({ ...next, queues: previous.queues, last_playback })
+        if (previous.desktop_backend !== next.desktop_backend) displayRefresh.notify()
         if (!next.restore_wallpapers) desktop.discardPending()
         layoutSaveFailed.value = false
       } catch (error) {
@@ -595,7 +615,6 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     toggleFavorite,
     moveWallpapers,
     saveStyle,
-    previewStyle: desktop.setStyle,
     loading,
     applying,
     loadError,
@@ -611,6 +630,9 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     refreshPower,
     displays: computed(() => (screensAvailable.value ? desktop.displays.value : [])),
     updatePause: desktop.updatePause,
+    updateHost: desktop.updateHost,
+    hostFor: desktop.hostFor,
+    inspectHosts: desktop.inspectHosts,
     pauseFor: desktop.pauseFor,
     activeFor: desktop.activeFor,
     targets: computed(() => (screensAvailable.value ? desktop.targets.value : [])),

@@ -6,6 +6,7 @@ import { noFolder } from '@/ts/library'
 import { locale } from '@/i18n'
 import {
   AUTO_PAUSE,
+  OPTIONS,
   PING,
   REPOSITION,
   SWITCH,
@@ -58,6 +59,30 @@ const monitors = [
 const label = playerLabel('A')
 const other = { ...cell, path: cell.path + '9' }
 const defaults = { maximized: true, fullscreen: true, battery: false, fps: 0 }
+
+it('keeps host diagnostics with the acknowledged player and strips external metadata', async () => {
+  const store = useWallpaperStore()
+  const pending = store.applyWallpaper(cell)
+  await vi.waitFor(() => expect(api.create).toHaveBeenCalled())
+  const { reply, backend } = JSON.parse(
+    new URL(api.create.mock.calls[0][1].url, 'https://example.test').searchParams.get('request')!
+  )
+  expect(backend).toBe('auto')
+  const status = {
+    backend: 'workerw' as const,
+    attached: true,
+    possibleOcclusion: true,
+    title: 'do not export'
+  }
+  store.updateHost({ displayId: 'A', reply, status })
+  api.listen.mock.calls[0][1]({ payload: {} })
+  await pending
+  store.updateHost({ displayId: 'A', reply: 'stale', status: { ...status, attached: false } })
+  expect(store.hostFor('A')?.attached).toBe(true)
+  const report = diagnosticReport(store)
+  expect(JSON.stringify(report)).not.toContain(status.title)
+  expect(report.displays[0]!.host?.possibleOcclusion).toBe(true)
+})
 
 async function start(cellToPlay = cell) {
   const store = useWallpaperStore()
@@ -649,6 +674,94 @@ describe('multi-display playback', () => {
     })
     return { opened, requests, fail, failSwitch, failClose, unhealthy, store: useWallpaperStore() }
   }
+
+  async function mirroredHtml() {
+    const players = simulatePlayers()
+    const { store } = players
+    const id = playlist.ids[0]
+    const grants = { icon_mode: 'custom', sync_displays: true, trail: { kind: 'custom' } }
+    async function scan(entry: string) {
+      const config = {
+        ...cell.config,
+        info: { ...cell.config.info, media_type: 'html', entry_point: entry },
+        option: { mute: true, ...(entry === 'old.html' && grants) }
+      }
+      api.invoke.mockResolvedValueOnce(
+        JSON.stringify({ files: { [cell.path]: {} }, configs: { [cell.path]: config } })
+      )
+      await store.loadWallpapers()
+    }
+    await scan('old.html')
+    store.selectTarget('all')
+    await store.applyWallpaper(store.wpList[0])
+    api.emitTo.mockClear()
+    const update = () =>
+      store.guardedWallpaperUpdate(id, async () => {
+        await scan('new.html')
+        return { id }
+      })
+    return { ...players, id, grants, update }
+  }
+
+  it.each([false, true])(
+    'revokes the running HTML generation without restarting either display (retry %s)',
+    async (retry) => {
+      const { store, id, update, requests, opened } = await mirroredHtml()
+      if (retry) api.emitTo.mockRejectedValueOnce(new Error('temporary delivery failure'))
+      await expect(update()).resolves.toEqual({ id })
+      expect(store.wpList[0].config.info.entry_point).toBe('new.html')
+      expect(api.emitTo).toHaveBeenCalledTimes(retry ? 3 : 2)
+      for (const display of ['A', 'B']) {
+        const option = {
+          mute: true,
+          icon_mode: 'off',
+          sync_displays: false,
+          trail: { kind: 'off' }
+        }
+        expect(api.emitTo).toHaveBeenCalledWith(playerLabel(display), OPTIONS, {
+          id,
+          filename: 'old.html',
+          option
+        })
+        expect(store.activeFor(display)?.config.option).toEqual(option)
+      }
+      expect(opened.size).toBe(2)
+      expect(requests).toHaveLength(2)
+    }
+  )
+
+  it('stops only the mirror that cannot receive revocation and saves the remaining layout', async () => {
+    const { store, opened, id, update, requests } = await mirroredHtml()
+    api.emitTo.mockImplementation(async (target, event) => {
+      if (target === label && event === OPTIONS) throw new Error('delivery failed')
+    })
+    await expect(update()).resolves.toEqual({ id, warning: expect.stringContaining('Stopped') })
+    expect(opened).toEqual(new Set([playerLabel('B')]))
+    expect(store.activeFor('A')).toBeUndefined()
+    expect(store.activeFor('B')?.config.option.icon_mode).toBe('off')
+    expect(store.settings.last_playback).toEqual({ B: { id, mute: true } })
+    api.invoke.mockResolvedValueOnce(monitors)
+    await store.refreshDisplays()
+    expect(requests).toHaveLength(2)
+  })
+
+  it('keeps both warnings and the actual grants when revocation and close fail', async () => {
+    const { store, opened, id, failClose, grants } = await mirroredHtml()
+    failClose.add(label)
+    api.emitTo.mockImplementation(async (target, event) => {
+      if (target === label && event === OPTIONS) throw new Error('delivery failed')
+    })
+    const result = await store.guardedWallpaperUpdate(id, async () => ({
+      id,
+      warning: 'Rescan failed.'
+    }))
+    expect(result.id).toBe(id)
+    expect(result.warning).toContain('Rescan failed.')
+    expect(result.warning).toContain('Exit Wallitor')
+    expect(store.activeFor('A')?.config.option).toMatchObject(grants)
+    expect(store.activeFor('B')?.config.option.icon_mode).toBe('off')
+    expect(opened.size).toBe(2)
+  })
 
   it.each(['A', 'all', 'span'])(
     'restores %s on restart with mute overrides and clears it on stop',

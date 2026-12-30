@@ -52,6 +52,36 @@ pub struct Opt {
     extra: Map<String, Value>,
 }
 
+impl Opt {
+    // Desktop permissions belong to the reviewed source on this computer.
+    // Host-only dimming and ordinary visual preferences can travel with it.
+    fn reset_script_grants(&mut self) {
+        if let Some(trail) = self.extra.get_mut("trail") {
+            if trail["kind"] == "custom" {
+                trail["kind"] = Value::from("off");
+            }
+        }
+        if self
+            .extra
+            .get("icon_mode")
+            .is_some_and(|mode| mode != "dim")
+        {
+            self.extra.remove("icon_mode");
+        }
+        self.extra.remove("sync_displays");
+    }
+
+    // Older readers reject unknown options. Do not write inactive fields.
+    fn omit_defaults(&mut self) {
+        if self.extra.get("icon_mode").is_some_and(|v| v == "off") {
+            self.extra.remove("icon_mode");
+        }
+        if self.extra.get("sync_displays") == Some(&Value::Bool(false)) {
+            self.extra.remove("sync_displays");
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Config {
     #[serde(default)]
@@ -129,6 +159,20 @@ fn config_path(dir: &Path) -> PathBuf {
 fn open_entry(root: &Path, id: &str) -> Result<(PathBuf, Config), String> {
     let dir = entry_dir(root, id)?;
     let config = read_config(&config_path(&dir))?;
+    Ok((dir, config))
+}
+
+// A CLI update keeps the ID but atomically replaces the entry point. Never
+// load replacement code with an old request or save stale grants onto it.
+fn open_generation(
+    root: &Path,
+    id: &str,
+    expected_entry: &str,
+) -> Result<(PathBuf, Config), String> {
+    let (dir, config) = open_entry(root, id)?;
+    if config.info.entry_point != expected_entry {
+        return Err("wallitor:busy".into());
+    }
     Ok((dir, config))
 }
 
@@ -277,8 +321,8 @@ fn read_media(root: &Path, id: &str) -> Result<Vec<u8>, String> {
     .map_err(|e| format!("wallitor:readWallpaper|{e}"))
 }
 
-fn html_payload(root: &Path, id: &str) -> Result<Vec<u8>, String> {
-    let (dir, config) = open_entry(root, id)?;
+fn html_payload(root: &Path, id: &str, expected_entry: &str) -> Result<Vec<u8>, String> {
+    let (dir, config) = open_generation(root, id, expected_entry)?;
     let (media, kind) = media_path(&dir, &config)?;
     if kind != "html" {
         return Err("wallitor:mismatch".into());
@@ -292,12 +336,18 @@ fn html_payload(root: &Path, id: &str) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
-pub async fn get_media(view: tauri::Webview, id: String) -> Result<Response, String> {
+pub async fn get_media(
+    view: tauri::Webview,
+    id: String,
+    expected_entry: String,
+) -> Result<Response, String> {
     crate::sandbox::ensure(&view).await?;
-    tauri::async_runtime::spawn_blocking(move || html_payload(&resource_dir()?, &id))
-        .await
-        .map_err(|e| format!("wallitor:readWallpaper|{e}"))?
-        .map(Response::new)
+    tauri::async_runtime::spawn_blocking(move || {
+        html_payload(&resource_dir()?, &id, &expected_entry)
+    })
+    .await
+    .map_err(|e| format!("wallitor:readWallpaper|{e}"))?
+    .map(Response::new)
 }
 
 // Keep the portable executable self-contained. Only these built-in names
@@ -522,8 +572,12 @@ pub async fn set_favorite(id: String, value: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn set_wallpaper_options(id: String, option: Opt) -> Result<(), String> {
-    library::set_options(&resource_dir()?, &id, option)
+pub async fn set_wallpaper_options(
+    id: String,
+    expected_entry: String,
+    option: Opt,
+) -> Result<(), String> {
+    library::set_options(&resource_dir()?, &id, &expected_entry, option)
 }
 
 #[tauri::command]
@@ -642,6 +696,22 @@ mod tests {
             delete(root.path(), id).unwrap();
         }
         assert!(sample_files("unknown.html").is_err());
+    }
+
+    #[test]
+    fn harbor_sample_imports_depth_and_parallax_sliders() {
+        let root = tempfile::tempdir().unwrap();
+        let mut info = add_info(Path::new("fishing-village.html"));
+        info.sample = true;
+        let id = import(root.path(), info).unwrap();
+        let (_, config) = open_entry(root.path(), &id).unwrap();
+        let props = serde_json::to_value(config.properties).unwrap();
+        for (key, initial) in [("depth", 68.0), ("parallax", 55.0)] {
+            assert_eq!(props[key]["type"], "range");
+            assert_eq!(props[key]["default"].as_f64(), Some(initial));
+            assert_eq!(props[key]["min"].as_f64(), Some(0.0));
+            assert_eq!(props[key]["max"].as_f64(), Some(100.0));
+        }
     }
 
     #[test]

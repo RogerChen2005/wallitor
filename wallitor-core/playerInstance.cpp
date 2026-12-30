@@ -1,48 +1,10 @@
 #include "pch.h"
 #include "playerInstance.h"
-#include "coverage.h"
+#include "windowGeometry.h"
 #include <dwmapi.h>
 
 namespace {
-    constexpr UINT createWorkerMessage = 0x052C;
-
-    DWORD ownerProcess(HWND window) {
-        DWORD process = 0;
-        GetWindowThreadProcessId(window, &process);
-        return process;
-    }
-
-    struct DesktopSearch {
-        DWORD shellProcess;
-        HWND worker;
-    };
-
-    BOOL CALLBACK findDesktopWorker(HWND window, LPARAM context) {
-        auto& search = *reinterpret_cast<DesktopSearch*>(context);
-        if (ownerProcess(window) == search.shellProcess &&
-            FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr)) {
-            // Older Explorer versions place a sibling WorkerW behind the icons.
-            HWND candidate = FindWindowExW(nullptr, window, L"WorkerW", nullptr);
-            if (candidate && ownerProcess(candidate) == search.shellProcess) {
-                search.worker = candidate;
-                return FALSE;
-            }
-        }
-        return TRUE;
-    }
-
-    HWND findWorker(HWND progman) {
-        // Newer Explorer versions host both the icons and WorkerW under Progman.
-        if (FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr)) {
-            HWND worker = FindWindowExW(progman, nullptr, L"WorkerW", nullptr);
-            if (worker && ownerProcess(worker) == ownerProcess(progman)) {
-                return worker;
-            }
-        }
-        DesktopSearch search{ ownerProcess(progman), nullptr };
-        EnumWindows(findDesktopWorker, reinterpret_cast<LPARAM>(&search));
-        return search.worker;
-    }
+    using namespace geometry;
 
     struct Report {
         CoverageSource* sources;
@@ -90,10 +52,6 @@ namespace {
         LPCWSTR device;
     };
 
-    coverage::Rect bounds(RECT r) {
-        return { r.left, r.top, r.right, r.bottom };
-    }
-
     bool desktopSurface(HWND window) {
         if (window == GetDesktopWindow()) return true;
         WCHAR name[64]{};
@@ -102,18 +60,6 @@ namespace {
         return lstrcmpiW(name, L"Progman") == 0 || lstrcmpiW(name, L"WorkerW") == 0 ||
                lstrcmpiW(name, L"Shell_TrayWnd") == 0 ||
                lstrcmpiW(name, L"Shell_SecondaryTrayWnd") == 0;
-    }
-
-    coverage::Rect clientBounds(HWND window) {
-        RECT client{};
-        if (!GetClientRect(window, &client)) return {};
-        // A zero offset is valid when the client starts at the desktop origin.
-        SetLastError(ERROR_SUCCESS);
-        if (!MapWindowPoints(window, nullptr, reinterpret_cast<POINT*>(&client), 2)
-            && GetLastError() != ERROR_SUCCESS) {
-            return {};
-        }
-        return bounds(client);
     }
 
     BOOL CALLBACK checkCoverage(HWND window, LPARAM context) {
@@ -193,77 +139,6 @@ namespace {
         search.span.include(monitorCoverage(monitor, search.report));
         return search.span.result() != coverage::Uncovered;
     }
-
-    bool positionPlayer(HWND player, HWND worker, const RECT& target) {
-        // The host uses a per-monitor DPI context for the whole call. Map the
-        // physical desktop rectangle (possibly negative) into WorkerW coordinates.
-        RECT local = target;
-        SetLastError(ERROR_SUCCESS);
-        if (!MapWindowPoints(nullptr, worker, reinterpret_cast<POINT*>(&local), 2)
-            && GetLastError() != ERROR_SUCCESS) return false;
-
-        // The first move to another DPI can cause WM_DPICHANGED to adjust the
-        // suggested size. Reapply the requested physical bounds once if needed.
-        for (int attempt = 0; attempt < 2; ++attempt) {
-            if (!SetWindowPos(player, nullptr, local.left, local.top,
-                              local.right - local.left, local.bottom - local.top,
-                              SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED)) return false;
-            const auto actual = clientBounds(player);
-            if (coverage::matches(actual, bounds(target))) return true;
-        }
-        return false;
-    }
-}
-
-BOOL isWallpaperAttached(HWND player, const RECT& target) {
-    if (!IsWindow(player) || ownerProcess(player) != GetCurrentProcessId()) return FALSE;
-    // Read-only. A healthy probe must not create WorkerW, reposition the
-    // player or change its z-order, even while covered by another app.
-    HWND progman = FindWindowW(L"Progman", nullptr);
-    HWND worker = progman ? findWorker(progman) : nullptr;
-    return worker && GetAncestor(player, GA_PARENT) == worker &&
-           coverage::matches(clientBounds(player), bounds(target));
-}
-
-BOOL set_as_wallpaper(HWND player, const RECT& target) {
-    if (!IsWindow(player) || ownerProcess(player) != GetCurrentProcessId() ||
-        target.left >= target.right || target.top >= target.bottom) {
-        return FALSE;
-    }
-
-    HWND progman = FindWindowW(L"Progman", nullptr);
-    if (!progman) return FALSE;
-
-    HWND worker = findWorker(progman);
-    if (!worker) {
-        SendMessageTimeoutW(progman, createWorkerMessage, 0, 0,
-                            SMTO_ABORTIFHUNG, 1000, nullptr);
-        worker = findWorker(progman);
-    }
-    if (!worker || !IsWindow(worker)) return FALSE;
-    if (GetAncestor(player, GA_PARENT) == worker) return positionPlayer(player, worker, target);
-
-    // SetParent does not change WS_POPUP / WS_CHILD for us.
-    const LONG_PTR style = GetWindowLongPtrW(player, GWL_STYLE);
-    SetLastError(ERROR_SUCCESS);
-    const LONG_PTR childStyle = (style & ~(WS_POPUP | WS_OVERLAPPEDWINDOW)) | WS_CHILD;
-    if (!SetWindowLongPtrW(player, GWL_STYLE, childStyle)
-        && GetLastError() != ERROR_SUCCESS) {
-        return FALSE;
-    }
-
-    // A top-level window can have a null previous parent on success.
-    SetLastError(ERROR_SUCCESS);
-    const HWND previous = SetParent(player, worker);
-    if ((!previous && GetLastError() != ERROR_SUCCESS) ||
-        GetAncestor(player, GA_PARENT) != worker) {
-        SetWindowLongPtrW(player, GWL_STYLE, style);
-        return FALSE;
-    }
-    if (positionPlayer(player, worker, target)) return TRUE;
-    SetParent(player, previous);
-    SetWindowLongPtrW(player, GWL_STYLE, style);
-    return FALSE;
 }
 
 DWORD detectWallpaperCoverage(HWND player, bool span, CoverageSource* sources,

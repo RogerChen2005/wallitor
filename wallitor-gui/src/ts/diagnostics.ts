@@ -26,7 +26,8 @@ export function diagnosticReport(store: ReturnType<typeof useWallpaperStore>) {
       pauseBattery: settings.pause_battery,
       exceptions: settings.pause_exceptions.length,
       supportsExceptions: store.supportsExceptions,
-      fps: settings.fps_limit
+      fps: settings.fps_limit,
+      desktopBackend: settings.desktop_backend ?? 'auto'
     },
     librarySize: store.wpList.length,
     activeQueues: Object.values(settings.queues).filter((queue) => queue.enabled).length,
@@ -36,7 +37,19 @@ export function diagnosticReport(store: ReturnType<typeof useWallpaperStore>) {
     displays: store.displays.map(({ id, width, height, primary }) => {
       const target = span ? 'span' : id
       const media = store.activeFor(target)?.config.info.media_type
-      return { width, height, primary, media: media ?? null, paused: !!store.pauseFor(target) }
+      const host = store.hostFor(target)
+      return {
+        width,
+        height,
+        primary,
+        media: media ?? null,
+        paused: !!store.pauseFor(target),
+        host: host && {
+          backend: host.backend,
+          attached: host.attached,
+          possibleOcclusion: host.possibleOcclusion
+        }
+      }
     }),
     events: events.slice()
   }

@@ -5,6 +5,7 @@
     "resources": {
       "target/release/wallitor-core.dll": "wallitor-core.dll",
       "../../skills/wallitor/": "skills/wallitor/",
+      "../dist-preview/": "skills/wallitor/scripts/",
       "../../docs/": "docs/",
       "../node_modules/es-module-lexer/LICENSE": "LICENSE-es-module-lexer.txt",
       "../../LICENSE": "LICENSE.txt",

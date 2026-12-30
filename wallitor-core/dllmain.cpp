@@ -1,13 +1,23 @@
 #include "pch.h"
 #include "playerInstance.h"
+#include "desktop.h"
 
 // Keep the new target rectangle distinct from the older one-argument ABI.
 extern "C" __declspec(dllexport) BOOL set_wallpaper_rect(HWND player, const RECT* target) {
-    return target && set_as_wallpaper(player, *target);
+    return target && attachWallpaper(player, *target, desktop::Worker, desktop::Request) == desktop::Success;
 }
 
 extern "C" __declspec(dllexport) BOOL wallpaper_attached(HWND player, const RECT* target) {
-    return target && isWallpaperAttached(player, *target);
+    return target && (desktopStatus(player, *target) & desktop::Attached);
+}
+
+extern "C" __declspec(dllexport) DWORD set_wallpaper_backend(
+    HWND player, const RECT* target, DWORD backend, DWORD flags) {
+    return target ? attachWallpaper(player, *target, backend, flags) : 0;
+}
+
+extern "C" __declspec(dllexport) DWORD wallpaper_desktop_status(HWND player, const RECT* target) {
+    return target ? desktopStatus(player, *target) : 0;
 }
 
 extern "C" __declspec(dllexport) DWORD wallpaper_coverage(HWND player) {

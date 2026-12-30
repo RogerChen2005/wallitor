@@ -220,12 +220,7 @@ fn unpack(path: &Path, folder: &Path) -> io::Result<Config> {
         Properties::new()
     };
     properties::check_options(&manifest.option, &props, kind).map_err(|_| invalid())?;
-    // A shared wallpaper cannot grant itself access to cursor coordinates.
-    if let Some(trail) = manifest.option.extra.get_mut("trail") {
-        if trail["kind"] == "custom" {
-            trail["kind"] = json!("off");
-        }
-    }
+    manifest.option.reset_script_grants();
     Ok(Config {
         favorite: false,
         folder: String::new(),
@@ -288,6 +283,8 @@ pub(super) fn export(root: &Path, id: &str, path: &Path) -> Result<(), String> {
     // Never export its local name or older versions sitting next to it.
     let project_dir =
         project::entry_directory(&config.info.entry_point).and_then(|_| media.parent());
+    let mut option = config.option;
+    option.reset_script_grants();
     let manifest = Manifest {
         version: if project_dir.is_some() { 2 } else { 1 },
         name: config.name,
@@ -302,7 +299,7 @@ pub(super) fn export(root: &Path, id: &str, path: &Path) -> Result<(), String> {
             .as_deref()
             .and_then(preview_extension)
             .map(|e| format!("preview.{e}")),
-        option: config.option,
+        option,
     };
     let pack = || -> io::Result<()> {
         let mut output = tempfile::NamedTempFile::new_in(path.parent().ok_or_else(invalid)?)?;
@@ -364,14 +361,15 @@ mod tests {
     }
 
     #[test]
-    fn project_round_trip_preserves_relative_assets_and_never_grants_cursor_access() {
+    fn project_round_trip_preserves_relative_assets_and_never_grants_desktop_access() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("lib");
         fs::create_dir(&root).unwrap();
         let input = dir.path().join("input.wallitor");
         let index = br#"<link href="css/main.css" rel="stylesheet"><script src="js/main.js"></script>
             <script id="wallitor-properties" type="application/json">{"stars":{"label":"Stars","type":"toggle","default":false}}</script>"#;
-        let options = json!({"mute":true,"params":{"stars":true},"trail":{"kind":"custom","color":"#82ceee"}});
+        let options = json!({"mute":true,"params":{"stars":true},"trail":{"kind":"custom","color":"#82ceee"},
+            "icon_mode":"custom","sync_displays":true});
         package(
             &input,
             2,
@@ -392,6 +390,8 @@ mod tests {
         let (folder, mut config) = open_entry(&root, &id).unwrap();
         assert_eq!(config.info.entry_point, PROJECT_INDEX);
         assert_eq!(config.option.extra["trail"]["kind"], "off");
+        assert!(!config.option.extra.contains_key("icon_mode"));
+        assert!(!config.option.extra.contains_key("sync_displays"));
         assert_eq!(config.option.extra["trail"]["color"], "#82ceee");
         // An Agent update may have switched the entry point. Export just that tree.
         let project = folder.join("res/project-42");
@@ -403,7 +403,16 @@ mod tests {
         save_json(&folder.join("config.json"), &config).unwrap();
         let output = dir.path().join("out.wallitor");
         export(&root, &id, &output).unwrap();
-        let zip = open_archive(&output).unwrap();
+        let mut zip = open_archive(&output).unwrap();
+        let manifest: Manifest =
+            serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+        assert!(!manifest.option.extra.contains_key("icon_mode"));
+        assert!(!manifest.option.extra.contains_key("sync_displays"));
+        assert_eq!(manifest.option.extra["trail"]["kind"], "off");
+        // Export must leave the local user's authorization in place.
+        let (_, original) = open_entry(&root, &id).unwrap();
+        assert_eq!(original.option.extra["icon_mode"], "custom");
+        assert_eq!(original.option.extra["sync_displays"], true);
         assert_eq!(zip.len(), 7);
         assert!(zip.file_names().any(|name| name == "project/css/main.css"));
         let new_id = import(&root, &output).unwrap();
@@ -427,7 +436,7 @@ mod tests {
     fn format_one_stays_single_file_and_disables_html_custom_trails() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("page.wallitor");
-        let options = json!({"mute":true,"trail":{"kind":"custom"}});
+        let options = json!({"mute":true,"trail":{"kind":"custom"},"icon_mode":"custom","sync_displays":true});
         package(
             &path,
             1,
@@ -438,6 +447,8 @@ mod tests {
         let id = import(dir.path(), &path).unwrap();
         let (_, config) = open_entry(dir.path(), &id).unwrap();
         assert_eq!(config.option.extra["trail"]["kind"], "off");
+        assert!(!config.option.extra.contains_key("icon_mode"));
+        assert!(!config.option.extra.contains_key("sync_displays"));
         let output = dir.path().join("out.wallitor");
         export(dir.path(), &id, &output).unwrap();
         assert!(open_archive(&output)
@@ -580,9 +591,11 @@ mod tests {
         super::super::tests::entry(&root, "old");
         favorite(&root, "old", true).unwrap();
         library::move_entries(&root, &["old".to_string()], "Local only").unwrap();
-        let options =
-            serde_json::from_value(json!({"mute":false,"speed":1.5,"fit":"cover"})).unwrap();
-        library::set_options(&root, "old", options).unwrap();
+        let options = serde_json::from_value(
+            json!({"mute":false,"speed":1.5,"fit":"cover","icon_mode":"dim"}),
+        )
+        .unwrap();
+        library::set_options(&root, "old", "a.mp4", options).unwrap();
         let path = dir.path().join("星空.wallitor");
         export(&root, "old", &path).unwrap();
         assert!(export(&root, "old", &path).is_err());
@@ -592,6 +605,7 @@ mod tests {
         let (folder, config) = open_entry(&root, &id).unwrap();
         assert!(!config.favorite && config.folder.is_empty());
         assert_eq!(config.option.extra["speed"], 1.5);
+        assert_eq!(config.option.extra["icon_mode"], "dim");
         assert_eq!(library::thumbnail(&folder).unwrap(), b"old");
         assert_eq!(read_media(&root, &id).unwrap(), b"video");
     }

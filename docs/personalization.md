@@ -6,6 +6,16 @@
 
 这个模板由三个文件组成。[index.html](../skills/wallitor/templates/comet/index.html) 声明天色和星数，[style.css](../skills/wallitor/templates/comet/style.css) 负责天空渐变，[comet.js](../skills/wallitor/templates/comet/comet.js) 接收位置、绘制星芒并清理过期的轨迹点。停止移动且最后一个点消失后，模板停止请求动画帧。
 
+## 桌面图标与跨屏联动
+
+从 1.3.4 开始，可在每张壁纸的 **个性化** 中单独设置以下效果，默认都关闭。
+
+- **桌面图标 → 压暗图标背景** 适用于视频和 HTML。播放器为图标下方的画面加一层柔和的阴影，网页收不到图标位置。
+- **桌面图标 → 由壁纸避让** 允许可信的 HTML 页面接收图标占用的大致区域，不含名称、路径或文件内容。试试「流光」，观察亮带如何绕开图标。
+- **跨屏联动** 允许兼容的 HTML 页面接收当前屏幕的相对位置和共享时间起点。选 **多屏同图**，将「流光」应用到所有屏幕，即可让各屏分别绘制同一场景的一部分。这个开关可独立使用，无需分享图标位置。
+
+动态预览使用模拟图标和单屏视口。实际播放时，暂停会保留最后一帧并停止读取图标，恢复后重新检查。关闭图标效果会清除阴影或占用区域。详见[图标位置的读取与限制](icon-layout.md)。
+
 ## 配置文件
 
 程序以可执行文件所在目录为根。壁纸库、用户偏好和原始创作目录各自独立。迁移时请备份整个 `resource` 和 `settings.json`。
@@ -24,7 +34,7 @@ resource/
         comet.js
 ```
 
-封面可选。目录项目的入口由 `info.entry_point` 指定，相对于 `res/`。更新项目时会先准备新目录，再把入口切换到 `project-<新编号>/index.html`。旧版单文件 HTML 与视频继续使用原有的 `res/<文件名>` 结构。
+封面可选。`info.entry_point` 相对于 `res/`。CLI 更新目录项目时会先准备新目录，再把入口切换到 `project-<新编号>/index.html`。更新单文件 HTML 或视频时也会使用新文件名，壁纸 ID 保持不变。
 
 下方是一次保存后的 `config.json` 节选。声明来自入口中的 `<script type="application/json" id="wallitor-properties">`，可用类型为 `range`、`color`、`toggle` 和 `select`。声明描述控件，`option.params` 保存该壁纸当前的实际取值。
 
@@ -51,14 +61,18 @@ resource/
 | `option.fit` | 视频的 `cover`、`contain`、`fill` 或 `none` |
 | `option.zoom`、`option.x`、`option.y` | 缩放 1–3 倍，水平和垂直锚点各 0–100% |
 | `option.trail` | 模式 `off`、`light`、`stars`、`fireflies` 或 HTML 专用的 `custom`。持续时间 100–1500 ms，点数 4–64，不透明度 0–100%，颜色 #RRGGBB |
+| `option.icon_mode` | `off`（默认）、`dim`（播放器压暗）或 `custom`（HTML 自行避让） |
+| `option.sync_displays` | HTML 专用，`true` 开启跨屏联动，默认 `false` |
 | `settings.json → last_playback` | 按目标记住壁纸 ID 和本次静音选择。镜像模式由主屏负责声音 |
 
 ### 从预览到播放器
 
 1. 选择壁纸后，Vue 将声明默认值与已保存的取值合并，创建独立的编辑草稿。旧版缺少的字段取默认值。重置会把草稿恢复到默认效果。
 2. 调整滑块只改变预览。右侧详情与窄窗口抽屉共享草稿，切换布局不会丢失改动。另选壁纸或离开页面前可确认是否放弃。
-3. 点 **保存效果**，或带着改动点 **应用**，Pinia 的 `saveStyle` 调用 Rust 的 `set_wallpaper_options`。后端在写锁内按 ID 重新读取配置，校验字段范围和参数声明，写同目录临时文件，再替换 `config.json`。因而保存后即使应用到新屏幕失败，效果也已保存。
-4. 保存成功后，主窗口通过 `wallitor:options` 通知使用该 ID 的播放器。各屏共享同一套视觉参数，保留不同的本次静音选择。页面不用重载即可接收新值。导入分享包后，自绘拖尾需要用户再次开启。
+3. 点 **保存效果**，或带着改动点 **应用**，Pinia 的 `saveStyle` 调用 Rust 的 `set_wallpaper_options`。后端在写锁内按 ID 重新读取配置，确认入口仍与草稿的 `expectedEntry` 一致，再校验参数并用同目录临时文件替换 `config.json`。如果 Agent 已替换源码，旧草稿无法给新页面授权。
+4. 保存成功后，主窗口通过 `wallitor:options` 通知播放同一版本壁纸的播放器。各屏共享视觉参数，保留各自的本次静音选择。页面不用重载即可接收新值。
+
+自绘拖尾、由壁纸避让和跨屏联动都由用户在本机授权，不能通过 `wallitor-properties` 开启。导出时包内不保留这些授权，本机设置不变。导入分享包或用 CLI `update` 替换源码后，需确认新代码可信再重新开启。请勿直接覆盖库内文件，入口检查无法识别同一路径下的内容变化。
 
 ## HTML runtime API
 
@@ -75,7 +89,39 @@ Listen on `window` for these events. The [example script](../skills/wallitor/tem
 | `wallitor:params` | `event.detail` holds the merged HTML parameter values on load and on change. |
 | `wallitor:trail` | In **Drawn by wallpaper** mode the host sends the style object shown above. A null value ends the effect. |
 | `wallitor:cursor` | `{ x, y }` in the range 0–1 relative to the wallpaper, corrected for zoom. A null value clears the trail on leave, pause or disable. |
+| `wallitor:layout` (1.3.4+) | A snapshot of `{ viewport, timeOrigin, occupiedAreas }` for **Adapt scene** or **Sync displays**. A null value clears the previous snapshot. |
 | `wallitor:pause` and `wallitor:resume` | Suspend your own timers and reset elapsed-time calculations. Wallitor also pauses animation frame callbacks and running CSS animations. |
+
+### Layout events
+
+Use the full scene before the first event and whenever `detail` is null. Cache the latest snapshot. The host sends changes only and stops sampling while paused, leaving the last frame in place. Handle null even while paused so a change of permissions clears stale regions and timing.
+
+```js
+const local = {
+  viewport: { x: 0, y: 0, width: 1, height: 1 },
+  timeOrigin: 0,
+  occupiedAreas: []
+}
+let layout = local
+window.addEventListener('wallitor:layout', ({ detail }) => {
+  layout = detail ?? local
+})
+
+// Map a normalized scene point to this page's CSS pixels.
+function project(x, y) {
+  const v = layout.viewport
+  return [(x - v.x) / v.width * innerWidth, (y - v.y) / v.height * innerHeight]
+}
+
+function sceneSeconds(localSeconds) {
+  return layout.timeOrigin > 0 ? Math.max(0, Date.now() - layout.timeOrigin) / 1000 : localSeconds
+}
+```
+
+- **Sync displays** provides a normalized `viewport` within the virtual desktop, including gaps between screens. The origin is at the top left. Wallitor already accounts for zoom and its anchor. Use the positive Unix timestamp `timeOrigin` in milliseconds to share animation phase across screens. Each screen schedules its own frames and can catch up after a pause. Without sync, use the full viewport and a local clock.
+- **Adapt scene** provides `occupiedAreas`, an array of approximate `{ x, y, width, height }` rectangles in **local** normalized coordinates. Multiply by the page dimensions directly, without calling `project`. Adjacent cells may merge. An empty array means no regions are available or shared. **Dim behind icons** runs entirely in the player and shares no regions with the page.
+
+### Cursor sampling
 
 Desktop sampling is opt-in per wallpaper. One Windows sampler checks whether the pointer is over the desktop, then routes coordinates to the matching player at up to 30 samples per second. The iframe receives positions through a per-document message channel only for custom trails. Presets render in the host. Preview input is confined to the preview rectangle. No click or keyboard events are forwarded to the wallpaper.
 

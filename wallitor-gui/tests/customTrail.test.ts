@@ -66,8 +66,56 @@ function sandbox() {
     Event,
     CustomEvent
   })
-  return { points, styles, createElement, frame, port: channel.port2 }
+  return { points, styles, createElement, frame, port: channel.port2, child }
 }
+
+it('confines layout grants to the original source and revokes even while paused', async () => {
+  const { child, port } = sandbox()
+  const geometry = vi.fn(async () => [{ x: 0, y: 0, width: 0.1, height: 0.1 }])
+  const received: unknown[] = []
+  child.addEventListener('wallitor:layout', (e) => received.push((e as CustomEvent).detail))
+  const player = new WallpaperPlayer(
+    async () => source,
+    async () => policy,
+    async () => ({ onBattery: false, percent: 90 }),
+    undefined,
+    undefined,
+    geometry
+  )
+  await player.switchTo({
+    id: '1',
+    kind: 'html',
+    filename: 'old.html',
+    displayId: 'left',
+    autoPause: policy,
+    deadline: Date.now() + 10000,
+    reply: 'live',
+    mute: true
+  })
+  try {
+    player.setOptions('1', { icon_mode: 'custom' }, 'replacement.html')
+    player.setOptions('1', { icon_mode: 'custom' }, '')
+    expect(geometry).not.toHaveBeenCalled()
+    player.setOptions('1', { icon_mode: 'custom' }, 'old.html')
+    await vi.waitFor(() => expect(received).toHaveLength(1))
+    expect(received[0]).toMatchObject({
+      timeOrigin: 0,
+      occupiedAreas: [{ width: 0.1, height: 0.1 }]
+    })
+    player.setAutoPause({ ...policy, manual: true })
+    expect(received).toHaveLength(1)
+    expect(port.postMessage).toHaveBeenLastCalledWith({ type: 'wallitor:pause' })
+    player.setOptions('1', { sync_displays: true }, 'old.html')
+    expect(received).toHaveLength(2)
+    expect(received.at(-1)).toBeNull()
+    player.setAutoPause(policy)
+    await vi.waitFor(() => expect(received).toHaveLength(3))
+    expect(received.at(-1)).toMatchObject({ occupiedAreas: [] })
+    expect(port.postMessage).toHaveBeenNthCalledWith(4, { type: 'wallitor:resume' })
+  } finally {
+    player.dispose()
+  }
+})
 
 it('sends only explicitly enabled custom positions to the original sandbox and follows its framing', async () => {
   const { points, styles, frame, port } = sandbox()
@@ -129,7 +177,7 @@ it('suspends custom sampling when paused and never allocates a built-in canvas',
   expect(sample).toHaveBeenLastCalledWith(0)
   await vi.waitFor(() => expect(sample).toHaveBeenLastCalledWith(24))
   player.moveCursor([1, 0])
-  player.setOptions('7', { trail: { ...custom, opacity: 0 } })
+  player.setOptions('7', { trail: { ...custom, opacity: 0 } }, 'page.html')
   player.moveCursor([0.7, 0.8])
   expect(points).toEqual([{ x: 0.5, y: 0.25 }, null, { x: 1, y: 0 }, null])
   expect(styles).toEqual([custom, null])

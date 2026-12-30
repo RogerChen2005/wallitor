@@ -15,6 +15,12 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="desktop.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="windowGeometry.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
     <ClInclude Include="coverage.h">
       <Filter>头文件</Filter>
     </ClInclude>
@@ -29,6 +35,9 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="desktop.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="dllmain.cpp">
       <Filter>源文件</Filter>
     </ClCompile>

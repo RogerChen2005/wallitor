@@ -21,6 +21,9 @@ enum Action {
     Validate {
         #[arg(value_parser = full_path)]
         path: String,
+        /// Write a new offline HTML preview snapshot for the bundled agent tool.
+        #[arg(long, value_parser = full_path, value_name = "NEW-FILE")]
+        snapshot: Option<String>,
     },
     #[command(flatten)]
     Remote(Command),
@@ -87,9 +90,12 @@ fn execute(args: impl IntoIterator<Item = impl Into<OsString> + Clone>) -> Resul
     // usage errors and successful commands on the same JSON channel.
     match Cli::try_parse_from(args) {
         Ok(Cli {
-            action: Action::Validate { path },
+            action: Action::Validate { path, snapshot },
             ..
-        }) => Ok(response(library::validate(Path::new(&path)))),
+        }) => Ok(response(match snapshot {
+            Some(output) => library::preview_snapshot(Path::new(&path), Path::new(&output)),
+            None => library::validate(Path::new(&path)),
+        })),
         Ok(Cli {
             action: Action::Remote(cmd),
             ..
@@ -222,6 +228,47 @@ mod tests {
             }
         }
         assert!(standalone > 0 && projects > 0);
+    }
+
+    #[test]
+    fn preview_snapshot_is_offline_scoped_and_never_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("月光");
+        std::fs::create_dir(&project).unwrap();
+        let entry = project.join("index.html");
+        let html = r#"<script type="application/json" id="wallitor-properties">{"on":{"type":"toggle","label":"On","default":true}}</script>"#;
+        std::fs::write(&entry, html).unwrap();
+        std::fs::write(project.join("app.js"), "hello()").unwrap();
+        std::fs::write(project.join("private.txt"), "sensitive").unwrap();
+        let run = |src: &Path, out: &Path| {
+            execute([
+                "validate",
+                src.to_str().unwrap(),
+                "--snapshot",
+                out.to_str().unwrap(),
+            ])
+            .unwrap()
+        };
+        let raw = dir.path().join("raw.bin");
+        assert_eq!(run(&entry, &raw)["ok"], true);
+        assert_eq!(run(&project, &raw)["ok"], false);
+        assert_eq!(std::fs::read_to_string(&raw).unwrap(), html);
+        let output = dir.path().join("project.bin");
+        let report = run(&project, &output);
+        assert_eq!(report["ok"], true);
+        assert_eq!(report["files"], 2);
+        assert_eq!(report["bytes"], html.len() + 7);
+        assert_eq!(report["properties"]["on"]["default"], true);
+        let data = std::fs::read(&output).unwrap();
+        assert!(data.starts_with(b"WLP1"));
+        assert!(!data.windows(9).any(|w| w == b"sensitive"));
+        let other = dir.path().join("unwritten.bin");
+        let video = dir.path().join("video.mp4");
+        std::fs::write(&video, [1]).unwrap();
+        assert_eq!(run(&video, &other)["ok"], false);
+        std::fs::write(entry, " ").unwrap();
+        assert_eq!(run(&project, &other)["ok"], false);
+        assert!(!other.exists());
     }
 
     #[test]

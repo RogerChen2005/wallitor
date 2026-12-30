@@ -1,8 +1,10 @@
 mod agent;
 mod cursor;
+mod desktop_layout;
 mod diagnostics;
 mod display_events;
 mod handler;
+mod host_events;
 mod reader;
 mod sandbox;
 mod setup;
@@ -52,6 +54,7 @@ pub fn run() -> ExitCode {
         handler::wallpaper::import_package,
         handler::wallpaper::export_package,
         cursor::set_cursor_trail,
+        desktop_layout::desktop_layout,
         agent::agent_next,
         agent::agent_execute,
         agent::agent_reply,
@@ -60,6 +63,7 @@ pub fn run() -> ExitCode {
         handler::file::del_folder,
         handler::wallpaper::new_wallpaper,
         handler::apply::set_wallpaper,
+        handler::apply::desktop_status,
         handler::wallpaper::edit_wallpaper,
         handler::wallpaper::set_favorite,
         handler::apply::wallpaper_coverage,

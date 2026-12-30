@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   api.invoke.mockResolvedValue(undefined)
   availableUpdate.value = null
-  updatePhase.value = 'notice'
+  updatePhase.value = 'idle'
   silentUpdateAvailable.value = false
 })
 
@@ -46,7 +46,7 @@ it.each([
   await startupUpdates(true, () => enabled)
   expect(api.invoke).toHaveBeenCalledTimes(2)
   expect(availableUpdate.value).toBe('1.3.1')
-  expect(updatePhase.value).toBe('notice')
+  expect(updatePhase.value).toBe('idle')
 })
 
 it('prepares once and hands off only when idle, without a path from the webview', async () => {
@@ -68,7 +68,7 @@ it('prepares once and hands off only when idle, without a path from the webview'
   })
 })
 
-it('does not install after the notice was dismissed during download', async () => {
+it('does not install after the download was deferred during download', async () => {
   api.invoke
     .mockResolvedValueOnce(true)
     .mockResolvedValueOnce('1.3.1')
@@ -78,7 +78,7 @@ it('does not install after the notice was dismissed during download', async () =
     })
   await startupUpdates(true, () => true)
   await installWhenIdle(true, true)
-  expect(updatePhase.value).toBe('deferred')
+  expect(updatePhase.value).toBe('idle')
   expect(availableUpdate.value).toBe('1.3.1')
   expect(api.invoke).not.toHaveBeenCalledWith('install_silent_update', expect.anything())
 })
@@ -88,7 +88,7 @@ it('respects an opt-out after verification', async () => {
   await startupUpdates(true, () => true)
   await installWhenIdle(false, true)
   await installWhenIdle(true, true)
-  expect(updatePhase.value).toBe('deferred')
+  expect(updatePhase.value).toBe('idle')
   expect(api.invoke).toHaveBeenLastCalledWith('defer_update', expect.anything())
 })
 
@@ -160,7 +160,7 @@ it.each(['prepare_silent_update', 'install_silent_update'])(
     await installWhenIdle(true, true)
     expect(api.invoke.mock.calls.filter(([name]) => name === failed)).toHaveLength(1)
     expect(availableUpdate.value).toBe('1.3.1')
-    expect(updatePhase.value).toBe('notice')
+    expect(updatePhase.value).toBe('idle')
     expect(api.diagnostic).toHaveBeenLastCalledWith('update', 'failed')
   }
 )

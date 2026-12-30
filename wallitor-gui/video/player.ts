@@ -2,11 +2,13 @@ import { AutoPause } from './autoPause'
 import { htmlSurface } from './html'
 import { VideoFrames } from './videoFrames'
 import { TrailRenderer } from './trail'
+import { DesktopLayout, type LayoutReader, type PublishLayout } from './desktopLayout'
 import { normalizePersonalization, type Personalization } from '@/ts/personalization'
 import type {
   PausePolicy,
   PauseUpdate,
   PlaybackRequest,
+  Scene,
   PowerStatus,
   WindowCoverage
 } from '@/ts/playback'
@@ -27,6 +29,7 @@ interface Surface extends Pick<HTMLVideoElement, 'paused' | 'play' | 'pause'> {
   setFps(fps: number): void
   setOptions(options: Required<Personalization>): void
   readonly cursorReady?: boolean
+  setLayout?: PublishLayout
   moveCursor?(point: [number, number] | null): void
   dispose(): void
 }
@@ -100,7 +103,10 @@ export class WallpaperPlayer {
   private current?: Surface
   private currentId?: string
   private options = normalizePersonalization()
-  private pending?: { id: string; options: Required<Personalization> }
+  private pending?: { id: string; filename: string; options: Required<Personalization> }
+  private filename?: string
+  private layout?: DesktopLayout
+  private scene?: Scene
   private trail?: TrailRenderer
   private trailFps = 0
   private fps = 0
@@ -114,25 +120,55 @@ export class WallpaperPlayer {
   constructor(
     private readonly readMedia: (
       id: string,
-      kind: PlaybackRequest['kind']
+      kind: PlaybackRequest['kind'],
+      filename: string
     ) => Promise<ArrayBuffer | string>,
     private readonly getCoverage: (policy: Omit<PausePolicy, 'fps'>) => Promise<WindowCoverage>,
     private readonly getPower: () => Promise<PowerStatus>,
     private readonly notify?: (update: PauseUpdate) => void,
-    private readonly sampleCursor?: (fps: number) => void
+    private readonly sampleCursor?: (fps: number) => void,
+    private readonly readLayout?: LayoutReader
   ) {}
 
   get healthy() {
     return !!this.current && !this.current.failed && !!this.autoPause?.healthy
   }
 
-  setOptions(id: string, option: Personalization) {
+  setOptions(id: string, option: Personalization, filename: string) {
+    if (!filename) return
     const options = normalizePersonalization(option)
-    if (this.pending?.id === id) this.pending.options = options
-    if (!this.current || this.currentId !== id) return
+    if (this.pending?.id === id && this.pending.filename === filename)
+      this.pending.options = options
+    if (!this.current || this.currentId !== id || filename !== this.filename) return
     this.options = options
     this.current.setOptions(options)
+    this.configureLayout()
     this.configureTrail()
+  }
+
+  setScene(scene: Scene) {
+    this.scene = scene
+    this.configureLayout()
+  }
+
+  private configureLayout() {
+    const surface = this.current
+    if (
+      !surface ||
+      !this.readLayout ||
+      this.awaitingDecision ||
+      (this.options.icon_mode === 'off' && !this.options.sync_displays)
+    ) {
+      this.layout?.clear()
+      this.layout = undefined
+      return
+    }
+    this.layout ??= new DesktopLayout(
+      document.body,
+      this.readLayout,
+      surface.setLayout?.bind(surface)
+    )
+    this.layout.configure(this.options, this.scene, this.paused)
   }
 
   private configureTrail() {
@@ -197,7 +233,11 @@ export class WallpaperPlayer {
       reject = fail
     })
     const cancel = () => reject(closed)
-    const pending = { id, options: normalizePersonalization(request.option) }
+    const pending = {
+      id,
+      filename: request.filename,
+      options: normalizePersonalization(request.option)
+    }
     this.pending = pending
     this.cancelPending = cancel
     const timer = setTimeout(() => reject(timeout), Math.max(0, deadline - Date.now()))
@@ -209,7 +249,10 @@ export class WallpaperPlayer {
     let next: Surface | undefined
     try {
       checkCurrent()
-      const data = await Promise.race([this.readMedia(id, request.kind), interrupted])
+      const data = await Promise.race([
+        this.readMedia(id, request.kind, request.filename),
+        interrupted
+      ])
       checkCurrent()
       if (typeof data !== 'string' && !data.byteLength) throw new Error('wallitor:emptyFile')
       if (request.kind === 'html') {
@@ -238,6 +281,8 @@ export class WallpaperPlayer {
     this.dispose()
     this.current = next
     this.currentId = id
+    this.filename = request.filename
+    this.scene = request.scene
     this.options = pending.options
     this.fps = request.autoPause.fps
     this.muteAll = !!request.autoPause.muteAll
@@ -251,11 +296,13 @@ export class WallpaperPlayer {
       this.getPower,
       (state) => {
         this.paused = !!state
+        this.configureLayout()
         this.configureTrail()
         this.notify?.({ displayId: request.displayId, reply: request.reply, state })
       },
       () => {
         this.awaitingDecision = false
+        this.configureLayout()
         this.syncMute()
       }
     )
@@ -269,6 +316,10 @@ export class WallpaperPlayer {
     this.pending = undefined
     this.autoPause?.dispose()
     this.autoPause = undefined
+    this.layout?.clear()
+    this.layout = undefined
+    this.filename = undefined
+    this.scene = undefined
     this.current?.dispose()
     this.current = undefined
     this.currentId = undefined

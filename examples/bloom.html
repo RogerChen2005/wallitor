@@ -26,7 +26,11 @@
   const vertex = `#version 300 es
     uniform float t;
     uniform vec2 fit;
+    uniform vec4 viewport;
     uniform bool sky;
+    uniform sampler2D bends;
+    uniform vec2 amplitude;
+    uniform float blend;
     out vec3 pos, normal;
     out vec2 loc;
     flat out float id;
@@ -41,6 +45,7 @@
         loc = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
         gl_Position = vec4(loc*2.-1.,0.,1.);
         loc.y = 1.-loc.y;
+        loc = viewport.xy + loc*viewport.zw;
         return;
       }
       id = float(gl_InstanceID);
@@ -72,6 +77,15 @@
       normal = normalize(cross(dx,dv));
       normal.xy = roll*normal.xy;
       gl_Position = vec4(pos.xy*fit,-pos.z*.27,1.-pos.z*.145);
+      // Project the virtual scene into this monitor before applying its local
+      // icon field. No full-desktop render target is allocated.
+      vec2 origin = 2.*viewport.xy + viewport.zw - 1.;
+      gl_Position.xy = (gl_Position.xy - vec2(origin.x,-origin.y)*gl_Position.w)/viewport.zw;
+      if (amplitude.x > 0.) {
+        vec2 uv = gl_Position.xy/gl_Position.w*vec2(.5,-.5)+.5;
+        vec4 field = texture(bends,uv)*255.-128.;
+        gl_Position.xy += mix(field.ba,field.rg,blend)*amplitude*gl_Position.w;
+      }
     }`
 
   const fragment = `#version 300 es
@@ -115,6 +129,47 @@
       pixel = vec4(palette*col,1.);
     }`
 
+  // A soft occupancy mask steers the ribbons away from icon cells. Rebuild the
+  // field only on a changed layout or resize, never per icon per animation frame.
+  const full = {x:0,y:0,width:1,height:1}
+  let view = full, timeOrigin = 0, sharedTime = 2
+  let cells = [], field = null
+  function bendField(w,h) {
+    if (!cells.length) return null
+    const scale = 160/Math.max(w,h)
+    const mask = document.createElement('canvas')
+    const width = mask.width = Math.max(8,Math.round(w*scale))
+    const height = mask.height = Math.max(8,Math.round(h*scale))
+    const ctx = mask.getContext('2d',{willReadFrequently:true})
+    const blur = Math.max(1.5,Math.min(width,height)*.043)
+    for (const r of cells) ctx.fillRect(r.x*width,r.y*height,r.width*width,r.height*height)
+    ctx.filter = 'blur('+blur+'px)'
+    ctx.globalCompositeOperation = 'copy'
+    ctx.drawImage(mask,0,0)
+    const alpha = ctx.getImageData(0,0,width,height).data
+    const map = new Uint8ClampedArray(alpha.length)
+    const old = field?.width === width && field.height === height ? field.map : null
+    // RG holds the negative gradient (outwards), BA the previous layout.
+    for (let y=0; y<height; y++) {
+      for (let x=0; x<width; x++) {
+        const i = (y*width+x)*4
+        const dx = alpha[i+3-(x ? 4 : 0)]-alpha[i+3+(x+1<width ? 4 : 0)]
+        const dy = alpha[i+3-(y ? width*4 : 0)]-alpha[i+3+(y+1<height ? width*4 : 0)]
+        map[i] = 128+dx*blur*.6
+        map[i+1] = 128+dy*blur*.6
+        map[i+2] = old ? old[i] : 128
+        map[i+3] = old ? old[i+1] : 128
+      }
+    }
+    return {map,width,height,x:blur*.94/(128*width),y:blur*.94/(128*height),start:performance.now()}
+  }
+  function blendAmount() {
+    if (!options.speed || paused) field.start = null
+    if (field.start === null) return 1
+    const t = Math.min(1,(performance.now()-field.start)/450)
+    return t*t*(3-2*t)
+  }
+
   function webgl(gl) {
     const program = gl.createProgram()
     for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -130,6 +185,12 @@
     gl.useProgram(program)
     const uniform = name => gl.getUniformLocation(program, name)
     const sky = uniform('sky'), time = uniform('t'), fit = uniform('fit'), colors = uniform('palette')
+    const amplitude = uniform('amplitude'), blend = uniform('blend')
+    const viewport = uniform('viewport')
+    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
     // One indexed strip per row, shared by all 21 sheets. 0xffff restarts the strip.
     const indices = []
     for (let row = 0; row < 24; row++) {
@@ -143,9 +204,17 @@
       rate: 30,
       resize(w, h) {
         gl.viewport(0, 0, w, h)
+        gl.uniform4f(viewport,view.x,view.y,view.width,view.height)
+        w /= view.width
+        h /= view.height
         const scale = Math.max(1, w/h * 9/16)
         // Film frames were read top row first. Match that orientation and the cover.
         gl.uniform2f(fit, scale*h/w, -scale)
+      },
+      layout() {
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,field?.width || 1,field?.height || 1,0,
+                      gl.RGBA,gl.UNSIGNED_BYTE,field?.map || null)
+        gl.uniform2f(amplitude,field ? 2*field.x : 0,field ? -2*field.y : 0)
       },
       recolor(matrix) { gl.uniformMatrix3fv(colors, false, matrix) },
       draw(t) {
@@ -155,10 +224,47 @@
         gl.drawArrays(gl.TRIANGLES, 0, 3)
         gl.enable(gl.DEPTH_TEST)
         gl.uniform1i(sky, 0)
+        if (field) gl.uniform1f(blend,blendAmount())
         gl.uniform1f(time, t)
         gl.drawElementsInstanced(gl.TRIANGLE_STRIP, indices.length, gl.UNSIGNED_SHORT, 0, 21)
       }
     }
+  }
+
+  // Canvas uses the same field as WebGL. Sample only the two band outlines,
+  // preserving the fast native Bézier path when desktop sharing is disabled.
+  function bentCurve(ctx) {
+    const {map,width,height,x:dx,y:dy} = field
+    const {width:w,height:h} = ctx.canvas
+    const m = ctx.getTransform(), inv = m.inverse()
+    const mix = blendAmount()
+    const value = i => map[i+2] + mix*(map[i]-map[i+2]) - 128
+    const sample = (j,fx,fy) => (1-fy)*((1-fx)*value(j)+fx*value(j+4))
+                              + fy*((1-fx)*value(j+width*4)+fx*value(j+width*4+4))
+    return (path,first,ax,ay,bx,by,cx,cy,ex,ey) => {
+      for (let i=0; i<=96; i++) {
+        const t=i/96, u=1-t
+        const x=u*u*u*ax + 3*u*u*t*bx + 3*u*t*t*cx + t*t*t*ex
+        const y=u*u*u*ay + 3*u*u*t*by + 3*u*t*t*cy + t*t*t*ey
+        const sx = (m.a*x+m.c*y+m.e)*width/w-.5
+        const sy = (m.b*x+m.d*y+m.f)*height/h-.5
+        let px=x, py=y
+        if (sx>=0 && sy>=0 && sx<width-1 && sy<height-1) {
+          const col=Math.floor(sx), row=Math.floor(sy), fx=sx-col, fy=sy-row
+          const index=(row*width+col)*4
+          const ox=sample(index,fx,fy)*dx*w, oy=sample(index+1,fx,fy)*dy*h
+          px += inv.a*ox+inv.c*oy
+          py += inv.b*ox+inv.d*oy
+        }
+        if (first && !i) path.moveTo(px,py)
+        else path.lineTo(px,py)
+      }
+    }
+  }
+  function curve(path,first,ax,ay,bx,by,cx,cy,ex,ey) {
+    if (first) path.moveTo(ax,ay)
+    else path.lineTo(ax,ay)
+    path.bezierCurveTo(bx,by,cx,cy,ex,ey)
   }
 
   // Software rendering uses animated Bézier bands, with no per-pixel JS loop.
@@ -170,8 +276,10 @@
       budget: 921600,
       rate: 20,
       resize(w,h) {
+        w /= view.width
+        h /= view.height
         const s = Math.max(w/1600,h/900)
-        ctx.setTransform(s,0,0,s,(w-1600*s)/2,(h-900*s)/2)
+        ctx.setTransform(s,0,0,s,(w-1600*s)/2-view.x*w,(h-900*s)/2-view.y*h)
       },
       recolor(m) {
         colors = stops.map(rgb => {
@@ -190,15 +298,15 @@
           ctx.save()
           ctx.translate(800,450+90*Math.sin(a))
           ctx.rotate([-.32,.42,-.66][stack]+.17*Math.cos(a))
+          const trace = field ? bentCurve(ctx) : curve
           for (let i = 6; i >= 0; i--) {
             const x = 180*Math.sin(a+.07*i)
             const y = 49*i-340+stack*70
             const bend = 530+160*Math.cos(a-.12*i)
-            const path = new Path2D()
-            path.moveTo(-1400,y+480)
-            path.bezierCurveTo(-300+x,y-bend*1.3, x,y+bend*1.6,1400,y-610)
-            path.lineTo(1400,y-340)
-            path.bezierCurveTo(230+x,y+bend*1.9,-560+x,y-bend*.65,-1400,y+890)
+            const rim = new Path2D()
+            trace(rim,true,-1400,y+480,-300+x,y-bend*1.3,x,y+bend*1.6,1400,y-610)
+            const path = new Path2D(rim)
+            trace(path,false,1400,y-340,230+x,y+bend*1.9,-560+x,y-bend*.65,-1400,y+890)
             path.closePath()
             const gradient = ctx.createLinearGradient(-700+x,y,820+x,y+150)
             const order = stack === 0 ? [3,4,5,6,3,2,4] : [2,3,6,7,4,3,2]
@@ -211,14 +319,11 @@
             ctx.fillStyle = shade
             ctx.fill(path)
             // Rim light follows the curved top edge of each band.
-            ctx.beginPath()
-            ctx.moveTo(-1400,y+480)
-            ctx.bezierCurveTo(-300+x,y-bend*1.3,x,y+bend*1.6,1400,y-610)
             ctx.lineWidth = 1.8
             ctx.strokeStyle = colors[5]
             ctx.shadowColor = colors[2]
             ctx.shadowBlur = 15
-            ctx.stroke()
+            ctx.stroke(rim)
             ctx.shadowBlur = 0
           }
           ctx.restore()
@@ -244,9 +349,23 @@
   let effect, frame = 0, last = null, time = 2, paused = false
   const options = {tint:'#3578ff',speed:60,brightness:80}
 
+  // A common epoch lets an independently paused monitor rejoin the scene.
+  // The standalone animation keeps its original local clock and delta cap.
+  function phase() {
+    if (!timeOrigin) return time
+    if (!paused && !document.hidden) {
+      sharedTime = 2 + Math.max(0,Date.now()-timeOrigin)*options.speed/180000
+    }
+    return sharedTime
+  }
   function render() {
     effect.recolor(palette(options.tint,options.brightness))
-    effect.draw(time)
+    effect.draw(phase())
+  }
+  function layout() {
+    field = bendField(canvas.width,canvas.height)
+    effect.layout?.()
+    render()
   }
   function resize() {
     const w = Math.max(innerWidth,1), h = Math.max(innerHeight,1)
@@ -254,7 +373,7 @@
     canvas.width = Math.max(1, Math.round(w*ratio))
     canvas.height = Math.max(1, Math.round(h*ratio))
     effect.resize(canvas.width,canvas.height)
-    render()
+    layout()
   }
   function fallback() {
     const fresh = canvas.cloneNode(false)
@@ -268,7 +387,7 @@
     if (now-last >= 1000/effect.rate - 1) {
       time += Math.min(100,now-last)*options.speed/180000
       last = now
-      effect.draw(time)
+      effect.draw(phase())
     }
     frame = requestAnimationFrame(animate)
   }
@@ -289,6 +408,26 @@
     fallback()
   }
   window.addEventListener('resize',resize)
+  const valid = r => r && [r.x,r.y,r.width,r.height].every(Number.isFinite)
+    && r.x >= 0 && r.y >= 0 && r.width > 0 && r.height > 0
+    && r.x+r.width <= 1.00001 && r.y+r.height <= 1.00001
+  const same = (a,b) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+  window.addEventListener('wallitor:layout',({detail}) => {
+    const epoch = Number.isFinite(detail?.timeOrigin) && detail.timeOrigin > 0 ? detail.timeOrigin : 0
+    const viewport = epoch && valid(detail.viewport) ? detail.viewport : full
+    const areas = detail?.occupiedAreas
+    const next = Array.isArray(areas) ? areas.filter(valid) : []
+    const changed = !same(view,viewport)
+    const moved = next.length !== cells.length || !next.every((r,i) => same(r,cells[i]))
+    if (!changed && !moved && timeOrigin === epoch) return
+    view = viewport
+    timeOrigin = epoch
+    if (changed) effect.resize(canvas.width,canvas.height)
+    if (moved) {
+      cells = next
+      layout()
+    } else render()
+  })
   window.addEventListener('wallitor:params',({detail}) => {
     if (/^#[\da-f]{6}$/i.test(detail?.tint)) options.tint = detail.tint
     for (const key of ['speed','brightness']) {

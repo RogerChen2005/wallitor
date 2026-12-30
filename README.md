@@ -4,7 +4,29 @@ Wallitor plays local videos and HTML wallpapers behind the desktop icons on Wind
 
 [简体中文](README-cn.md) · [Download for Windows x64](https://github.com/r3turNO/wallitor/releases/latest) · [Build from source](#build-on-windows-x64)
 
-**[Wallitor 1.3.2](https://github.com/r3turNO/wallitor/releases/tag/1.3.2)** adds sidebar navigation, folder previews and the [Bloom](examples/bloom.html) wallpaper. Switch layouts in the library and press **F2** to rename a folder or wallpaper.
+![Wallitor library centered over the built-in Spring Creek wallpaper](.github/images/wallitor-en.png)
+
+## How Wallitor compares
+
+The [Wallitor 1.3.2 installer](https://github.com/r3turNO/wallitor/releases/tag/1.3.2) is **5.45 MiB** (5,716,842 bytes). Wallitor uses the system WebView2 runtime for both local video and HTML. The same executable runs the GUI and the [JSON CLI](docs/agent.md). An agent can validate a project offline, update a library entry by ID, and apply it to a named display.
+
+| Project and release | Windows download | What you can do |
+| --- | --- | --- |
+| [Wallitor 1.3.2](https://github.com/r3turNO/wallitor/releases/tag/1.3.2) | x64 setup **5.45 MB** · portable ZIP **7.81 MB** | Run local HTML projects with network requests blocked, adjust per-wallpaper controls, and see which app paused each display. |
+| [Lively Wallpaper 2.2.1.0](https://github.com/lively-community/lively/releases/tag/v2.2.1.0) | Full installer (`lively_setup_x86_full_v2210.exe`) **208 MB** | Play web pages and videos with a choice of players and video filters. |
+| [AutoWall 1.13](https://github.com/SegoCode/AutoWall/releases/tag/1.13) | `AutoWall.zip` **274 MB** | Play GIFs, videos and websites, and tune mpv through its configuration file. |
+
+Sizes follow the labels on the linked GitHub assets. Compare setup with setup and ZIP with ZIP. Bundled engines, runtimes and sample content vary. These figures exclude separately installed prerequisites and do not measure installed size, RAM or GPU use.
+
+### In development
+
+**1.3.4** · Add a fresh copy of [Harbor breeze](examples/fishing-village.html) to adjust depth of field and camera parallax. Try [Bloom](examples/bloom.html) with **Desktop icons → Adapt scene** to bend the ribbons around icons. Enable **Sync displays** to line up the scene across monitors. Both options are off by default. See [wallpaper controls](docs/personalization.md) for details about what each wallpaper can receive.
+
+**1.3.3** · Select a [desktop host](docs/desktop-host.md), check each display for possible interference, or [preview HTML projects](docs/agent.md) in several viewport sizes. To run the optional preview from the installation folder with uv and Edge, use this command.
+
+```powershell
+uv run .\skills\wallitor\scripts\preview.py .\skills\wallitor\templates\comet --size 1280x720 --size 720x1280 --watch
+```
 
 ## Install and start playing
 
@@ -23,7 +45,7 @@ Open **Assets** on the [release page](https://github.com/r3turNO/wallitor/releas
 
 Choose **Add to library** to copy a sample and its cover. You can also open the files in [examples](examples) in a browser.
 
-| [Gargantua · WebGL 2 with a Canvas fallback](examples/gargantua.html) | [Fishing village · A harbor in perspective](examples/fishing-village.html) |
+| [Gargantua · WebGL 2 with a Canvas fallback](examples/gargantua.html) | [Harbor breeze · Depth of field and parallax](examples/fishing-village.html) |
 | --- | --- |
 | ![A glowing black hole](wallitor-gui/src/assets/examples/gargantua.jpg) | ![Fishing boats by a lighthouse](wallitor-gui/src/assets/examples/fishing-village.jpg) |
 | [Spring creek · Pixel art](examples/spring-creek.html) | [Aurora · Northern lights](examples/aurora.html) |
@@ -84,7 +106,7 @@ After Explorer restarts, Wallitor reattaches players. It recreates missing or un
 
 ### Updates and local files
 
-Wallitor checks GitHub for stable releases anonymously at startup. Offline checks stay quiet. Use **Settings → Version and diagnostics** to disable startup checks or **Check now**. **View release** opens GitHub for manual download and installation.
+Wallitor checks GitHub for stable releases anonymously at startup. Offline checks stay quiet. Use **Settings → Version and diagnostics** to disable startup checks or **Check now**. When a release is available, click the download button in the title bar or **Update to …** in Settings. Portable builds and builds without a verification key open the GitHub release page.
 
 Before upgrading, **Quit** from the tray and back up both items beside `wallitor-gui.exe`. If moving folders, copy them to the new location. Replace the full portable package to keep the EXE and DLL compatible. Older DLLs lack pause exceptions and window details.
 
@@ -138,7 +160,7 @@ Give a local agent the bundled [skill](skills/wallitor/SKILL.md) to import a cop
 
 The public 1.3.0 installer and earlier releases require one manual upgrade to a build with an embedded update key. A per-user installation with an updater verification key can download and install in-app. **Update automatically in the background** defaults to off. Enable it with startup checks under **Settings → Version and diagnostics**.
 
-- Hover over the title bar progress ring for received bytes and verification status. Dismissing a notice leaves a download button. **Update later** cancels the transfer or discards the verified installer. Clicking the button starts a fresh, one-time update and preserves your preference.
+- Hover over the title bar progress ring for received bytes and verification status. **Update later** cancels the transfer or discards the verified installer. The download button returns so you can retry without changing your automatic update preference.
 - After signature and version checks, automatic updates wait for 30 seconds of inactivity and pending work to finish. A manual update waits only for pending work. Wallitor exits, installs and restarts. A hidden or minimized window returns to the tray.
 - Portable builds and builds without a key open GitHub Releases. Download, verification or launch failures leave a manual download link. An unverified installer never runs. See [automatic updates](docs/automatic-updates.md).
 

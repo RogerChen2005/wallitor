@@ -29,11 +29,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
-      - name: Test fullscreen and multi-monitor window classification
-        run: |
-          g++ -std=c++17 -Wall -Wextra -Werror ../wallitor-core/tests/coverage.cpp -o coverage-test.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./coverage-test.exe
+      - name: Test window coverage and desktop attachment
+        run: ../wallitor-core/tests/windows.ps1
       - name: Build matching x64 DLL
         run: msbuild ..\wallitor-core\wallitor-core.sln /m /p:Configuration=Release /p:Platform=x64
       - name: Run Rust tests

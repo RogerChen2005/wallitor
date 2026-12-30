@@ -51,7 +51,9 @@ it('targets its own player and acknowledges display moves without reloading the 
   api.listen.mockImplementation((event, fn) => {
     events.set(event, fn)
   })
-  api.invoke.mockResolvedValue(true)
+  const status = { backend: 'workerw', attached: true, possibleOcclusion: true }
+  api.invoke.mockImplementation(async (cmd) => (cmd === 'desktop_status' ? status : true))
+  const attachments = () => api.invoke.mock.calls.filter(([cmd]) => cmd === 'set_wallpaper')
 
   await import('../video/playback')
   await vi.waitFor(() => expect(api.emitTo).toHaveBeenCalledWith('main', 'first', {}))
@@ -66,14 +68,21 @@ it('targets its own player and acknowledges display moves without reloading the 
 
   await events.get(PING)!({ payload: 'ping-reply' })
   expect(api.emitTo).toHaveBeenLastCalledWith('main', 'ping-reply', {})
-  expect(api.invoke).toHaveBeenLastCalledWith('set_wallpaper', { displayId: 'second', probe: true })
-  expect(api.invoke).toHaveBeenCalledTimes(2)
+  expect(attachments().at(-1)).toEqual(['set_wallpaper', { displayId: 'second', probe: true }])
+  expect(attachments()).toHaveLength(2)
+  await events.get('wallitor:inspect-host')!({ payload: null })
+  expect(api.emitTo).toHaveBeenCalledWith('main', 'wallitor:desktop-status', {
+    displayId: 'second',
+    reply: 'first',
+    status
+  })
+  expect(attachments()).toHaveLength(2)
   expect(api.refreshCoverage).not.toHaveBeenCalled()
 
   api.invoke.mockResolvedValueOnce(false)
   await events.get(PING)!({ payload: 'detached' })
-  expect(api.invoke).toHaveBeenCalledTimes(4)
-  expect(api.invoke).toHaveBeenLastCalledWith('set_wallpaper', { displayId: 'second' })
+  expect(attachments()).toHaveLength(4)
+  expect(attachments().at(-1)).toEqual(['set_wallpaper', { displayId: 'second' }])
   expect(api.emitTo).toHaveBeenLastCalledWith('main', 'detached', {})
   expect(api.refreshCoverage).toHaveBeenCalledOnce()
   api.refreshCoverage.mockClear()
@@ -88,11 +97,16 @@ it('targets its own player and acknowledges display moves without reloading the 
   expect(api.emitTo).toHaveBeenLastCalledWith('main', 'decoder-error', { unhealthy: true })
   await events.get(REPOSITION)!({ payload: { displayId: 'second', reply: 'refit-error' } })
   expect(api.emitTo).toHaveBeenLastCalledWith('main', 'refit-error', { unhealthy: true })
-  expect(api.invoke).toHaveBeenCalledTimes(6)
+  expect(attachments()).toHaveLength(6)
   api.healthy = true
-  await events.get(REPOSITION)!({ payload: { displayId: 'moved', reply: 'move', mute: false } })
+  await events.get(REPOSITION)!({
+    payload: { displayId: 'moved', reply: 'move', mute: false, backend: 'progman' }
+  })
   expect(api.setMuted).toHaveBeenCalledWith(false)
-  expect(api.invoke).toHaveBeenLastCalledWith('set_wallpaper', { displayId: 'moved' })
+  expect(attachments().at(-1)).toEqual([
+    'set_wallpaper',
+    { displayId: 'moved', backend: 'progman' }
+  ])
   expect(api.emitTo).toHaveBeenLastCalledWith('main', 'move', {})
   expect(api.refreshCoverage).toHaveBeenCalledOnce()
   api.invoke.mockRejectedValueOnce(new Error('display gone'))

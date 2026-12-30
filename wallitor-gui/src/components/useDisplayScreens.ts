@@ -15,6 +15,7 @@ export function useDisplayScreens() {
       return {
         ...display,
         cell,
+        host: store.hostFor(spanning ? 'span' : display.id),
         position: positions[index],
         number: index + 1,
         label: store.targets.find((target) => target.id === display.id)?.label,

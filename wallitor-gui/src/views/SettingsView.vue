@@ -5,7 +5,15 @@ import { useRouter } from 'vue-router'
 import { ElButton, ElMessage, ElOption, ElSelect, ElSwitch } from 'element-plus'
 import { invoke } from '@tauri-apps/api/core'
 import { diagnosticReport } from '@/ts/diagnostics'
-import { checkForUpdates, checkingUpdates, openGitHub, silentUpdateAvailable } from '@/ts/updates'
+import {
+  checkForUpdates,
+  checkingUpdates,
+  openGitHub,
+  silentUpdateAvailable,
+  availableUpdate,
+  updatePhase,
+  startManualUpdate
+} from '@/ts/updates'
 import FontPicker from '@/components/FontPicker.vue'
 import Shortcuts from '@/components/GlobalShortcuts.vue'
 import { useWallpaperStore } from '@/store'
@@ -192,6 +200,24 @@ async function save(change: Partial<Settings>) {
             />
           </ElSelect>
         </section>
+        <section>
+          <div>
+            <h3>{{ t('desktopHost') }}</h3>
+            <p>{{ t('desktopHint') }}</p>
+          </div>
+          <ElSelect
+            :aria-label="t('desktopHost')"
+            class="title-style"
+            :suffix-icon="ChevronDown"
+            :model-value="store.settings.desktop_backend ?? 'auto'"
+            :disabled="disabled || store.busy"
+            @change="save({ desktop_backend: $event })"
+          >
+            <ElOption :label="t('hostAuto')" value="auto" />
+            <ElOption label="WorkerW" value="workerw" />
+            <ElOption label="Progman" value="progman" />
+          </ElSelect>
+        </section>
       </div>
       <h2>{{ t('appearance') }}</h2>
       <div class="group">
@@ -243,7 +269,21 @@ async function save(change: Partial<Settings>) {
       <div class="group">
         <section>
           <h3>Wallitor · v{{ store.settings.version }}</h3>
-          <ElButton :loading="checkingUpdates" @click="checkForUpdates()">{{
+          <ElButton
+            v-if="availableUpdate"
+            :disabled="checkingUpdates || updatePhase !== 'idle'"
+            type="primary"
+            @click="startManualUpdate()"
+          >
+            {{
+              updatePhase === 'idle'
+                ? t(silentUpdateAvailable ? 'startUpdate' : 'downloadAtGitHub', {
+                    version: availableUpdate
+                  })
+                : t('updateInProgress')
+            }}
+          </ElButton>
+          <ElButton v-else :loading="checkingUpdates" @click="checkForUpdates()">{{
             t('checkNow')
           }}</ElButton>
         </section>

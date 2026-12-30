@@ -7,7 +7,8 @@
   <style>
     html, body { margin: 0; overflow: hidden; background: #60cabc }
     canvas {
-      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      position: absolute; top: 50%; transform: translate(-50%, -50%);
+      left: calc(50vw + clamp(0px, 6vh - 6vw, 4vh));
       height: max(100vh, 37.5vw); width: max(266.667vh, 100vw);
       image-rendering: pixelated;
     }
@@ -169,11 +170,11 @@ function water() {
     for(let x=266;x<300;x+=5) box(x+sin(x)*2,y,3,1,'#b1f3ed')
   }
   for(let i=0;i<24;i++) oval(int(259,302),int(82,85),int(2,6),1,'#d8fff1')
-  // Reflection of the wooden platform.
-  polygon('#12597688',144,162,248,209,214,230,138,201)
+  // The same outline as the deck, offset down to the river surface.
+  polygon('#12597686',...board(0,1,19),...board(13,1,19),...board(13,0,19),...board(0,0,19))
   for(let i=0;i<32;i++) {
-    const y=int(192,235)
-    box(224+range(-25,8),y,range(3,14),1,'#13607c59')
+    const x=range(167,223), y=board((x-118)/7.7,0,range(8,22))[1]
+    box(x,y,range(3,14),1,'#164e7066')
   }
 }
 
@@ -197,6 +198,10 @@ function meadow(y) {
   return a<0.16 ? '#9ada91' : a<0.38 ? '#a7d77b' : a<0.55 ? '#98cf62' : a<0.8 ? '#acce58' : '#aaca54'
 }
 const grassEdge=[[],[]]
+function pathCenter(x) {
+  const t=clamp((x-62)/56),join=t*t*(3-2*t)
+  return (153+13*sin(x/31+2))*(1-join)+(180+.08*(x-118))*join
+}
 function landscape() {
   for(let side=0;side<2;side++) {
     const dir=side?1:-1, base=side?R:L
@@ -241,8 +246,7 @@ function landscape() {
   }
   // A footpath crosses the meadow and stops at the dock.
   for(let x=left;x<136;x++) {
-    const y=153+13*sin(x/31+2)
-    const h=round(7+2*cos(x/14))
+    const y=pathCenter(x),h=round(7+2*clamp((x-65)/45))
     box(x,y-h+int(-2,2),1,2*h,'#d9b866')
     box(x,y-h+int(0,3),1,2*h-4,'#f2cf85')
     for(let i=0;i<3;i++) box(x,y+range(-h,h),int(1,4),1,pick(['#b78c58','#ffe29a','#e5ba72']))
@@ -385,14 +389,14 @@ function grass() {
     const dir=side?1:-1
     for(let i=0;i<470;i++) {
       const y=int(65,287), x=grassEdge[side][y]+dir*range(6,320)
-      if(x<136 && abs(y-153-13*sin(x/31+2))<10) continue
+      if(x<136 && abs(y-pathCenter(x))<10) continue
       const s=range(3,18)
       const c=pick(['#528d4f45','#2b776545','#f6ee755a','#f5e45b69'])
       for(let j=0;j<5;j++) box(x+range(-s,s),y+range(-3,3),s,1,c)
     }
     for(let i=0;i<1950;i++) {
       const y=int(55,287), x=grassEdge[side][y]+dir*range(3,342)
-      if(x<136 && abs(y-153-13*sin(x/31+2))<9) continue
+      if(x<136 && abs(y-pathCenter(x))<9) continue
       const h=round(clamp(y*range(0.006,0.022),1,6))
       const c=pick(['#719f43','#80b541','#99bf42','#d1dd55','#e6e976'])
       box(x-1,y,3,1,c)
@@ -408,7 +412,7 @@ function flowers() {
       const y=int(71,289), x=grassEdge[side][min(y,287)]+(side?1:-1)*range(10,230)
       const p=pick(daisies)
       const size=clamp(y*0.029,1,8)
-      if(x<143 && abs(y-153-13*sin(x/31+2))<13) continue
+      if(x<143 && abs(y-pathCenter(x))<13) continue
       for(let j=0;j<8;j++) {
         const a=x+range(-size*2,size*2), b=y+range(-size,size)
         flower(a,b,size*range(0.45,1.3),p,rand()<0.18 && size>4)
@@ -416,7 +420,7 @@ function flowers() {
     }
     for(let i=0;i<28;i++) {
       const y=int(100,280), x=grassEdge[side][y]+(side?1:-1)*range(4,60)
-      if (x<133 && y>136 && y<173) continue
+      if(x<143 && abs(y-pathCenter(x))<17) continue
       if (rand()>0.6) fern(x,y,range(5,10))
       else {
         for(let j=0;j<4;j++) {
@@ -466,7 +470,7 @@ function landscapeDetails() {
     shrub(int(322,493),int(115,135),int(6,13),pick([green,jade]))
   }
   for(const [x,y,r] of [[167,114,11],[172,121,6],[121,136,10],[323,121,14],
-    [346,128,10],[307,138,8],[357,154,13],[93,177,15],[376,246,14],[361,252,8],[104,236,11]]) {
+    [346,128,10],[307,138,8],[357,154,13],[91,198,13],[376,246,14],[361,252,8],[104,236,11]]) {
     rock(x,y,r,true)
     rock(x+r*0.7,y+3,r*0.49)
   }
@@ -494,55 +498,65 @@ function landscapeDetails() {
 }
 
 const wood=['#362b40','#55344a','#78434a','#a65b47','#bd744e','#df9961','#f4b877','#ffdc92']
-function post(x,y,h) {
-  box(x-4,y,9,h,wood[0])
-  box(x-3,y,6,h-1,wood[2])
-  box(x-3,y,2,h-2,wood[4])
+// Thirteen planks share a shallow long edge. The short axis points away
+// from the viewer. Keep the characters upright in the original pixel grid.
+function board(i,back=0,dy=0) {
+  return [round(118+7.7*i+12*back),round(189+8*i/13-17*back+dy)]
+}
+function post(x,y,h,wet=false) {
+  box(x-3,y,7,h,wood[0])
+  box(x-2,y,5,h-1,wood[2])
+  box(x-2,y,2,h-2,wood[4])
   box(x-2,y+2,1,h*0.54,wood[5])
-  oval(x,y,4,2,wood[0])
-  oval(x,y,3,1,wood[6])
+  oval(x,y,3,2,wood[0])
+  oval(x,y,2,1,wood[6])
   box(x-1,y,2,1,wood[4])
-  if(h>20) {
-    for(const j of [9,11,13]) {
-      box(x-4,y+j,9,2,'#68404b')
-      box(x-4,y+j,7,1,'#c68a56')
-      box(x-3,y+j,3,1,'#f6c07e')
+  if(h>=13) {
+    for(const j of [6,8,10]) {
+      box(x-3,y+j,7,2,'#68404b')
+      box(x-3,y+j,6,1,'#c68a56')
+      box(x-2,y+j,2,1,'#f6c07e')
     }
+  }
+  if(wet) {
     box(x-8,y+h,14,1,'#b5ece2')
     box(x-3,y+h+2,8,1,'#6fc1c1')
   }
 }
 function dock() {
-  post(213,175,34)
-  post(172,159,31)
-  polygon(wood[0],103,160,206,211,237,195,237,202,206,219,103,168)
-  polygon(wood[2],103,160,206,211,206,217,109,169)
+  // Far posts disappear behind the boards. Only the river end needs a
+  // reflected foot. The first few planks rest on the grassy bank.
+  const bankPost=.6, riverPost=11.5
+  post(...board(bankPost,1,-11),15)
+  post(...board(riverPost,1,-11),27)
+  polygon(wood[0],...board(0),...board(13),...board(13,1),...board(13,1,5),
+    ...board(13,0,6),...board(0,0,6))
+  polygon(wood[2],...board(0),...board(13),...board(13,0,4),...board(0,0,4))
+  line(...board(0,0,2),...board(13,0,2),wood[3])
   for(let i=0;i<13;i++) {
-    const x=102+i*8,y=159+i*4
-    const a=x+int(-1,1), b=y+int(-1,1)
-    polygon(wood[0],a,b,x+32,y-16,x+42,y-11,x+8,y+6)
-    polygon(pick([wood[4],wood[5],wood[5],wood[6]]),a+1,b,x+32,y-15,x+39,y-12,x+8,y+4)
-    line(a+1,b,x+32,y-15,wood[7])
-    line(a+1,b+1,x+6,y+4,wood[4])
-    for(let j=0;j<3;j++) {
-      const n=int(3,14), u=int(3,5)
-      const p=x+n*2+u, q=y-n+u/2
-      line(p,q,p+4,q-2,pick([wood[4],wood[6]]))
+    const plank=pick([wood[4],wood[5],wood[5],wood[6]])
+    polygon(wood[0],...board(i),...board(i,1),...board(i+1,1),...board(i+1))
+    polygon(plank,...board(i+.1),...board(i+.1,1),...board(i+.97,1),...board(i+.97))
+    line(...board(i+.12),...board(i+.12,1),wood[7])
+    line(...board(i),...board(i+.94),wood[6])
+    for(let j=0;j<4;j++){
+      const u=i+range(.26,.76),v=range(.09,.73)
+      line(...board(u,v),...board(u,v+.16),pick([wood[4],wood[6]]))
     }
-    for(const n of [3,13]) {
-      box(x+n*2+3,y-n+1,2,1,wood[1])
-      dot(x+n*2+3,y-n+2,wood[6])
+    for(const v of [.1,.9]){
+      box(...board(i+.5,v),2,1,wood[1])
+      dot(...board(i+.5,v,1),wood[7])
     }
   }
-  // Shade cast by the bough above the near end.
-  polygon('#4a35565c',101,161,134,143,174,163,163,175,143,181)
-  for(let j=0;j<20;j++) {
-    const a=int(1,11),b=int(3,13)
-    box(105+a*8+b*2,160+a*4-b,int(1,3),1,pick(['#fff1cc','#ffabb3','#eb8a89']))
+  polygon('#4a35565c',...board(0),...board(0,1),...board(5,1),
+    ...board(6,.65),...board(5,.36),...board(5.5,0))
+  for(let j=0;j<24;j++) {
+    box(...board(range(.3,11),rand()),int(1,3),1,pick(['#fff1cc','#ffabb3','#eb8a89']))
   }
-  post(139,169,20)
-  post(197,197,33)
-  post(135,132,21)
+  post(...board(bankPost,0,-10),15)
+  post(...board(riverPost,0,-10),26,true)
+  g.save()
+  g.translate(4,6)
   // Wooden creel with a reed handle.
   oval(159,182,12,3,'#432f4f77')
   oval(157,169,5,6,wood[1])
@@ -557,12 +571,18 @@ function dock() {
   oval(157,170,6,1,wood[5])
   box(155,169,6,1,wood[2])
   box(162,173,2,7,wood[2])
+  g.restore()
 }
+// Centre the hips across the width of the last plank at the water's edge.
+// The rod and float use the same offset from the original sprite's hips.
+const [seatX,seatY]=board(13,.5)
 function fisherman() {
+  g.save()
+  g.translate(seatX-215,seatY-196)
   const ink='#29283e', cloth='#324460', shade='#25334c', light='#47739a', trim='#83b6b8'
   const flesh='#f5ad6c', cheek='#db7555', sun='#ffcf8c'
-  oval(218,196,13,4,'#3a2642a6')
-  // Boots below the edge, bent legs crossing the last board.
+  oval(208,196,8,3,'#3a2642a6')
+  // Feet hang over the end of the jetty.
   polygon(ink,214,187,227,185,236,191,239,204,242,206,241,209,233,209,229,199,215,199)
   polygon(cloth,219,188,228,186,234,191,236,201,231,202,225,194,216,194)
   box(231,198,6,3,'#c08e76')
@@ -629,7 +649,10 @@ function fisherman() {
   box(208,159,16,2,'#c64934')
   box(211,160,9,1,'#fc8750')
   box(210,161,12,1,'#703742')
-  // A small calico companion.
+  g.restore()
+  // A small calico companion sits on the boards to the left.
+  g.save()
+  g.translate(seatX-30-181,seatY+2-191)
   oval(184,191,11,2,'#6339478c')
   sprite(170,175,{x:ink,o:'#ee863b',b:'#ae573d',w:'#ffedca',s:'#e2b48d',d:'#61404b'},[
     '..........x.....x...',
@@ -649,6 +672,7 @@ function fisherman() {
     '.xoooobbbswwsswwxx..',
     '..xxxxxxxxxxxxxxxx..'
   ])
+  g.restore()
 }
 
 function shallows() {
@@ -774,6 +798,8 @@ function current(t) {
   }
 }
 function fishing(t) {
+  g.save()
+  g.translate(seatX-215,seatY-196)
   const y=162+sin(t*1.2)
   const bob=213+sin(t*2)*1.2+sin(t*0.7)
   const end=299+sin(t*0.73)*2
@@ -796,6 +822,7 @@ function fishing(t) {
   box(end-1,bob-5,3,4,'#f0473e')
   box(end-1,bob-2,3,2,'#ffecd3')
   dot(end-1,bob-5,'#fff7bd')
+  g.restore()
 }
 function breeze(t) {
   for(const [x,y,p] of swaying) bloom(x+round(0.9*sin(t*1.5+x/18+y*0.08)),y,p)

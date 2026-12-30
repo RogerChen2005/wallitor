@@ -5,8 +5,11 @@ import type { Cell, PlaybackLayout, Settings } from '@/ts/types'
 import { recordDiagnostic } from '@/ts/diagnostics'
 import {
   OPTIONS,
+  displayScene,
   wallpaperId,
   type Display,
+  type DesktopStatus,
+  type DesktopUpdate,
   type PausePolicy,
   type PauseUpdate,
   type PauseState
@@ -29,12 +32,19 @@ export function isGroup(id: string) {
 export function createDesktop(
   policy: () => PausePolicy,
   hasGroupQueues: () => boolean,
-  onPlayerLost: () => void
+  onPlayerLost: () => void,
+  backend: () => Settings['desktop_backend'] = () => 'auto'
 ) {
   const displays = ref<Display[]>([])
+  const timeOrigin = Date.now()
+  const sceneFor = (id: string) => displayScene(displays.value, id, timeOrigin)
   const active = shallowReactive(new Map<string, Cell>())
   const requests = new Map<string, string>()
-  const pending = new Map<string, { reply: string; state: PauseState | null }>()
+  const pending = new Map<
+    string,
+    { reply: string; state: PauseState | null; host?: DesktopStatus }
+  >()
+  const hosts = shallowReactive(new Map<string, DesktopStatus>())
   const pauses = shallowReactive(new Map<string, PauseState>())
   const owners = new Map<string, symbol>()
   const targetId = ref('')
@@ -136,7 +146,14 @@ export function createDesktop(
     }
   }
 
+  function updateHost({ displayId, reply, status }: DesktopUpdate) {
+    const loading = pending.get(displayId)
+    if (loading?.reply === reply) loading.host = status
+    else if (requests.get(displayId) === reply) hosts.set(displayId, status)
+  }
+
   function clear(id: string) {
+    hosts.delete(id)
     active.delete(id)
     owners.delete(id)
     requests.delete(id)
@@ -194,18 +211,20 @@ export function createDesktop(
       .join(locale.value === 'en' ? ', ' : '、')
   }
 
-  async function setStyle(path: string, option: Cell['config']['option'], save = false) {
+  async function setStyle(source: Cell, option: Cell['config']['option']) {
+    const path = source.path
+    const filename = source.config.info.entry_point
     const update = (item: Cell) => {
-      if (save && item.path === path)
+      if (item.path === path && item.config.info.entry_point === filename)
         item.config.option = { ...option, mute: item.config.option.mute }
     }
     if (mirror.value) update(mirror.value)
     assigned.forEach(update)
     await Promise.all(
       [...active].map(async ([id, item]) => {
-        if (item.path !== path) return
+        if (item.path !== path || item.config.info.entry_point !== filename) return
         update(item)
-        await emitTo(playerLabel(id), OPTIONS, { id: wallpaperId(path), option })
+        await emitTo(playerLabel(id), OPTIONS, { id: wallpaperId(path), filename, option })
       })
     )
   }
@@ -216,6 +235,52 @@ export function createDesktop(
     )
     const failed = results.find((r) => r.status === 'rejected')
     if (failed) throw failed.reason
+  }
+
+  // The running page remains a snapshot after an Agent edit. Stop private
+  // streams for that generation, including when the post-write rescan failed.
+  async function revoke(id: string) {
+    const failed = new Map<string, Cell>()
+    await Promise.all(
+      [...active].map(async ([display, item]) => {
+        if (wallpaperId(item.path) !== id) return
+        const old = item.config.option
+        if (old.icon_mode !== 'custom' && !old.sync_displays && old.trail?.kind !== 'custom') return
+        const option: Cell['config']['option'] = {
+          ...old,
+          icon_mode: old.icon_mode === 'custom' ? 'off' : old.icon_mode,
+          sync_displays: false,
+          trail: old.trail?.kind === 'custom' ? { ...old.trail, kind: 'off' } : old.trail
+        }
+        const payload = { id, filename: item.config.info.entry_point, option }
+        for (let attempt = 0; attempt < 2; attempt++) {
+          if (active.get(display) !== item) return
+          try {
+            await emitTo(playerLabel(display), OPTIONS, payload)
+            item.config.option = option
+            return
+          } catch {
+            recordDiagnostic('player', attempt === 0 ? 'retry' : 'failed')
+          }
+        }
+        failed.set(display, item)
+      })
+    )
+    // Stop one at a time so a failed close cannot roll back another stop.
+    let stopped = false
+    let unconfirmed = false
+    for (const [display, item] of failed) {
+      if (active.get(display) !== item) continue
+      try {
+        await stop(display)
+        stopped = true
+        recordDiagnostic('player', 'stopped')
+      } catch {
+        unconfirmed = true
+        recordDiagnostic('player', 'failed')
+      }
+    }
+    return { stopped, unconfirmed }
   }
 
   async function show(id: string, cell: Cell) {
@@ -242,12 +307,15 @@ export function createDesktop(
           else clear(id)
           owners.set(id, owner)
           pending.set(id, { reply, state: null })
-        }
+        },
+        backend(),
+        sceneFor(id)
       )
       const next = pending.get(id)
       if (owners.get(id) !== owner || !next) throw new Error(t('playerClosed'))
       active.set(id, cell)
       requests.set(id, next.reply)
+      if (next.host) hosts.set(id, next.host)
       if (next.state) pauses.set(id, next.state)
       else pauses.delete(id)
     } finally {
@@ -397,8 +465,10 @@ export function createDesktop(
       if (active.get(id)?.path === cell.path) {
         try {
           if (probe) return await pingPlayer(id)
-          if (await reposition(id, cell.config.option.mute)) {
-            if (active.has(id)) active.set(id, cell)
+          if (await reposition(id, cell.config.option.mute, backend(), sceneFor(id))) {
+            // Refitting does not load the newly published source.
+            const playing = active.get(id)
+            if (playing) active.set(id, withMute(playing, cell.config.option.mute))
             return
           }
           clear(id)
@@ -463,6 +533,12 @@ export function createDesktop(
     updatePause,
     forget,
     pauseFor: (id: string) => pauses.get(id),
+    updateHost,
+    hostFor: (id: string) => hosts.get(id),
+    inspectHosts: () =>
+      Promise.allSettled(
+        [...active.keys()].map((id) => emitTo(playerLabel(id), 'wallitor:inspect-host'))
+      ),
     activeFor: (id: string) => active.get(id),
     targets,
     targetId,
@@ -476,6 +552,7 @@ export function createDesktop(
     playingOn,
     setPolicy,
     setStyle,
+    revoke,
     apply,
     applyQueued,
     stop,

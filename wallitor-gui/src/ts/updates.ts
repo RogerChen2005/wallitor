@@ -7,9 +7,9 @@ import { recordDiagnostic } from './diagnostics'
 export const availableUpdate = ref<string | null>(null)
 export const checkingUpdates = ref(false)
 export const silentUpdateAvailable = ref(false)
-export const updatePhase = ref<
-  'notice' | 'deferred' | 'downloading' | 'verifying' | 'ready' | 'installing'
->('notice')
+export const updatePhase = ref<'idle' | 'downloading' | 'verifying' | 'ready' | 'installing'>(
+  'idle'
+)
 type Progress = { received: number; total: number | null }
 export const downloadProgress = ref<Progress>({ received: 0, total: null })
 let attempt: { request: string; manual: boolean; version: string } | undefined
@@ -27,7 +27,7 @@ export function checkForUpdates(manual = true) {
   request = invoke<string | null>('check_for_updates')
     .then((version) => {
       availableUpdate.value = version
-      updatePhase.value = 'notice'
+      updatePhase.value = 'idle'
       recordDiagnostic('update', 'ok')
       if (!version && showResult) ElMessage.success(t('latestVersion'))
     })
@@ -63,7 +63,7 @@ export function deferUpdate() {
   if (updatePhase.value === 'installing') return
   const old = attempt
   attempt = undefined
-  updatePhase.value = 'deferred'
+  updatePhase.value = 'idle'
   downloadProgress.value = { received: 0, total: null }
   if (old) {
     cancelling = invoke('defer_update', { request: old.request }).catch(() => {})
@@ -108,7 +108,7 @@ async function download(version: string, manual: boolean, allowed: () => boolean
   } catch {
     if (attempt !== current) return
     attempt = undefined
-    updatePhase.value = 'notice'
+    updatePhase.value = 'idle'
     recordDiagnostic('update', 'failed')
     if (manual) ElMessage.error(t('updateDownloadFailed'))
   }
@@ -125,7 +125,7 @@ export async function installWhenIdle(allowed: boolean, idle: boolean, canRestar
   } catch {
     // If validation or launching the installer fails, keep playing and
     // retain the trusted manual download link. Never retry in a loop.
-    updatePhase.value = 'notice'
+    updatePhase.value = 'idle'
     recordDiagnostic('update', 'failed')
     if (manual) ElMessage.error(t('updateDownloadFailed'))
   } finally {

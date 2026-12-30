@@ -128,12 +128,18 @@ function Assert-WallitorCommand([string[]]$Arguments, [int]$ExpectedExitCode = 0
 }
 
 $templates = "$portable/skills/wallitor/templates"
+if (!(Test-Path -LiteralPath "$portable/skills/wallitor/scripts/preview.js" -PathType Leaf)) {
+    throw 'Missing compiled agent preview runtime.'
+}
 Assert-WallitorCommand @('--help')
 Assert-WallitorCommand @('import', '--help')
 $examples = @(Get-ChildItem -LiteralPath $templates | Where-Object { $_.PSIsContainer -or $_.Extension -eq '.html' })
 if (!$examples.Count) { throw 'No bundled wallpaper templates found.' }
 foreach ($example in $examples) {
     Assert-WallitorCommand @('validate', $example.FullName)
+    $snapshot = Join-Path $work ([guid]::NewGuid().ToString() + '.bin')
+    Assert-WallitorCommand @('validate', $example.FullName, '--snapshot', $snapshot)
+    if ((Get-Item -LiteralPath $snapshot).Length -le 0) { throw 'Empty preview snapshot' }
 }
 Assert-WallitorCommand @('validate', "$work/missing file.html") -ExpectedExitCode 1
 
