@@ -18,7 +18,11 @@ Wallitor 在 Windows 桌面图标后播放本地视频和 HTML 动态壁纸。�
 
 表中大小沿用各版本 GitHub 附件的标注。请将安装包与安装包、ZIP 与 ZIP 对比。各项目捆绑的引擎、运行库和示例不同，数据不含单独安装的依赖，不能据此判断安装占用、内存或 GPU 开销。
 
-**1.3.3 开发版** 支持选择[桌面挂载方式](docs/desktop-host.md)、逐屏查看疑似遮挡，并可[同时预览多个尺寸的 HTML 壁纸](docs/agent.md)。安装了 uv 和 Edge 的开发者可在安装目录执行以下命令。
+### 开发中的版本
+
+**1.3.4** 重新添加内置的[海风渔村](examples/fishing-village.html)，即可调整景深强度和镜头视差。给新版[流光](examples/bloom.html)选择 **桌面图标 → 由壁纸避让**，光带会绕开图标。多屏同图时开启 **跨屏联动**，即可拼接连续画面。这两项授权默认关闭。详见[个性化与数据权限](docs/personalization.md)和[开发记录](docs/development-1.3.3-1.3.4.md)。
+
+**1.3.3** 支持选择[桌面挂载方式](docs/desktop-host.md)、逐屏查看疑似遮挡，并可[同时预览多个尺寸的 HTML 壁纸](docs/agent.md)。安装了 uv 和 Edge 的开发者可在安装目录执行以下命令。
 
 ```powershell
 uv run .\skills\wallitor\scripts\preview.py .\skills\wallitor\templates\comet --size 1280x720 --size 720x1280 --watch
@@ -41,7 +45,7 @@ uv run .\skills\wallitor\scripts\preview.py .\skills\wallitor\templates\comet --
 
 选择 **添加到壁纸库** 即可复制示例及封面。也可在浏览器中直接打开 [examples](examples) 里的文件。
 
-| [卡冈图雅 · WebGL 2，支持回退到 Canvas](examples/gargantua.html) | [海风渔村 · 透视海港](examples/fishing-village.html) |
+| [卡冈图雅 · WebGL 2，支持回退到 Canvas](examples/gargantua.html) | [海风渔村 · 景深与视差](examples/fishing-village.html) |
 | --- | --- |
 | ![黑洞周围的发光吸积盘](wallitor-gui/src/assets/examples/gargantua.jpg) | ![灯塔旁的渔船](wallitor-gui/src/assets/examples/fishing-village.jpg) |
 | [春溪垂钓 · 像素画](examples/spring-creek.html) | [极光湖畔 · 北极光](examples/aurora.html) |

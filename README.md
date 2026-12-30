@@ -18,7 +18,11 @@ The [Wallitor 1.3.2 installer](https://github.com/r3turNO/wallitor/releases/tag/
 
 Sizes follow the labels on the linked GitHub assets. Compare setup with setup and ZIP with ZIP. Bundled engines, runtimes and sample content vary. These figures exclude separately installed prerequisites and do not measure installed size, RAM or GPU use.
 
-**Development branch, 1.3.3** · Select a [desktop host](docs/desktop-host.md), check each display for possible interference, or [preview HTML projects](docs/agent.md) in several viewport sizes. To run the optional preview from the installation folder with uv and Edge, use this command.
+### In development
+
+**1.3.4** · Add a fresh copy of [Harbor breeze](examples/fishing-village.html) to adjust depth of field and camera parallax. Try [Bloom](examples/bloom.html) with **Desktop icons → Adapt scene** to bend the ribbons around icons. Enable **Sync displays** to line up the scene across monitors. Both options are off by default. See [wallpaper controls](docs/personalization.md) for details about what each wallpaper can receive.
+
+**1.3.3** · Select a [desktop host](docs/desktop-host.md), check each display for possible interference, or [preview HTML projects](docs/agent.md) in several viewport sizes. To run the optional preview from the installation folder with uv and Edge, use this command.
 
 ```powershell
 uv run .\skills\wallitor\scripts\preview.py .\skills\wallitor\templates\comet --size 1280x720 --size 720x1280 --watch
@@ -41,7 +45,7 @@ Open **Assets** on the [release page](https://github.com/r3turNO/wallitor/releas
 
 Choose **Add to library** to copy a sample and its cover. You can also open the files in [examples](examples) in a browser.
 
-| [Gargantua · WebGL 2 with a Canvas fallback](examples/gargantua.html) | [Fishing village · A harbor in perspective](examples/fishing-village.html) |
+| [Gargantua · WebGL 2 with a Canvas fallback](examples/gargantua.html) | [Harbor breeze · Depth of field and parallax](examples/fishing-village.html) |
 | --- | --- |
 | ![A glowing black hole](wallitor-gui/src/assets/examples/gargantua.jpg) | ![Fishing boats by a lighthouse](wallitor-gui/src/assets/examples/fishing-village.jpg) |
 | [Spring creek · Pixel art](examples/spring-creek.html) | [Aurora · Northern lights](examples/aurora.html) |

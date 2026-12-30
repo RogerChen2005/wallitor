@@ -128,6 +128,11 @@ pub(super) fn check_options(
             "speed" => in_range(value, 0.25, 4.),
             "zoom" => in_range(value, 1., 3.),
             "fit" => matches!(value.as_str(), Some("cover" | "contain" | "fill" | "none")),
+            "icon_mode" => {
+                matches!(value.as_str(), Some("off" | "dim"))
+                    || (kind == "html" && value == "custom")
+            }
+            "sync_displays" => value.as_bool().is_some_and(|on| !on || kind == "html"),
             "trail" => value.as_object().is_some_and(|fields| {
                 fields.iter().all(|(name, v)| match name.as_str() {
                     "kind" => {
@@ -171,6 +176,36 @@ mod tests {
         assert!(check_options(&option, &Properties::new(), "html").is_ok());
         assert!(check_options(&option, &Properties::new(), "video").is_err());
         assert!(check_options(&option, &Properties::new(), "Video").is_err());
+    }
+
+    #[test]
+    fn desktop_options_are_typed_and_only_html_can_receive_data() {
+        let accepts = |options: Value, kind| {
+            let opt: Opt = serde_json::from_value(options).unwrap();
+            check_options(&opt, &Properties::new(), kind).is_ok()
+        };
+        for kind in ["html", "video"] {
+            for mode in ["off", "dim"] {
+                assert!(accepts(
+                    json!({"mute":true,"icon_mode":mode,"sync_displays":false}),
+                    kind
+                ));
+            }
+            for invalid in [
+                json!({"mute":true,"icon_mode":"show"}),
+                json!({"mute":true,"icon_mode":true}),
+                json!({"mute":true,"sync_displays":1}),
+                json!({"mute":true,"sync_displays":"true"}),
+            ] {
+                assert!(!accepts(invalid, kind));
+            }
+            for sensitive in [
+                json!({"mute":true,"icon_mode":"custom"}),
+                json!({"mute":true,"sync_displays":true}),
+            ] {
+                assert_eq!(accepts(sensitive, kind), kind == "html");
+            }
+        }
     }
 
     #[test]

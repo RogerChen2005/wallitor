@@ -21,10 +21,14 @@
   const channel = window.MessageChannel && new window.MessageChannel()
   if (channel) {
     channel.port1.onmessage = ({ data: { type, detail } }) => {
-      if (type === 'wallitor:trail') {
+      if (type === 'wallitor:pause' || type === 'wallitor:resume') {
+        setPlayback(type)
+      } else if (type === 'wallitor:trail') {
         if (customTrail && !detail) publishCursor(null)
         customTrail = detail?.kind === 'custom'
         window.dispatchEvent(new CustomEvent(type, { detail }))
+      } else if (type === 'wallitor:layout') {
+        if (!paused || detail === null) window.dispatchEvent(new CustomEvent(type, { detail }))
       } else if (type === 'wallitor:cursor' && customTrail && !paused) publishCursor(detail)
     }
   }
@@ -87,7 +91,9 @@
       setFps(data.fps)
       return
     }
-    if (!['wallitor:pause', 'wallitor:resume'].includes(data)) return
+    if (data === 'wallitor:pause' || data === 'wallitor:resume') setPlayback(data)
+  })
+  function setPlayback(data) {
     const shouldPause = data === 'wallitor:pause'
     if (paused === shouldPause) return
     paused = shouldPause
@@ -103,7 +109,7 @@
       animations = []
     }
     window.dispatchEvent(new Event(data))
-  })
+  }
   let failed = false
   window.addEventListener('error', () => {
     failed = true

@@ -2,6 +2,15 @@ import { updaterEn } from './updater'
 import type zhCN from './zh-CN'
 
 export default {
+  iconsMode: 'Desktop icons',
+  dimIcons: 'Dim behind icons',
+  dimHint: 'Only the player dims the background behind icons. Preview uses sample positions.',
+  layoutCustom: 'Adapt scene',
+  layoutHintCustom:
+    'Share occupied areas with this HTML wallpaper, excluding file names and paths. Requires wallpaper support. Preview uses sample positions.',
+  syncScreens: 'Sync displays',
+  syncScreensHint:
+    'Share this display’s relative position and a common clock with compatible HTML wallpapers. Mirror a wallpaper to join the scene across screens.',
   desktopLayoutUnavailable: 'Desktop icon layout is temporarily unavailable.',
   desktopHost: 'Desktop host',
   desktopHint:
@@ -324,7 +333,7 @@ export default {
   gargantua: 'Gargantua',
   gargantuaHint: 'Starlight bends around a black hole as a golden disk swirls along its horizon.',
   harbor: 'Harbor breeze',
-  harborHint: 'Fishing boats rock below the lighthouse in a bay lined with red roofs.',
+  harborHint: 'Fishing boats drift beneath red roofs. Adjust depth of field and camera parallax.',
   stream: 'Spring fishing',
   streamHint: 'Cherry petals drift downstream as an angler waits for a bite.',
   aurora: 'Aurora lake',
@@ -365,7 +374,7 @@ export default {
   display: 'Display {number}',
   primary: 'Primary',
   mirror: 'Mirror displays',
-  mirrorHint: 'Show the full wallpaper on each display',
+  mirrorHint: 'Render the same wallpaper separately on each display',
   span: 'Span displays',
   spanHint: 'Stretch one wallpaper across all displays',
   chooseScreen: 'Select display',

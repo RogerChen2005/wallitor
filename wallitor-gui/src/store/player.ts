@@ -10,6 +10,7 @@ import {
   TIMEOUT,
   wallpaperId,
   type DesktopBackend,
+  type Scene,
   type PausePolicy,
   type PlaybackRequest,
   type PlaybackResult
@@ -95,12 +96,17 @@ export async function pingPlayer(displayId: string) {
   await acknowledge((reply) => emitTo(playerLabel(displayId), PING, reply))
 }
 
-export async function reposition(displayId: string, mute: boolean, backend?: DesktopBackend) {
+export async function reposition(
+  displayId: string,
+  mute: boolean,
+  backend?: DesktopBackend,
+  scene?: Scene
+) {
   return acknowledge(async (reply, _, signal) => {
     // Explorer can tear down a child HWND before the destroyed event arrives.
     const label = playerLabel(displayId)
     if (!(await WebviewWindow.getByLabel(label)) || signal.aborted) return false
-    await emitTo(label, REPOSITION, { displayId, mute, reply, backend })
+    await emitTo(label, REPOSITION, { displayId, mute, reply, backend, scene })
   })
 }
 
@@ -118,7 +124,8 @@ export async function switchWallpaper(
   autoPause: PausePolicy,
   onClosed: () => void,
   onRequest: (reply: string, existing: boolean) => void,
-  backend?: DesktopBackend
+  backend?: DesktopBackend,
+  scene?: Scene
 ) {
   const label = playerLabel(displayId)
   let created: WebviewWindow | undefined
@@ -129,6 +136,7 @@ export async function switchWallpaper(
       if (signal.aborted) return
       onRequest(reply, !!existing)
       const request: PlaybackRequest = {
+        scene,
         backend,
         reply,
         displayId,

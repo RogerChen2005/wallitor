@@ -11,6 +11,8 @@ export interface TrailOptions {
 export type WallpaperParams = Record<string, number | string | boolean>
 
 export interface Personalization {
+  icon_mode?: 'off' | 'dim' | 'custom'
+  sync_displays?: boolean
   volume?: number
   speed?: number
   fit?: 'cover' | 'contain' | 'fill' | 'none'
@@ -52,6 +54,9 @@ export function normalizePersonalization(input?: Personalization): Required<Pers
   const { volume, speed, fit, zoom, x, y, trail, params } = input ?? {}
   const kind = trail?.kind
   return {
+    icon_mode:
+      input?.icon_mode === 'custom' || input?.icon_mode === 'dim' ? input.icon_mode : 'off',
+    sync_displays: input?.sync_displays === true,
     volume: clamp(volume, 0, 100, 100),
     speed: clamp(speed, 0.25, 4, 1),
     fit: fit === 'contain' || fit === 'fill' || fit === 'none' ? fit : 'cover',

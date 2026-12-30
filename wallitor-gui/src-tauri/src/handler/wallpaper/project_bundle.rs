@@ -122,12 +122,13 @@ mod tests {
             expected.extend_from_slice(name.as_bytes());
             expected.extend_from_slice(data);
         }
-        assert_eq!(html_payload(root, "123").unwrap(), expected);
+        let current = "project-A/index.html";
+        assert_eq!(html_payload(root, "123", current).unwrap(), expected);
         fs::write(base.join("a.css"), b"\xff").unwrap();
-        assert!(html_payload(root, "123").is_err());
-        assert!(html_payload(root, "../123").is_err());
+        assert!(html_payload(root, "123", current).is_err());
+        assert!(html_payload(root, "../123", current).is_err());
         entry(root, "project-A/../private.js");
-        assert!(html_payload(root, "123").is_err());
+        assert!(html_payload(root, "123", "project-A/../private.js").is_err());
     }
 
     #[test]
@@ -139,6 +140,9 @@ mod tests {
         let page = "<!doctype html><title>月光</title>";
         fs::write(res.join("index.html"), page).unwrap();
         fs::write(res.join("ignored.js"), b"\xff").unwrap();
-        assert_eq!(html_payload(root, "123").unwrap(), page.as_bytes());
+        assert_eq!(
+            html_payload(root, "123", "index.html").unwrap(),
+            page.as_bytes()
+        );
     }
 }

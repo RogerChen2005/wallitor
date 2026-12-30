@@ -9,6 +9,7 @@ import { wallpaperId } from '@/ts/playback'
 import { wallpaperStyle, videoUrl, type Personalization } from '@/ts/personalization'
 import { TrailRenderer } from '../../video/trail'
 import { htmlSurface } from '../../video/html'
+import { IconShade, layoutEvent } from '../../video/desktopLayout'
 import WallpaperCover from './WallpaperCover.vue'
 
 const props = defineProps<{ cell: Cell; options: Required<Personalization> }>()
@@ -21,7 +22,18 @@ let animation = 0
 let lastCustomPoint = -Infinity
 let generation = 0
 let timer: number | undefined
+let shade: IconShade | undefined
+const sample = [
+  { x: 0.025, y: 0.05, width: 0.16, height: 0.64 },
+  { x: 0.82, y: 0.05, width: 0.13, height: 0.28 }
+]
+function previewLayout() {
+  // Preview never asks Explorer for the user's icons or display topology.
+  shade?.paint(active.value && props.options.icon_mode === 'dim' ? sample : [])
+  frame?.setLayout(layoutEvent(props.options, undefined, sample))
+}
 function stop() {
+  shade?.clear()
   generation++
   frame?.dispose()
   frame = undefined
@@ -46,7 +58,10 @@ async function start() {
   active.value = true
   try {
     if (props.cell.config.info.media_type === 'html') {
-      const data = await invoke<ArrayBuffer>('get_media', { id })
+      const data = await invoke<ArrayBuffer>('get_media', {
+        id,
+        expectedEntry: props.cell.config.info.entry_point
+      })
       if (token !== generation) return
       const surface = htmlSurface(
         data,
@@ -68,6 +83,7 @@ async function start() {
       video.value!.playbackRate = props.options.speed
       await video.value!.play()
     }
+    if (token === generation) previewLayout()
   } catch (e) {
     if (token === generation) fail(e)
   }
@@ -111,12 +127,14 @@ function configure() {
   renderer?.configure(props.options.trail, 30)
   if (video.value) video.value.playbackRate = props.options.speed
   frame?.setOptions(props.options)
+  previewLayout()
 }
 function visibility() {
   if (document.hidden) stop()
 }
 watch(() => props.options, configure, { deep: true })
 onMounted(() => {
+  shade = new IconShade(box.value!)
   renderer = new TrailRenderer(box.value!)
   configure()
   document.addEventListener('visibilitychange', visibility)

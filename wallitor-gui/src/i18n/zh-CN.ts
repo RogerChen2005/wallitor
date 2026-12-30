@@ -1,5 +1,14 @@
 import { updaterZh } from './updater'
 export default {
+  iconsMode: '桌面图标',
+  dimIcons: '压暗图标背景',
+  dimHint: '仅由播放器压暗图标下方的画面。预览使用模拟位置。',
+  layoutCustom: '由壁纸避让',
+  layoutHintCustom:
+    '允许此 HTML 壁纸接收图标占用区域，不含名称和路径。需要壁纸支持，预览使用模拟位置。',
+  syncScreens: '跨屏联动',
+  syncScreensHint:
+    '向支持的 HTML 壁纸提供当前屏幕的相对位置和共享时钟。多屏同图时可拼接为连续场景。',
   desktopLayoutUnavailable: '暂时无法读取桌面图标布局。',
   desktopHost: '桌面挂载',
   desktopHint:
@@ -313,7 +322,7 @@ export default {
   gargantua: '卡冈图雅',
   gargantuaHint: '黑洞的引力弯曲了星光，金色吸积盘在视界边缘流动。',
   harbor: '海风渔村',
-  harborHint: '海湾的红瓦小镇，灯塔下的渔船随波轻摇。',
+  harborHint: '红瓦小镇下，渔船随波轻摇。可调节景深强度和镜头视差。',
   stream: '春溪垂钓',
   streamHint: '樱花瓣随溪水漂流，钓鱼人静静等着鱼上钩。',
   aurora: '极光湖畔',
@@ -354,7 +363,7 @@ export default {
   display: '屏幕 {number}',
   primary: '主屏',
   mirror: '多屏同图',
-  mirrorHint: '每块屏幕分别显示完整壁纸',
+  mirrorHint: '每块屏幕分别渲染同一张壁纸',
   span: '跨屏铺满',
   spanHint: '合并屏幕显示一张壁纸',
   chooseScreen: '选择屏幕',

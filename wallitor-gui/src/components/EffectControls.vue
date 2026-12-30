@@ -4,7 +4,7 @@ import type { wpConfig } from '@/ts/types'
 import type { Personalization } from '@/ts/personalization'
 import { editableStyle } from '@/ts/properties'
 import { RotateCcw, ChevronDown, ChevronRight } from '@lucide/vue'
-import { ElOption, ElSelect } from 'element-plus'
+import { ElOption, ElSelect, ElSwitch } from 'element-plus'
 import RangeControl from './RangeControl.vue'
 
 defineProps<{ config: wpConfig; disabled?: boolean }>()
@@ -113,6 +113,31 @@ const trail = [
       />
     </details>
     <div class="choice">
+      <span>{{ t('iconsMode') }}</span>
+      <ElSelect
+        v-model="style.icon_mode"
+        :aria-label="t('iconsMode')"
+        :disabled="disabled"
+        :suffix-icon="ChevronDown"
+      >
+        <ElOption value="off" :label="t('off')" />
+        <ElOption value="dim" :label="t('dimIcons')" />
+        <ElOption
+          v-if="config.info.media_type === 'html'"
+          value="custom"
+          :label="t('layoutCustom')"
+        />
+      </ElSelect>
+    </div>
+    <p v-if="style.icon_mode !== 'off'" class="hint">
+      {{ t(style.icon_mode === 'dim' ? 'dimHint' : 'layoutHintCustom') }}
+    </p>
+    <div v-if="config.info.media_type === 'html'" class="choice">
+      <span>{{ t('syncScreens') }}</span>
+      <ElSwitch v-model="style.sync_displays" :aria-label="t('syncScreens')" :disabled="disabled" />
+    </div>
+    <p v-if="style.sync_displays" class="hint">{{ t('syncScreensHint') }}</p>
+    <div class="choice">
       <span>{{ t('cursorTrail') }}</span>
       <ElSelect
         v-model="style.trail.kind"
@@ -147,6 +172,12 @@ const trail = [
   </div>
 </template>
 <style scoped>
+.hint {
+  color: var(--muted);
+  line-height: 1.5;
+  font-size: 12px;
+  margin: 0;
+}
 .effects {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

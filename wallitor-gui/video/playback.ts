@@ -6,6 +6,7 @@ import {
   AUTO_PAUSE,
   DESKTOP_STATUS,
   type DesktopBackend,
+  type Area,
   type DesktopStatus,
   OPTIONS,
   PAUSE_STATUS,
@@ -25,8 +26,10 @@ const current = getCurrentWindow()
 const target = current.label
 let cursorSync = Promise.resolve()
 const player = new WallpaperPlayer(
-  (id, kind) =>
-    kind === 'video' ? Promise.resolve(videoUrl(id)) : invoke<ArrayBuffer>('get_media', { id }),
+  (id, kind, expectedEntry) =>
+    kind === 'video'
+      ? Promise.resolve(videoUrl(id))
+      : invoke<ArrayBuffer>('get_media', { id, expectedEntry }),
   ({ maximized, fullscreen }) =>
     invoke<WindowCoverage>('wallpaper_coverage', { maximized, fullscreen }),
   () => invoke<PowerStatus>('power_status'),
@@ -37,7 +40,8 @@ const player = new WallpaperPlayer(
     // Applying two wallpapers in quick succession must leave only the latest
     // subscription active, even if the first IPC reply is slow.
     cursorSync = cursorSync.then(() => invoke<void>('set_cursor_trail', { fps })).catch(() => {})
-  }
+  },
+  () => invoke<Area[]>('desktop_layout')
 )
 
 let backend: DesktopBackend | undefined
@@ -95,7 +99,7 @@ async function start() {
   await listen<PausePolicy>(AUTO_PAUSE, ({ payload }) => player.setAutoPause(payload), { target })
   await listen<OptionsUpdate>(
     OPTIONS,
-    ({ payload }) => player.setOptions(payload.id, payload.option),
+    ({ payload }) => player.setOptions(payload.id, payload.option, payload.filename),
     { target }
   )
   await listen<[number, number] | null>(
@@ -120,7 +124,7 @@ async function start() {
       }),
     { target }
   )
-  await listen<Pick<PlaybackRequest, 'displayId' | 'mute' | 'reply' | 'backend'>>(
+  await listen<Pick<PlaybackRequest, 'displayId' | 'mute' | 'reply' | 'backend' | 'scene'>>(
     REPOSITION,
     ({ payload }) =>
       checkPlayer(payload.reply, async () => {
@@ -131,6 +135,7 @@ async function start() {
           void reportHost()
         }
         player.setMuted(payload.mute)
+        if (payload.scene) player.setScene(payload.scene)
         player.refreshCoverage()
       }),
     { target }
