@@ -868,6 +868,9 @@
           const gl = canvas.getContext('webgl2', {
             alpha: true,
             antialias: true,
+            // Avoid software WebGL. On CPU-only previews the two refraction
+            // passes can stall the compositor or return a black surface.
+            failIfMajorPerformanceCaveat: true,
             powerPreference: 'low-power'
           })
           if (gl) {
