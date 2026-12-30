@@ -10,30 +10,20 @@
   const menu = $('.menu')
   const phone = matchMedia('(max-width: 940px)')
 
-  // On file: URLs Chromium can navigate into the HTML instead of saving it.
-  // Only the offline edition needs a local copy with a same-origin blob URL.
-  if (location.protocol === 'file:' && $('a[download]')) {
-    const script = document.createElement('script')
-    script.src = base + 'assets/offline-sources.js'
-    document.head.append(script)
+  // Save the reviewed bytes with their original filename, including on file:
+  // URLs where Chromium may otherwise navigate instead of downloading.
+  if (window.wallitorSources) {
     document.addEventListener('click', (event) => {
       const link = event.target.closest('a[download]')
       if (!link) return
+      const source = window.wallitorSources[link.download]
+      if (typeof source !== 'string') return
       event.preventDefault()
-      const name = link.pathname.split('/').pop()
-      function save() {
-        const source = window.wallitorSources[name]
-        if (typeof source !== 'string') return
-        const download = document.createElement('a')
-        download.href = URL.createObjectURL(
-          new Blob([source], { type: 'application/octet-stream' })
-        )
-        download.download = name
-        download.click()
-        setTimeout(() => URL.revokeObjectURL(download.href), 60000)
-      }
-      if (window.wallitorSources) save()
-      else script.addEventListener('load', save, { once: true })
+      const download = document.createElement('a')
+      download.href = URL.createObjectURL(new Blob([source], { type: 'application/octet-stream' }))
+      download.download = link.download
+      download.click()
+      setTimeout(() => URL.revokeObjectURL(download.href), 60000)
     })
   }
 

@@ -2,9 +2,11 @@
 # requires-python = ">=3.10"
 # dependencies = ["playwright>=1.55,<2"]
 # ///
-"""Exercise the built site over file: in an offline, disposable Edge profile."""
+"""Check the local build offline or the same files served at a deployment URL."""
 
+from argparse import ArgumentParser
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 from playwright.sync_api import sync_playwright
 
 SITE = Path(__file__).resolve().parents[1] / "dist"
@@ -15,11 +17,11 @@ def check_download(page, link, name):
         link.click()
     file = event.value
     assert file.suggested_filename == name
-    assert file.path().read_bytes() == (SITE / "downloads" / name).read_bytes()
+    assert file.path().read_bytes() == (SITE / "downloads" / (name + ".txt")).read_bytes(), name
 
 
-def check_site(page):
-    page.goto((SITE / "index.html").as_uri())
+def check_site(page, base):
+    page.goto(base)
     page.wait_for_selector(".sky iframe.ready")
     page.locator(".hero [data-motion]").click()
     assert page.locator(".hero [data-paused]").count() == 1
@@ -33,7 +35,7 @@ def check_site(page):
     page.locator(".theme").click()
     assert page.locator("html").get_attribute("data-theme") == "dark"
     for name in ("wallitor.d.ts", "clock.html"):
-        check_download(page, page.locator(f'a[download][href$="/{name}"]'), name)
+        check_download(page, page.locator(f'a[download="{name}"]'), name)
     page.locator('.prose a[href$="#layout-events"]').click()
     page.wait_for_url("**/docs/en/personalization.html#layout-events")
     assert page.locator("#layout-events").inner_text() == "Layout events"
@@ -41,7 +43,7 @@ def check_site(page):
     page.emulate_media(reduced_motion="reduce")
     paths = [SITE / "index.html", SITE / "en/index.html", *SITE.glob("docs/*/*.html")]
     for path in paths:
-        page.goto(path.as_uri())
+        page.goto(urljoin(base, path.relative_to(SITE).as_posix()))
         page.evaluate("document.fonts.ready")
         assert page.locator(".sky iframe").count() == 0
         for width in (320, 390, 600, 820, 942, 1065, 1280, 1600):
@@ -50,7 +52,7 @@ def check_site(page):
     print(f"Checked {len(paths)} pages at 8 widths")
 
     page.set_viewport_size({"width": 390, "height": 844})
-    page.goto((SITE / "index.html").as_uri())
+    page.goto(base)
     page.locator(".menu").click()
     page.locator('#side [href$="examples.html"]').click()
     page.wait_for_url("**/docs/zh/examples.html")
@@ -62,11 +64,13 @@ def check_site(page):
 
     page.emulate_media(reduced_motion="no-preference")
     buttons = page.locator("[data-preview]").all()
-    assert len(buttons) == len(list((SITE / "previews").glob("*.html")))
+    assert len(buttons) == len(list((SITE / "covers").glob("*.jpg")))
     for button in buttons:
         key = button.get_attribute("data-preview")
         button.click()
         page.wait_for_selector(".stage iframe.ready")
+        preview = page.frame_locator(".stage iframe.ready")
+        assert preview.locator("script[src]").count() == 0, key
         assert page.locator(".scene-note").text_content()
         page.locator("#preview [data-motion]").click()
         assert page.locator("#preview [data-paused]").count() == 1
@@ -79,14 +83,37 @@ def check_site(page):
 
 
 if __name__ == "__main__":
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--base-url", help="HTTP(S) site directory, including any subpath")
+    url = parser.parse_args().base_url
+    base = url.rstrip("/") + "/" if url else (SITE / "index.html").as_uri()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="msedge", headless=True)
-        page = browser.new_page(offline=True, service_workers="block")
+        page = browser.new_page(offline=not url, service_workers="block")
         page.set_default_timeout(12_000)
         errors = []
+        monitoring = []
+
+        def request_failed(request):
+            target = urlsplit(request.url)
+            # The host can add telemetry outside the documentation subpath.
+            # Report those failures separately, never suppress asset errors.
+            if (
+                url
+                and target.netloc == urlsplit(base).netloc
+                and target.path == "/cdn-cgi/rum"
+                and request.method == "POST"
+                and request.frame == page.main_frame
+            ):
+                monitoring.append(request.failure)
+                return
+            errors.append((request.url, request.failure))
+
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.on("requestfailed", lambda req: errors.append(req.url))
+        page.on("requestfailed", request_failed)
         page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
-        check_site(page)
+        check_site(page, base)
         browser.close()
+        if monitoring:
+            print(f"Host telemetry outside the site: {len(monitoring)} failed POSTs ({set(monitoring)})")
         assert not errors, errors

@@ -26,10 +26,14 @@ eleventyExcludeFromCollections: true
   <link rel="stylesheet" href="{{ r }}assets/site.css">
   <script defer src="{{ r }}assets/minisearch.js"></script>
   <script defer src="{{ r }}assets/search-{{ d.lang }}.js"></script>
-  <script defer src="{{ r }}assets/site.js"></script>
+  {% if isHome or gallery or d.id == 'api' %}
+  <script defer src="{{ r }}assets/sources.js"></script>
+  {% endif %}
+  <script defer src="{{ r }}{{ 'site.js' | versioned }}"></script>
   {% if isHome or gallery %}
+  <script defer src="{{ r }}assets/prelude.js"></script>
   <script defer src="{{ r }}assets/sample-data.js"></script>
-  <script defer src="{{ r }}assets/scenes.js"></script>
+  <script defer src="{{ r }}{{ 'scenes.js' | versioned }}"></script>
   {% endif %}
 </head>
 <body>

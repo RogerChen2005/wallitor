@@ -43,10 +43,14 @@
         "camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'"
       )
       frame.referrerPolicy = 'no-referrer'
-      frame.src = base + 'previews/' + id + '.html'
+      // Build the sandbox from the same inert strings used for download.
+      // A separately served HTML response can be rewritten in transit.
+      const source = window.wallitorSources?.[id + '.html']
+      if (!source || !window.wallitorPrelude) return fallback()
+      frame.srcdoc = window.wallitorPrelude + source.replace(/^\s*<!doctype html>/i, '')
       element.append(frame)
       frames.set(frame.contentWindow, scene)
-      // A missing preview file or a blocked frame never sends a handshake.
+      // A blocked frame never sends a handshake.
       deadline = setTimeout(fallback, 15000)
     }
     scene.update = () => {
@@ -121,7 +125,9 @@
       if (!item) return
       const { id, title, note, guide } = item
       modal.querySelector('#scene-title').textContent = title
-      modal.querySelector('#scene-save').href = base + 'downloads/' + id + '.html'
+      const download = modal.querySelector('#scene-save')
+      download.download = id + '.html'
+      download.href = base + 'downloads/' + download.download + '.txt'
       modal.querySelector('#scene-guide').href = guide
       modal.querySelector('.scene-note').textContent =
         id === 'tide-clock' ? (zh ? '静态模拟数据' : 'Simulated data') : note

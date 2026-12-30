@@ -52,7 +52,7 @@
       {% if gallery %}
       <div class="sample-row">
         <span>{{ item.sub }}</span>
-        <a href="{{ r }}downloads/{{ item.id }}.html" download aria-label="{{ '下载' if zh else 'Download' }} {{ item.label }} HTML">{{ ico('download') }} HTML</a>
+        <a href="{{ r }}downloads/{{ item.id }}.html.txt" download="{{ item.id }}.html" aria-label="{{ '下载' if zh else 'Download' }} {{ item.label }} HTML">{{ ico('download') }} HTML</a>
       </div>
       {% endif %}
     </article>

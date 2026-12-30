@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { h } from 'vue'
@@ -22,7 +23,9 @@ function assets(out, documents) {
   const downloads = {}
   function download(source, name) {
     const bytes = readFileSync(source)
-    file('downloads/' + name, bytes)
+    // Serve source as text. Proxies may inject scripts into text/html, and
+    // servers commonly interpret .d.ts as a video transport stream.
+    file('downloads/' + name + '.txt', bytes)
     downloads[name] = bytes.toString('utf8')
   }
   copy('../wallitor-gui/src/assets/logo.svg', 'assets/logo.svg')
@@ -48,20 +51,17 @@ function assets(out, documents) {
   const samples = read('../wallitor-gui/video/demoSnapshots.json')
   // No fetch calls are required, even when opened from a file: URL.
   file('assets/sample-data.js', 'window.wallitorDemo = ' + samples.trim() + ';\n')
-  for (const [id] of examples) {
-    const source = '../examples/' + id + '.html'
-    download(source, id + '.html')
-    copy('../wallitor-gui/src/assets/examples/' + id + '.jpg', 'covers/' + id + '.jpg')
-    file(
-      'previews/' + id + '.html',
-      `<!doctype html>
+  const prelude = `<!doctype html>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${previewPolicy}">
 <script data-fps="24">${frame}</script>
-${read(source).replace(/^\s*<!doctype html>/i, '')}`
-    )
+`
+  file('assets/prelude.js', 'window.wallitorPrelude = ' + JSON.stringify(prelude) + ';\n')
+  for (const [id] of examples) {
+    download('../examples/' + id + '.html', id + '.html')
+    copy('../wallitor-gui/src/assets/examples/' + id + '.jpg', 'covers/' + id + '.jpg')
   }
-  file('assets/offline-sources.js', 'window.wallitorSources = ' + JSON.stringify(downloads) + ';\n')
+  file('assets/sources.js', 'window.wallitorSources = ' + JSON.stringify(downloads) + ';\n')
   for (const lang of languages) {
     const index = documents.filter((d) => d.lang === lang).flatMap((d) => d.search)
     file('assets/search-' + lang + '.js', 'window.wallitorIndex = ' + JSON.stringify(index) + ';\n')
@@ -90,6 +90,10 @@ async function icons() {
 
 export default async function (config) {
   const symbols = await icons()
+  config.addFilter('versioned', (file) => {
+    const version = hash('sha256', readFileSync(join('src/assets', file))).slice(0, 12)
+    return 'assets/' + file + '?v=' + version
+  })
   config.addFilter('icon', (name) => {
     if (!symbols[name]) throw Error('Missing icon ' + name)
     return symbols[name]

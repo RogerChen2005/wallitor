@@ -110,29 +110,38 @@ test('relative links, scripts, images and fragment targets resolve offline', () 
 
 test('downloads and covers are verbatim copies of the reviewed project files', () => {
   const copies = new Map([
-    ['downloads/clock.html', 'skills/wallitor/templates/clock.html'],
-    ['downloads/wallitor.d.ts', 'skills/wallitor/wallitor.d.ts']
+    ['downloads/clock.html.txt', 'skills/wallitor/templates/clock.html'],
+    ['downloads/wallitor.d.ts.txt', 'skills/wallitor/wallitor.d.ts']
   ])
   assert.equal(sampleIds.length, 7)
   for (const id of sampleIds) {
-    copies.set('downloads/' + id + '.html', 'examples/' + id + '.html')
+    copies.set('downloads/' + id + '.html.txt', 'examples/' + id + '.html')
     copies.set('covers/' + id + '.jpg', 'wallitor-gui/src/assets/examples/' + id + '.jpg')
   }
   for (const [file, source] of copies) {
     const original = readFileSync(join(root, '..', source))
     assert.ok(original.equals(readFileSync(join(dist, file))), file + ' differs from ' + source)
   }
-  const offline = data('assets/offline-sources.js', 'wallitorSources')
-  assert.deepEqual(Object.keys(offline).sort(), readdirSync(join(dist, 'downloads')).sort())
-  for (const [name, source] of Object.entries(offline)) {
-    assert.equal(source, read('downloads/' + name), name)
+  const sources = data('assets/sources.js', 'wallitorSources')
+  assert.deepEqual(
+    Object.keys(sources)
+      .map((x) => x + '.txt')
+      .sort(),
+    readdirSync(join(dist, 'downloads')).sort()
+  )
+  for (const [name, source] of Object.entries(sources)) {
+    assert.equal(source, read('downloads/' + name + '.txt'), name)
   }
   for (const lang of Object.keys(locales)) {
     const links = new Set()
     for (const id of ['examples', 'api']) {
       const file = `docs/${lang}/${id}.html`
       for (const { attrs } of site.get(file).tags) {
-        if ('download' in attrs && attrs.href) links.add(resolveLink(file, attrs.href))
+        if ('download' in attrs && attrs.href) {
+          const dest = resolveLink(file, attrs.href)
+          assert.equal(dest, 'downloads/' + attrs.download + '.txt')
+          links.add(dest)
+        }
       }
     }
     for (const path of copies.keys())
@@ -143,15 +152,15 @@ test('downloads and covers are verbatim copies of the reviewed project files', (
 test('previews restrict network access before running any script and use the Rust demo data', () => {
   const fixture = readFileSync(join(root, '../wallitor-gui/video/demoSnapshots.json'), 'utf8')
   assert.deepEqual(data('assets/sample-data.js', 'wallitorDemo'), JSON.parse(fixture))
-  const expected = sampleIds.map((id) => id + '.html').sort()
-  assert.deepEqual(readdirSync(join(dist, 'previews')).sort(), expected)
+  const prelude = data('assets/prelude.js', 'wallitorPrelude')
+  const sources = data('assets/sources.js', 'wallitorSources')
   const bridge = readFileSync(join(root, '../wallitor-gui/video/frame.js'), 'utf8').replaceAll(
     '\r\n',
     '\n'
   )
-  for (const name of expected) {
-    const file = 'previews/' + name
-    const tags = [...elements(parse(read(file)))]
+  for (const id of sampleIds) {
+    const file = id + '.html'
+    const tags = [...elements(parse(prelude + sources[file].replace(/^\s*<!doctype html>/i, '')))]
     const meta = tags.findIndex(
       (t) => t.attrs['http-equiv']?.toLowerCase() === 'content-security-policy'
     )
@@ -176,10 +185,6 @@ test('previews restrict network access before running any script and use the Rus
         "frame-src 'none'",
         "worker-src 'none'"
       ].sort(),
-      file
-    )
-    assert.ok(
-      read(file).endsWith(read('downloads/' + name).replace(/^\s*<!doctype html>/i, '')),
       file
     )
   }

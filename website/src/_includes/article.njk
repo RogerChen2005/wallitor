@@ -7,8 +7,8 @@
     {% if d.id=='api' %}
     <div class="api-tools">
       <span>Wallitor {{ d.version }} · {{ '开发版' if zh else 'Development' }}</span>
-      <a download href="{{ r }}downloads/wallitor.d.ts">{{ ico('download') }} TypeScript</a>
-      <a download href="{{ r }}downloads/clock.html">{{ ico('download') }} clock.html</a>
+      <a download="wallitor.d.ts" href="{{ r }}downloads/wallitor.d.ts.txt">{{ ico('download') }} TypeScript</a>
+      <a download="clock.html" href="{{ r }}downloads/clock.html.txt">{{ ico('download') }} clock.html</a>
     </div>
     {% endif %}
     <details class="mobile-toc">
