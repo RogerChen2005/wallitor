@@ -354,7 +354,11 @@ pub(crate) fn html_document(
     expected_entry: &str,
 ) -> Result<HtmlDocument, String> {
     let (dir, config) = open_generation(root, id, expected_entry)?;
-    let (media, kind) = media_path(&dir, &config)?;
+    html_document_in(&dir, config)
+}
+
+fn html_document_in(dir: &Path, config: Config) -> Result<HtmlDocument, String> {
+    let (media, kind) = media_path(dir, &config)?;
     if kind != "html" {
         return Err("wallitor:mismatch".into());
     }
@@ -499,20 +503,41 @@ fn import(root: &Path, info: AddInfo) -> io::Result<String> {
             extra: Map::new(),
         },
     };
-    save_json(&folder.join("config.json"), &config)?;
-    publish_folder(root, folder)
+    publish_folder(root, folder, config)
 }
 
-fn publish_folder(root: &Path, folder: &Path) -> io::Result<String> {
+fn publish_folder(root: &Path, folder: &Path, config: Config) -> io::Result<String> {
+    save_json(&folder.join("config.json"), &config)?;
+    // Bind defaults to the staged copy using the same snapshot as the player.
+    // Build it outside the writer lock, including for imported packages.
+    let defaults = if config.info.media_type == "html" {
+        let entry = config.info.entry_point.clone();
+        let doc = html_document_in(folder, config).map_err(io::Error::other)?;
+        Some(
+            crate::wallpaper_api::Permissions::for_document(&entry, &doc)
+                .map_err(io::Error::other)?,
+        )
+    } else {
+        None
+    };
     let _write = writer();
     // Small files in one drop may finish within the same millisecond.
     let mut id = Local::now().timestamp_millis();
     while root.join(id.to_string()).try_exists()? {
         id += 1;
     }
-    crate::wallpaper_api::invalidate(root, &id.to_string());
-    fs::rename(folder, root.join(id.to_string()))?;
-    Ok(id.to_string())
+    let id = id.to_string();
+    crate::wallpaper_api::invalidate(root, &id);
+    if let Some(defaults) = defaults {
+        defaults
+            .enable_import_defaults(root, &id)
+            .map_err(io::Error::other)?;
+    }
+    if let Err(error) = fs::rename(folder, root.join(&id)) {
+        crate::wallpaper_api::invalidate(root, &id);
+        return Err(error);
+    }
+    Ok(id)
 }
 
 #[tauri::command]
@@ -756,6 +781,17 @@ mod tests {
             let (page, cover) = sample_files(&name).unwrap();
             assert_eq!(read_media(root.path(), id).unwrap(), page);
             assert_eq!(fs::read(entry.path().join("preview.jpg")).unwrap(), cover);
+            {
+                let _guard = writer();
+                let doc = html_document(root.path(), id, &name).unwrap();
+                let review =
+                    crate::wallpaper_api::Permissions::inspect(root.path(), id, &name, &doc)
+                        .unwrap();
+                assert_eq!(review.granted, review.requested, "{slug}");
+                if slug == "tide-clock" {
+                    assert_eq!(review.granted.len(), 6);
+                }
+            }
             delete(root.path(), id).unwrap();
         }
         assert!(sample_files("unknown.html").is_err());

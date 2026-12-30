@@ -244,8 +244,7 @@ pub(super) fn import(root: &Path, path: &Path) -> Result<String, String> {
         .tempdir_in(root)
         .map_err(|e| e.to_string())?;
     let config = unpack(path, stage.path()).map_err(|_| BAD.to_owned())?;
-    save_json(&stage.path().join("config.json"), &config).map_err(|e| e.to_string())?;
-    publish_folder(root, stage.path()).map_err(|e| e.to_string())
+    publish_folder(root, stage.path(), config).map_err(|e| e.to_string())
 }
 
 pub(super) fn validate(path: &Path) -> Result<Value, String> {

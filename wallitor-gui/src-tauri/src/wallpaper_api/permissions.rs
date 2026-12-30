@@ -1,4 +1,4 @@
-//! The HTML declares a maximum scope, never a grant. Bind decisions to the
+//! The host enables the declared scope once at import. Bind decisions to the
 //! exact loaded bytes (including every CSS/JS/resource in a WLP1 document).
 use super::registry::Permission;
 use crate::handler::{save_json, wallpaper::HtmlDocument};
@@ -172,20 +172,47 @@ impl Permissions {
         Self::from_file(path().as_deref(), &key(root, id), entry, doc)
     }
 
+    pub(crate) fn for_document(entry: &str, doc: &HtmlDocument) -> Result<Self, &'static str> {
+        let requested = declaration(&doc.bytes[doc.entry.clone()])?.unwrap_or_default();
+        let mut hash = Sha256::new();
+        hash.update(b"wallitor-api-v1\0");
+        hash.update(entry.as_bytes());
+        hash.update([0]);
+        hash.update(&doc.bytes);
+        Ok(Self {
+            requested,
+            granted: BTreeSet::new(),
+            legacy: Legacy::default(),
+            digest: hex::encode(hash.finalize()),
+        })
+    }
+
+    // Only the publication of a new library item may set defaults. A missing
+    // record at read time can also mean a replacement or a lost grant store.
+    pub(crate) fn enable_import_defaults(
+        mut self,
+        root: &Path,
+        id: &str,
+    ) -> Result<(), &'static str> {
+        if self.requested.is_empty() {
+            return Ok(());
+        }
+        let digest = self.digest.clone();
+        self.persist(root, id, &digest, self.requested.clone())
+    }
+
     fn from_file(
         file: Option<&Path>,
         index: &str,
         entry: &str,
         doc: &HtmlDocument,
     ) -> Result<Self, &'static str> {
-        let mut hash = Sha256::new();
-        hash.update(b"wallitor-api-v1\0");
-        hash.update(entry.as_bytes());
-        hash.update([0]);
-        hash.update(&doc.bytes);
-        let digest = hex::encode(hash.finalize());
-        let mut granted = BTreeSet::new();
-        let mut legacy = Legacy::default();
+        let Self {
+            mut granted,
+            mut legacy,
+            requested,
+            digest,
+        } = Self::for_document(entry, doc)?;
         if let Some((file, mut all)) = file.and_then(|f| load(f).ok().map(|entries| (f, entries))) {
             let configured = Legacy::for_options(&doc.options);
             match all.remove(index) {
@@ -216,7 +243,6 @@ impl Permissions {
                 _ => {}
             }
         }
-        let requested = declaration(&doc.bytes[doc.entry.clone()])?.unwrap_or_default();
         granted.retain(|p| requested.contains(p));
         Ok(Self {
             legacy,

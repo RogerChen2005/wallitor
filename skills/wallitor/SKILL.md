@@ -59,7 +59,8 @@ For Wallitor 1.4.0+, read the [API guide](../../docs/html-api.md) or [中文版]
 - Check `window.wallitor?.apiVersion === 1`. Read Rust snapshots with `get(key)` or `subscribe(key, callback)`. Render a fallback until `status === 'ready'`, handle `paused`, clear revoked data and unsubscribe on cleanup. Keep a static fallback for other runtimes.
 - `clock`, `params` and `playback` need no declaration. Existing `layout`, `cursor` and `trail` effects retain their own controls. Use the existing `wallitor:params` event for unsaved preview values.
 - Declare only required optional keys in one entry-point script, e.g. `<script type="application/json" id="wallitor-api">{"apiVersion":1,"uses":["system.theme"]}</script>`. Other optional keys are `system.language`, `system.load`, `system.power`, `audio.spectrum` and `desktop.icons`. Prefer merged layout regions when sufficient. Audio data may reflect calls and alerts. Individual rectangles can reveal layout habits.
-- Explain each request and leave access decisions to the user in **Personalize → Data permissions**. Optional grants default to off and reset after an HTML `update`. Agent preview uses a fixed Rust sample set that can include undeclared keys. In-app live preview simulates declared keys. Neither proves real device access or consent.
+- Explain each request before importing. New imports enable the optional keys declared in the HTML entry file. Users can turn off individual items or revoke them all under **Personalize → Data permissions**. Re-enabling audio spectrum or individual icon positions requires confirmation. CLI `update` or a detected source change invalidates old grants. Leave re-enabling to the user.
+- Agent preview uses a fixed Rust sample set that can include undeclared keys. In-app live preview simulates declared keys. Neither verifies real device access or desktop permissions.
 
 ## Test the rendered page
 
@@ -95,6 +96,6 @@ An agent sandbox can restrict local named pipes even for the same user. Keep aut
 - Updating a video in use on any display is refused, including paused players. Do not silently stop or switch a user's wallpaper to make an update succeed. Wait for a pending switch or restore to finish. Import a separate copy only when requested.
 - On 1.3.4+, an HTML update resets access to cursor positions, icon regions and display sync. The new page loads on the next application. Report any warning about stopped players or unconfirmed revocation, including the suggested action. Only the user should re-enable sharing after reviewing the new code.
 - Apply only when the user wants to change the desktop. Run `displays` first, then `apply <id> --display <target-id>`. Use an exact target ID. Applying stops conflicting rotations. Importing and updating alone do not issue an apply command.
-- Export with `export <id> <new-file.wallitor>`. The command refuses to overwrite an existing file. Export and import strip script permissions in 1.3.4+, preserving built-in effects. Validate the exported package before sharing it.
+- Export with `export <id> <new-file.wallitor>`. The command refuses to overwrite an existing file. Packages omit local grants. A fresh import enables declared v1 data by default. Custom trails, icon avoidance and display sync still require opt-in on 1.3.4+. Validate the exported package before sharing it.
 
 Report the source file, library ID, validation result, and whether playback was changed. Never claim that an offline validation or a successful import verified playback.

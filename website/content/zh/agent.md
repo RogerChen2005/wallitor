@@ -42,6 +42,8 @@ uv run $preview $work --size 1280x720 --size 720x1280 --watch
 
 `import` 等库命令会连接当前用户的应用，必要时自动启动到托盘。启动恢复和轮换设置仍会生效。
 
+导入前请向用户说明每项数据的用途。新导入的 HTML 壁纸默认开启入口声明的可选数据，`.wallitor` 包也遵循相同规则。用户可在 **个性化 → 数据权限** 中逐项关闭或全部撤销。
+
 ```powershell
 $entry = Invoke-Wallitor import $work --name "Comet" --tag "Night"
 $entry.id
@@ -59,4 +61,4 @@ Invoke-Wallitor update $entry.id $work
 (Invoke-Wallitor displays).targets
 ```
 
-`update` 保留 ID 和兼容的参数。HTML 更新会清除脚本数据授权，新画面在下次应用时载入。用户明确要求切换桌面时，才从 `targets` 选择屏幕并执行 `apply <id> --display <target-id>`。应用会停止冲突的轮换队列。
+`update` 保留 ID 和兼容的参数。更新 HTML 会清除旧授权，需由用户核对新代码后手动开启所需权限。新画面在下次应用时载入。用户明确要求切换桌面时，才从 `targets` 选择屏幕并执行 `apply <id> --display <target-id>`。应用会停止冲突的轮换队列。

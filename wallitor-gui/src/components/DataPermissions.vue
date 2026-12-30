@@ -67,8 +67,11 @@ defineExpose({ saving })
       >{{ t('permissionsRevoke') }}</ElButton
     >
   </details>
-  <p v-if="review?.granted.includes('audio.spectrum')" class="audio" role="status">
+  <p v-if="review?.granted.includes('audio.spectrum')" class="badge" role="status">
     <ShieldCheck :size="15" aria-hidden="true" />{{ t('permissionsAudioBadge') }}
+  </p>
+  <p v-if="review?.granted.includes('desktop.icons')" class="badge" role="status">
+    <ShieldCheck :size="15" aria-hidden="true" />{{ t('permissionsIconsBadge') }}
   </p>
 </template>
 
@@ -80,7 +83,7 @@ details {
 }
 .row,
 summary,
-.audio {
+.badge {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -113,7 +116,7 @@ summary span {
   font-size: 12px;
   line-height: 1.5;
 }
-.audio,
+.badge,
 summary:hover {
   color: var(--accent);
 }

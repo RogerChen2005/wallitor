@@ -1,8 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
 import { canRestart } from '@/ts/operations'
-import { useWallpaperPermissions } from '@/ts/wallpaperPermissions'
+import { channels, useWallpaperPermissions } from '@/ts/wallpaperPermissions'
 import type { Cell } from '@/ts/types'
+import samples from '../video/demoSnapshots.json'
 
 const invoke = vi.hoisted(() => vi.fn())
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
@@ -34,6 +35,24 @@ function open() {
 }
 
 afterEach(() => invoke.mockReset())
+
+it('offers exactly the optional Rust channels and accepts all of them together', async () => {
+  // The Rust snapshot fixture also includes core data and the three legacy effects.
+  const separate = new Set(['clock', 'playback', 'params', 'trail', 'cursor', 'layout'])
+  const requested = Object.keys(samples).filter((key) => !separate.has(key))
+  expect(Object.keys(channels).sort()).toEqual(requested.sort())
+
+  const review = { requested, granted: [...requested], digest: 'all' }
+  invoke.mockResolvedValueOnce(review)
+  const { editor, scope } = open()
+  try {
+    await nextTick()
+    expect(editor.error.value).toBeUndefined()
+    expect(editor.review.value).toEqual(review)
+  } finally {
+    scope.stop()
+  }
+})
 
 it('clears a failed read on retry for a wallpaper with no optional permissions', async () => {
   invoke

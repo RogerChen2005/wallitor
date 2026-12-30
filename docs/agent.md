@@ -18,9 +18,9 @@ Wallitor 的图形界面和命令行共用 `wallitor-gui.exe`。无参数时打�
 
 - 先检查 `window.wallitor?.apiVersion === 1`。通过 `get` 或 `subscribe` 读取 Rust 快照，只有 `ready` 时才使用数据，其他情况保留可用的基础画面。
 - `preview.py` 使用 Rust 生成的固定样本，可能含未声明的键。应用内动态预览按声明提供模拟数据。只有实际桌面播放能验证真实采样与授权。
-- 告知用户每项数据的用途。仅用户可在 **个性化 → 数据权限** 中授权。CLI `update` 清除旧授权，导入、导出均不携带授权。请勿修改本地权限记录。
+- 导入前向用户说明每项数据的用途。新导入的 HTML 壁纸默认开启入口声明的可选项，`.wallitor` 包遵循相同规则。用户可在 **个性化 → 数据权限** 中逐项关闭或全部撤销。CLI `update` 清除旧授权，需由用户核对代码后重新开启。请勿修改本地权限记录。
 
-See the [v1 API guide](html-api.md) and [TypeScript declarations](../skills/wallitor/wallitor.d.ts). Declare only the optional keys you use. The agent preview renders fixed Rust samples and in-app preview simulates declared keys. Neither verifies live access. Keep the page useful without grants, explain each request and leave consent to the user. A CLI update clears optional grants.
+See the [v1 API guide](html-api.md) and [TypeScript declarations](../skills/wallitor/wallitor.d.ts). Declare only the optional keys you use. The agent preview renders fixed Rust samples and in-app preview simulates declared keys. Neither verifies live access. Keep the page useful without grants. Explain each key before importing. New HTML imports, including packages, enable declared keys by default. Users can turn them off under **Personalize → Data permissions**. CLI `update` clears grants. Leave re-enabling to the user after code review.
 
 ## 在 PowerShell 中查看命令
 
@@ -209,6 +209,6 @@ if ($LASTEXITCODE -ne 0 -or !$saved.ok) { throw $saved.error }
 & $exe validate $bundle | ConvertFrom-Json
 ```
 
-`.wallitor` 打包一份媒体或整个 HTML 项目、可选自定义封面、名称、描述、标签和个性化选项。导出和导入都不会传递 HTML 的鼠标、图标和跨屏授权。导入会创建新 ID。自动生成的视频封面、个人收藏、文件夹、队列、屏幕布局和本地路径不写入包。视频上限为 2 GiB，单文件 HTML 和封面各 20 MiB。发布前请检查媒体、目录资源、封面和文字本身是否含敏感信息。
+`.wallitor` 打包一份媒体或整个 HTML 项目、可选自定义封面、名称、描述、标签和个性化选项。包不含本机授权记录。导入会创建新 ID，默认开启 HTML 入口声明的 v1 可选数据。自绘拖尾、由壁纸避让和跨屏联动仍需手动开启。自动生成的视频封面、个人收藏、文件夹、队列、屏幕布局和本地路径不写入包。视频上限为 2 GiB，单文件 HTML 和封面各 20 MiB。发布前请检查媒体、目录资源、封面和文字本身是否含敏感信息。
 
 The [package format](wallpaper-package.md) uses version 1 for single HTML files and videos, version 2 for directories with `project/index.html` and relative assets. The importer checks media and options before publishing a new library entry. The supported video extensions are MP4, WebM, MKV, TS and FLV. Playback depends on local codec support. Import only trusted HTML because it runs JavaScript when displayed.

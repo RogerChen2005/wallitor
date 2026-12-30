@@ -90,7 +90,8 @@ export default {
   startsAt: '{name} 的开始时间',
   selectPrompt: '选择一张壁纸查看效果',
   viewMore: '更多操作',
-  packageTrust: '仅导入来自可信来源的壁纸包。HTML 壁纸可能运行脚本。导入不会自动授予数据权限。',
+  packageTrust:
+    '仅导入可信的壁纸包。HTML 壁纸可运行脚本，默认允许读取它声明的数据，可能包括播放音频频谱和桌面图标位置。应用前可在「个性化 → 数据权限」中关闭。',
   saveChangesHint: '应用时一并保存效果',
   screenMap: '屏幕布局',
   readOnlyPreview: '预览失败，请检查壁纸文件',

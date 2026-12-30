@@ -2,6 +2,7 @@
 import { runInNewContext } from 'node:vm'
 import { afterEach, expect, it, vi } from 'vitest'
 import { normalizePersonalization } from '@/ts/personalization'
+import samples from '../video/demoSnapshots.json'
 import runtime from '../video/frame.js?raw'
 import { htmlSurface } from '../video/html'
 import { WallpaperPlayer } from '../video/player'
@@ -79,6 +80,27 @@ function sandbox() {
   })
   return { points, styles, createElement, frame, port: channel.port2, child }
 }
+
+it('delivers every Rust snapshot through the frame registry, including denied channels', async () => {
+  const { child } = sandbox()
+  const preview = htmlSurface(source)
+  await preview.prepare()
+  try {
+    const api = (child as typeof child & { wallitor: ReadOnlyApi }).wallitor
+    const seen = new Map<string, unknown>()
+    for (const key of Object.keys(samples)) {
+      api.subscribe(key, (snapshot) => seen.set(key, snapshot))
+      expect(api.get(key).status, key).toBe('pending')
+    }
+    preview.deliver(structuredClone(samples))
+    for (const [key, snapshot] of Object.entries(samples)) {
+      expect(api.get(key), key).toEqual(snapshot)
+      expect(seen.get(key), key).toEqual(snapshot)
+    }
+  } finally {
+    preview.dispose()
+  }
+})
 
 it('installs a read-only local cache and accepts real values only on the document port', async () => {
   const { child, frame, port } = sandbox()

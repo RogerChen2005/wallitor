@@ -14,7 +14,7 @@ A `.wallitor` file carries a wallpaper, its custom cover and saved effects. Each
 | Name, description, tags | Favorites, library folders, rotation queues, display layout |
 | Compatible saved settings, built-in trails, dimming behind icons | Permission for custom trails, icon avoidance and display sync |
 
-In the 1.4.0 development build, [HTML API](api.md) declarations travel with the source. Data permissions stay on the device. Export leaves the author's choices unchanged.
+In the 1.4.0 development build, a package includes the [HTML API](api.md) declaration but leaves the author’s permission choices on their device. Each import creates a new entry and enables the optional keys declared in the HTML entry file.
 
 ## Check a package offline
 
@@ -28,7 +28,7 @@ if ($LASTEXITCODE -ne 0 -or !$result.ok) { throw $result.error }
 $result
 ```
 
-Validation runs without executing page scripts. Previewing or applying HTML runs JavaScript, so check that you trust the source. Open **Add wallpaper → Import package**, choose the file and confirm the import. Review the result before enabling any optional data.
+Validation runs without executing page scripts. Previewing or applying HTML runs JavaScript, so check that you trust the source. Open **Add wallpaper → Import package**, choose the file and confirm the import. Before applying the wallpaper, open **Personalize → Data permissions** to turn off individual items or revoke them all.
 
 ## Understand the layout
 

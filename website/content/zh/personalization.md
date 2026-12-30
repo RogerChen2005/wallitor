@@ -53,7 +53,7 @@
 ## 区分预览和保存
 
 - `wallitor:params` 事件包含预览草稿。点击 **保存效果** 或 **应用** 后，Wallitor 把取值写到 `resource/<id>/config.json` 的 `option.params`。更新源码时保留键名，便于沿用兼容的取值。
-- 1.4.0 开发版的[只读 API](api.md) 用 `get('params')` 读取已保存值和默认值。读取系统数据需要单独声明，控件无法替用户授权。
+- 1.4.0 开发版的[只读 API](api.md) 用 `get('params')` 读取已保存值和默认值。可选数据要在 `wallitor-api` 的 `uses` 中单独声明，新导入时默认开启。壁纸参数控件无法更改这些权限。
 
 ## 运行时事件和资源
 

@@ -1,6 +1,7 @@
 export const permissionsZh = {
   permissionsTitle: '数据权限',
-  permissionsImport: '可选数据默认关闭。添加后可在「个性化 → 数据权限」中逐项授权。',
+  permissionsImport:
+    '新添加的壁纸默认允许读取它声明的数据，可能包括播放音频频谱和桌面图标位置。应用前可在「个性化 → 数据权限」中关闭。',
   permissionsHint:
     '开关立即生效，仅适用于此版本的壁纸。撤销后停止共享，无法收回壁纸已复制的数据。预览只使用模拟数据。',
   permissionsCount: '已允许 {granted}/{requested}',
@@ -12,6 +13,7 @@ export const permissionsZh = {
   permissionsConfirm: '允许「{name}」读取{channel}？',
   permissionsAllow: '允许',
   permissionsAudioBadge: '已允许音频频谱',
+  permissionsIconsBadge: '已允许读取桌面图标位置',
   permissionsTheme: '系统主题',
   permissionsThemeHint: '跟随 Windows 应用的深色或浅色模式。',
   permissionsLanguage: '显示语言',
@@ -30,7 +32,7 @@ export const permissionsZh = {
 export const permissionsEn: Record<keyof typeof permissionsZh, string> = {
   permissionsTitle: 'Data permissions',
   permissionsImport:
-    'Optional data is off by default. After adding the wallpaper, choose what to share in Personalize → Data permissions.',
+    'New wallpapers can read the data they declare by default, including playback spectrum and desktop icon positions if requested. Turn access off in Personalize → Data permissions before applying.',
   permissionsHint:
     'Changes apply immediately to this version of the wallpaper. Revoking access stops new data but cannot recall copies. Previews use simulated data only.',
   permissionsCount: '{granted}/{requested} allowed',
@@ -42,6 +44,7 @@ export const permissionsEn: Record<keyof typeof permissionsZh, string> = {
   permissionsConfirm: 'Allow “{name}” to read {channel}?',
   permissionsAllow: 'Allow',
   permissionsAudioBadge: 'Audio spectrum allowed',
+  permissionsIconsBadge: 'Desktop icon positions allowed',
   permissionsTheme: 'System theme',
   permissionsThemeHint: 'Follow the light or dark mode for Windows apps.',
   permissionsLanguage: 'Display language',

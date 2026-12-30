@@ -12,7 +12,8 @@ use crate::handler::{
     resource_dir,
     wallpaper::{self, HtmlDocument},
 };
-use permissions::{Legacy, Permissions, FAILED};
+pub(crate) use permissions::Permissions;
+use permissions::{Legacy, FAILED};
 use registry::{Batch, Input, Permission, Schedule};
 use serde_json::{json, Value};
 use std::{

@@ -6,7 +6,7 @@ Wallitor 1.4.0 exposes `window.wallitor` inside a local HTML wallpaper. Rust pro
 
 ## Try a clock
 
-Save this as `clock.html` and import it with **Add wallpaper**. The clock works without any optional permissions. Choose **Personalize → Data permissions → System theme** to follow the Windows app theme on the desktop. Turning the switch off restores the light background.
+Save this as `clock.html` and import it with **Add wallpaper**. The clock needs no optional data to show the time. It declares `system.theme`, so a new copy follows the Windows app theme on the desktop. Turn off **Personalize → Data permissions → System theme** to restore the light background.
 
 ```html
 <!doctype html>
@@ -49,7 +49,7 @@ Save this as `clock.html` and import it with **Add wallpaper**. The clock works 
 </script>
 ```
 
-For the complete sample, choose **Add wallpaper → Built-in samples → Tide Clock → Add to library**. [Tide Clock](https://github.com/r3turNO/wallitor/blob/main/examples/tide-clock.html) renders frosted glass in the Windows theme, formats the date in the display language, shows CPU, memory and battery usage and moves the clock away from icons. With audio enabled, the second marks turn into a spectrum. Each effect works independently. The wallpaper still shows the time with every optional switch off.
+For the complete sample, choose **Add wallpaper → Built-in samples → Tide Clock → Add to library**. [Tide Clock](https://github.com/r3turNO/wallitor/blob/main/examples/tide-clock.html) declares all six optional keys, so a new copy starts with all six enabled. The frosted glass follows the Windows theme. The clock formats the date in the display language, shows CPU, memory and battery usage, moves away from icons and turns the second marks into a spectrum. Choose **Revoke all** and the clock still shows the time.
 
 ## Declare only the data you use
 
@@ -93,7 +93,7 @@ The trusted player controls sampling. Reading a key or subscribing never initiat
 
 ### Optional
 
-Each row requires its own declaration and user permission on the desktop.
+List each key you need in `uses`. A new import enables those keys by default. During desktop playback, an undeclared or disabled key returns `denied`.
 
 | Key | Ready value | Sampling interval |
 | --- | --- | --- |
@@ -124,7 +124,7 @@ if (window.wallitor?.apiVersion === 1) {
 
 ### Existing effect controls
 
-Leave these keys out of `uses`. The corresponding wallpaper settings control access independently of **Data permissions**. Wallitor preserves existing 1.3.x effect choices for their original purposes. Merged regions never grant `desktop.icons`.
+Leave these keys out of `uses`. The corresponding wallpaper settings control access independently of **Data permissions**. Wallitor preserves existing 1.3.x effect choices for their original purposes. Custom trails, **Adapt scene** and **Sync displays** still require opt-in. **Adapt scene** shares merged regions independently of `desktop.icons`.
 
 On the first read after an upgrade, Rust binds existing custom trail, icon avoidance and display sync choices to the files it sees. Check the source first if you edited those files before upgrading. Later source changes invalidate these grants. If a setting still appears enabled, review the new content and switch that effect off and back on to allow it again.
 
@@ -138,10 +138,10 @@ On the first read after an upgrade, Rust binds existing custom trail, icon avoid
 
 ## Permissions and privacy
 
-1. Adding a wallpaper gives it no optional data. In the trusted main window, select the wallpaper and open **Personalize → Data permissions**. The user can allow declared keys individually. Audio and individual icon positions require additional confirmation. The page and CLI cannot approve access.
-2. Changes take effect immediately. Turn a key off or use **Revoke all** to stop sharing optional data. Wallitor clears cached snapshots and stops delivering new protected values. Revocation cannot erase values already copied by a script. Turning off cursor or shared layout data uses the separate effect controls above.
-3. Rust stores grants in `%LOCALAPPDATA%\Wallitor\permissions-v1.json`. They are scoped to the library, wallpaper ID, entry path and SHA-256 digest of the delivered content, including bundled CSS, JavaScript and other project files. Old `config.json` settings never grant these six permissions. Missing or unreadable decisions default to no access.
-4. Packages carry declarations without local grants. A CLI `update` clears the old grants. A changed file at the same path is checked when Wallitor next reads the document or inspects its permissions. Use the CLI to replace a project, then review it again before sharing data.
+1. A new import enables the optional keys declared in the HTML entry file. This applies to files and projects added in the app, built-in samples, CLI `import` and `.wallitor` packages. Packages carry the declaration without the author’s permission choices.
+2. Select the wallpaper and open **Personalize → Data permissions**. Turn off individual items or choose **Revoke all**. Wallitor immediately clears the affected snapshots and stops delivering new values. Scripts may retain values they already copied. Use the separate effect controls to stop sharing pointer or layout data. Turning audio spectrum or individual icon positions back on requires confirmation.
+3. Rust stores grants in `%LOCALAPPDATA%\Wallitor\permissions-v1.json`. They are scoped to the library, wallpaper ID, entry path and SHA-256 digest of the delivered content, including bundled CSS, JavaScript and other project files. Wallitor keeps your choices for existing entries, even if you turned everything off. A missing or damaged record blocks all six optional keys, including for older entries that never had a record. `config.json` cannot grant them.
+4. A CLI `update` clears the old grants. Wallitor checks manual file edits the next time it reads the document or inspects permissions. If it detects changes, the old grants no longer apply. Neither case restores the import defaults. Review the new code, then turn the keys you want back on in the app.
 
 ## Preview and compatibility
 
@@ -152,6 +152,6 @@ On the first read after an upgrade, Rust binds existing custom trail, icon avoid
 | [Agent preview](agent.md) | A fixed set of Rust-generated example snapshots. It can include undeclared channels. Use it to check rendering. |
 | Standalone browser or older Wallitor | `window.wallitor` may be absent. Provide a static background or placeholder. |
 
-Neither preview checks real device access or proves desktop consent. Test with all optional keys disabled first, then enable one at a time, pause, resume and revoke.
+Neither preview checks real device access or confirms desktop permissions. Test with all optional keys disabled first, then enable one at a time, pause, resume and revoke.
 
 The Rust snapshot contract applies to v1. Existing [`wallitor:*` events and `window.wallitorAsset`](personalization.md#html-runtime-api) keep their original behavior. Keep assets local. The sandbox blocks `fetch`, XHR and other connections. Only run trusted wallpaper code.

@@ -16,7 +16,7 @@ The result is an array of `{x, y, width, height}` rectangles in the unit square,
 - The native command only samples on demand. Concurrent players share one process-wide snapshot. A scan can start at most once per 1.5 seconds, including failed scans. The previous geometry remains in process memory until the next scan or process exit. It is never written to configuration, logs or disk by this command.
 - The COM scan runs on a separate thread. Waiting callers use Tauri's blocking pool with a shared 900 ms deadline. A late result is discarded, and the scan checks its deadline between items. A stalled COM call cannot be forcibly cancelled. Until it returns, later callers fail promptly without spawning additional reader threads.
 - Empty and hidden desktops return an empty array. The command reports `wallitor:desktopLayoutUnavailable` on a failed Shell query, a timeout or more than 512 items. This avoids supplying a partial map. The player should clear any previous protection regions and continue playback.
-- Geometry can still reveal the general arrangement of a desktop. Only opt into sharing it with trusted HTML wallpapers. Never treat the number of returned rectangles as the number of icons.
+- Geometry can reveal desktop layout habits. **Adapt scene** requires opt-in and shares merged regions. Their count does not tell you how many icons are present. The separate [v1 `desktop.icons` key](html-api.md#permissions-and-privacy) exposes individual rectangles. If a new wallpaper declares this key, Wallitor enables it on import. Turn it off under **Personalize → Data permissions**.
 
 ## Bloom example
 
