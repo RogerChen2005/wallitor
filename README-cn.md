@@ -4,7 +4,7 @@ Wallitor 在 Windows 桌面图标后播放本地视频和 HTML 动态壁纸。�
 
 [English](README.md) · [下载 Windows x64 版](https://github.com/r3turNO/wallitor/releases/latest) · [从源码构建](#在-windows-x64-上构建)
 
-**当前正式版为 [1.3.0](https://github.com/r3turNO/wallitor/releases/tag/1.3.0)。** 下文的 [1.3.1 稳定性改进](#131-稳定性改进)尚未发布。
+**[Wallitor 1.3.2](https://github.com/r3turNO/wallitor/releases/tag/1.3.2)** 新增侧边栏、文件夹预览和内置壁纸[「流光」](examples/bloom.html)。可直接在壁纸库切换排列方式，按 **F2** 重命名文件夹或壁纸。
 
 ## 安装与首次使用
 
@@ -189,12 +189,13 @@ pnpm tauri bundle --bundles nsis --config src-tauri/installer.conf.json
 
 标签构建前设置 `TAURI_UPDATER_PUBLIC_KEY`，将私钥和密码存入受保护的 `wallitor-updater` 环境。标签所指提交已合入 `main` 且通过[签名验证](docs/automatic-updates.md)后，发布页会额外提供 `latest.json` 和安装包的 `.sig`。缺少密钥、公钥变更或签名失败会中止发布。更改公钥后需要重新运行包括打包在内的所有任务。Windows 发布者签名单独处理。
 
-例如，待 1.3.1 准备发布且合并完成后，确认 `origin/main` 指向预期提交，在仓库根目录执行以下命令。
+合并版本变更后，确认 `origin/main` 指向预期提交且新版本号尚未使用。在仓库根目录用 Git Bash 等 POSIX shell 执行以下命令。
 
 ```sh
 git fetch origin main
-git tag -a 1.3.1 origin/main -m "Wallitor 1.3.1"
-git push origin refs/tags/1.3.1
+version=$(git show origin/main:wallitor-gui/package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
+git tag -a "$version" origin/main -m "Wallitor $version" &&
+  git push origin "refs/tags/$version"
 ```
 
 ## 贡献与许可
