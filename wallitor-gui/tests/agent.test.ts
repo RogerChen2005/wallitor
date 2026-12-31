@@ -81,6 +81,33 @@ describe('Local agent receipts', () => {
     expect(store.applyWallpaper).not.toHaveBeenCalled()
   })
 
+  it.each(['dialog', 'draft'])(
+    'cancels apply before changing targets when editing starts during refresh (%s)',
+    async (edit) => {
+      const store = mockStore()
+      const select = vi.spyOn(store, 'selectTarget')
+      vi.mocked(store.refreshDisplays).mockImplementationOnce(async () => {
+        if (edit === 'dialog') api.hasVisibleModal.mockReturnValue(true)
+        else uncommittedStyle.value = true
+        return true
+      })
+      await expect(
+        executeAgentRequest(store, { requestId: 5, action: 'apply', id: '19', display: 'B' })
+      ).rejects.toThrow(/editing/)
+      expect(select).not.toHaveBeenCalled()
+      expect(store.applyWallpaper).not.toHaveBeenCalled()
+    }
+  )
+
+  it('still lists displays while editing', async () => {
+    const store = mockStore()
+    uncommittedStyle.value = true
+    await expect(
+      executeAgentRequest(store, { requestId: 6, action: 'displays' })
+    ).resolves.toMatchObject({ selected: 'A', displays: store.displays })
+    expect(store.applyWallpaper).not.toHaveBeenCalled()
+  })
+
   it('rejects unknown targets and restores selection if a player rejects a file', async () => {
     const store = mockStore()
     const request = { requestId: 4, action: 'apply' as const, id: '19', display: 'B' }

@@ -49,14 +49,14 @@ async function runLibraryCommand(store: Store, request: Request) {
   return { ...saved, warning: store.loadError || 'Refresh the library to see this entry' }
 }
 
+function requireIdleEditor() {
+  if (uncommittedStyle.value || hasVisibleModal())
+    throw new Error('Finish editing in Wallitor first')
+}
+
 export async function executeAgentRequest(store: Store, request: Request) {
   if (request.action === 'update') await waitForStartup(store, true)
-  if (
-    (request.action === 'update' || request.action === 'apply') &&
-    (uncommittedStyle.value || hasVisibleModal())
-  ) {
-    throw new Error('Finish editing in Wallitor first')
-  }
+  if (request.action === 'update' || request.action === 'apply') requireIdleEditor()
   if (request.action === 'update') {
     return store.guardedWallpaperUpdate(request.id, () => runLibraryCommand(store, request))
   }
@@ -76,6 +76,8 @@ export async function executeAgentRequest(store: Store, request: Request) {
   if (request.action === 'displays') {
     return { displays: store.displays, targets: store.targets, selected: store.targetId }
   }
+  // Editing may have started while the library or display scan was pending.
+  requireIdleEditor()
   const target = request.display ?? store.targetId
   const cell = store.wpList.find((item) => wallpaperId(item.path) === request.id)
   if (!cell) throw new Error('Unknown wallpaper ID')
