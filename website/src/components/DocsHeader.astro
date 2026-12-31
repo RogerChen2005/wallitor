@@ -1,0 +1,7 @@
+---
+import Header from './Header.astro'
+import { guideInfo } from '../../lib/catalog.js'
+const { lang, id, base } = guideInfo(Astro.locals.starlightRoute)
+---
+<style is:inline set:html={`@font-face{font-family:Manrope;font-weight:200 800;font-display:swap;src:url("${base}assets/manrope.woff2") format("woff2")}`}></style>
+<Header lang={lang} id={id} />

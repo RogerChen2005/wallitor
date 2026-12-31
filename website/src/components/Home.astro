@@ -1,0 +1,97 @@
+---
+import Header from './Header.astro'
+import Icon from './Icon.astro'
+import Examples from './Examples.astro'
+import Sidebar from './Sidebar.astro'
+import { generate } from '../../lib/documents.js'
+import '../styles/home.css'
+
+const { lang } = Astro.props
+const d = generate().find(doc => doc.lang === lang && doc.id === 'home')
+const { zh, links, root, release, github, samples, featuredScene: scene } = d
+const url = (path: string) => new URL(import.meta.env.BASE_URL + path.replace('index.html', ''), Astro.site)
+const featured = ['fishing-village', 'tide-clock', 'gargantua'].map(id => samples.find(s => s.id === id))
+---
+<!doctype html>
+<html lang={zh ? 'zh-CN' : 'en'} data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>{zh ? 'Wallitor · Windows 动态壁纸' : 'Wallitor · Live wallpapers for Windows'}</title>
+    <meta name="description" content={d.description} />
+    <link rel="canonical" href={url(d.dest)} />
+    <link rel="alternate" hreflang={zh ? 'en' : 'zh-CN'} href={url(d.other)} />
+    <link rel="icon" href={root + 'assets/logo.svg'} type="image/svg+xml" />
+    <style is:inline set:html={`@font-face{font-family:Manrope;font-weight:200 800;font-display:swap;src:url("${root}assets/manrope.woff2") format("woff2")}`}></style>
+    <script is:inline>
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('starlight-theme')
+          || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light')
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">{zh ? '跳至正文' : 'Skip to content'}</a>
+    <header class="top"><Header lang={lang} id="home" /></header>
+    <div class="home-grid">
+    <aside id="home-navigation" popover="auto"><Sidebar {lang} id="home" base={root} /></aside>
+    <div class="content">
+    <main id="main">
+      <section class="hero">
+        <div class="sky" data-scene={scene.id} style={`background-image:url(${root}covers/${scene.id}.jpg)`}></div>
+        <div class="hero-copy">
+          <a class="version" href={github + '/releases/tag/' + d.version}>
+            <i></i> Wallitor {d.version}<Icon name="ChevronRight" size={15} />
+          </a>
+          <h1>{d.title}</h1>
+          <p>{zh ? '用视频和交互式 HTML 壁纸，' : 'Play videos and interactive HTML wallpapers.'}<br />{zh ? '为每一块 Windows 屏幕选一幅风景。' : 'Give each Windows display a scene of its own.'}</p>
+          <div class="hero-actions">
+            <a class="primary" href={release}>
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M0 0h8.4v8.4H0zM9.6 0H18v8.4H9.6zM0 9.6h8.4V18H0zM9.6 9.6H18V18H9.6z"/></svg>
+              {zh ? '下载 Windows 版' : 'Get for Windows'}
+            </a>
+            <a class="secondary" href={root + links['getting-started'].url}>{zh ? '快速开始' : 'Quick start'} <Icon name="ArrowRight" size={17} /></a>
+          </div>
+        </div>
+        <div class="scene-control">
+          <button data-preview={scene.id}>{scene.label}</button>
+          <button data-motion aria-label={zh ? '暂停动画' : 'Pause animation'} hidden><Icon name="Pause" size={16} /><Icon name="Play" size={16}/></button>
+        </div>
+      </section>
+      <section class="section">
+        <div class="section-title">
+          <h2>{zh ? '精选壁纸' : 'Featured wallpapers'}</h2>
+          <a href={root + links.examples.url}>{zh ? '查看全部示例' : 'All examples'} <Icon name="ArrowRight" size={17} /></a>
+        </div>
+        <div class="wallpapers">
+          {featured.map(sample =>
+            <button class="wallpaper" data-preview={sample.id} aria-label={(zh ? '预览' : 'Preview') + ' ' + sample.label}>
+              <img src={root + 'covers/' + sample.id + '.jpg'} alt="" width="960" height="540" />
+              <span><strong>{sample.label}</strong><small>{sample.sub}</small></span>
+              <i><Icon name="Play" size={17} /></i>
+            </button>
+          )}
+        </div>
+      </section>
+      <section class="section learn">
+        <div class="section-title"><h2>{zh ? '使用与创作' : 'Use and create'}</h2></div>
+        <div class="paths">
+          {d.paths.map(path => <a href={root + path.url}>
+            <Icon name={path.icon} size={24} />
+            <div><h3>{path.label}</h3><p>{path.sub}</p></div>
+            <Icon name="ChevronRight" size={17}/>
+          </a>)}
+        </div>
+      </section>
+      <Examples {lang} base={root} featured />
+    </main>
+    <footer>
+      <span>Wallitor · MIT</span>
+      <a href={root + 'licenses.txt'}>{zh ? '开源许可' : 'Licenses'}</a>
+      <a href={github + '/issues'}>{zh ? '反馈问题' : 'Report an issue'}</a>
+      <a href={github}>GitHub <Icon name="ArrowUpRight" size={14}/></a>
+    </footer>
+    </div>
+    </div>
+  </body>
+</html>

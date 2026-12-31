@@ -23,13 +23,13 @@ export const groups = [
 ]
 // Only trusted, built-in scenes may be included in this list.
 export const examples = [
-  ['tide-clock', '潮汐时钟', 'Tide Clock', '时钟与音频频谱', 'Clock and spectrum', 'api'],
+  ['tide-clock', '潮汐时钟', 'Tide Clock', '随音乐律动的磨砂玻璃', 'Audio-reactive frosted glass', 'api'],
   [
     'fishing-village',
     '海风渔村',
     'Harbor Breeze',
-    '景深与镜头视差',
-    'Depth and parallax',
+    '移动鼠标体验景深视差',
+    'Move the pointer for parallax',
     'personalization'
   ],
   ['gargantua', '卡冈图雅', 'Gargantua', 'WebGL 引力透镜', 'WebGL lensing', 'html'],
@@ -46,8 +46,15 @@ export const examples = [
   ['aurora', '极光湖畔', 'Aurora Lake', '极光与雪山倒影', 'Reflected northern lights', 'html']
 ]
 export function locationFor(id, lang) {
-  if (id === 'home') return lang === 'zh' ? 'index.html' : 'en/index.html'
-  return `docs/${lang}/${id}.html`
+  const root = lang === 'zh' ? '' : 'en/'
+  if (id === 'home') return root + 'index.html'
+  return root + 'docs/' + (id === 'getting-started' ? '' : id + '/') + 'index.html'
+}
+export function guideInfo(route) {
+  const lang = route.lang === 'en' ? 'en' : 'zh'
+  const path = route.entry.id.split('/')
+  const id = path.at(-1) === 'docs' ? 'getting-started' : path.at(-1)
+  return { id, lang, base: '../'.repeat(path.length) }
 }
 export function catalog(lang) {
   const zh = lang === 'zh'

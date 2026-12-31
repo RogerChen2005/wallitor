@@ -1,0 +1,276 @@
+---
+import { catalog } from '../../lib/catalog.js'
+import Icon from './Icon.astro'
+
+interface Props {
+  lang: 'zh' | 'en'
+  base: string
+  featured?: boolean
+}
+
+const { lang, base, featured = false } = Astro.props
+const { samples, zh, links } = catalog(lang)
+---
+
+{!featured && (
+  <div class="gallery not-content">
+    <div class="sample-grid">
+      {samples.map(({ id, label, sub }) => (
+        <article id={id} class="sample">
+          <button type="button" data-preview={id} aria-label={`${zh ? '预览' : 'Preview'} ${label}`}>
+            <img src={base + 'covers/' + id + '.jpg'} alt="" width="960" height="540" loading="lazy" />
+            <span class="sample-name">{label}</span>
+            <span class="play"><Icon name="Play" size={15} /></span>
+          </button>
+          <div class="sample-row">
+            <span>{sub}</span>
+            <a
+              href={base + 'downloads/' + id + '.html.txt'}
+              download={id + '.html'}
+              aria-label={`${zh ? '下载' : 'Download'} ${label} HTML`}
+            >
+              <Icon name="Download" size={15} /> HTML
+            </a>
+          </div>
+        </article>
+      ))}
+    </div>
+    <p class="sample-tip">
+      {zh ? (
+        <>点击封面预览动态壁纸。潮汐时钟使用模拟数据。下载后用 Wallitor 导入 HTML 文件，或参考<a href={base + links.html.url}>创作教程</a>修改源码。</>
+      ) : (
+        <>Select a cover to preview the wallpaper. Tide Clock uses simulated data. Import the HTML file into Wallitor or follow the <a href={base + links.html.url}>authoring guide</a> to customize it.</>
+      )}
+    </p>
+    <p class="sample-tip">{zh
+      ? '在「海风渔村」的预览里移动鼠标即可体验视差。在 Wallitor 中，请将鼠标拖尾设为「由壁纸绘制」，保持不透明度和镜头视差大于零。'
+      : 'Move the pointer over Harbor Breeze to try parallax. In Wallitor, set Cursor trail to Drawn by wallpaper and keep opacity and parallax above zero.'}</p>
+  </div>
+)}
+
+<dialog id="preview" class="not-content" aria-labelledby="scene-title" data-pagefind-ignore>
+  <div class="scene-bar">
+    <h2 id="scene-title"></h2>
+    <button type="button" data-motion aria-label={zh ? '暂停动画' : 'Pause animation'}>
+      <Icon name="Pause" size={16} />
+      <Icon name="Play" size={16} />
+    </button>
+    <button type="button" class="close" aria-label={zh ? '关闭' : 'Close'}>
+      <Icon name="X" size={19} />
+    </button>
+  </div>
+  <div class="stage"></div>
+  <div class="scene-bar">
+    <p class="scene-note"></p>
+    <a id="scene-guide">{zh ? '相关指南' : 'Guide'} <Icon name="ArrowRight" size={16} /></a>
+    <a id="scene-save" download><Icon name="Download" size={16} />{zh ? '下载源码' : 'Get source'}</a>
+  </div>
+</dialog>
+<template id="sample-list" data-base={base} data-lang={lang}>
+  {samples.map(({ id, label, sub, guide }) => (
+    <span data-id={id} data-title={label} data-note={sub} data-guide={base + guide.url}></span>
+  ))}
+</template>
+<script is:inline defer src={base + 'assets/sources.js'}></script>
+<script is:inline defer src={base + 'assets/sample-data.js'}></script>
+<script is:inline defer src={base + 'assets/prelude.js'}></script>
+<script is:inline defer src={base + 'assets/scenes.js'}></script>
+
+<style>
+  .sample-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: 1.5rem 1.25rem;
+    margin-block: 1.5rem;
+  }
+  .sample {
+    min-width: 0;
+    scroll-margin-top: calc(var(--sl-nav-height, 4rem) + 1rem);
+  }
+  .sample:target {
+    outline: 2px solid var(--sl-color-text-accent, #297af2);
+    outline-offset: 5px;
+    border-radius: 14px;
+  }
+  .sample button, #preview button {
+    cursor: pointer;
+    padding: 0;
+    border: 0;
+    font: inherit;
+  }
+  .sample button {
+    position: relative;
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    color: white;
+    background: #101a31;
+    border-radius: 14px;
+    box-shadow: 0 4px 14px #07122b15;
+  }
+  .sample button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(0deg, #07122bc9, transparent 49%);
+  }
+  .sample img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+  }
+  .sample-name, .play {
+    position: absolute;
+    z-index: 1;
+    bottom: .9rem;
+  }
+  .sample-name {
+    left: 1.1rem;
+    font-size: 1.1rem;
+    font-weight: 700;
+    text-shadow: 0 1px 4px #080c2377;
+  }
+  .play {
+    right: 1rem;
+    width: 2rem;
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    background: #0e1e3e52;
+    border: 1px solid #ffffff70;
+    border-radius: 50%;
+    backdrop-filter: blur(8px);
+  }
+  .play :global(svg), [data-motion] :global(svg) {
+    fill: currentColor;
+  }
+  .sample-row, .scene-bar, .sample-row a, .scene-bar a {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+  }
+  .sample-row {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    margin: .65rem .15rem 0;
+    font-size: .87rem;
+  }
+  .sample-row a, .scene-bar a {
+    font-size: .87rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    color: var(--sl-color-text-accent, var(--blue, #2879ea));
+  }
+  .sample-tip {
+    font-size: .94rem;
+    padding-block: 1rem;
+    border-top: 1px solid var(--sl-color-hairline-light, #71829b36);
+  }
+  :global(body:has(#preview[open])) {
+    overflow: hidden;
+  }
+  #preview {
+    margin: auto;
+    padding: 0;
+    width: min(1100px, 93vw);
+    max-height: 94dvh;
+    border: 1px solid #818da840;
+    border-radius: 18px;
+    color: var(--sl-color-white, var(--ink, CanvasText));
+    background: var(--sl-color-bg, var(--paper, Canvas));
+    box-shadow: 0 28px 100px #0616314d;
+  }
+  #preview::backdrop {
+    background: #07102c8c;
+    backdrop-filter: blur(5px);
+  }
+  .scene-bar {
+    padding: .7rem 1rem;
+    gap: .85rem;
+  }
+  .scene-bar h2, .scene-note {
+    margin: 0 auto 0 0;
+    color: inherit;
+  }
+  .scene-bar h2 {
+    font-size: 1.1rem;
+    font-weight: 650;
+  }
+  .scene-note {
+    font-size: .86rem;
+    line-height: 1.45;
+  }
+  #preview button:not([hidden]) {
+    display: grid;
+    place-items: center;
+    width: 2.2rem;
+    height: 2.2rem;
+    color: inherit;
+    background: transparent;
+    border-radius: 50%;
+  }
+  #preview button:hover {
+    background: #7084ae28;
+  }
+  [data-motion]:not([data-paused]) :global(.lucide-play),
+  [data-motion][data-paused] :global(.lucide-pause) {
+    display: none;
+  }
+  #scene-save {
+    padding: .6rem 1rem;
+    background: #1766db;
+    border-radius: .55rem;
+    color: white;
+  }
+  #scene-save:hover {
+    background: #1155c0;
+  }
+  #scene-guide:hover, .sample-row a:hover {
+    text-decoration: underline;
+    text-underline-offset: .25rem;
+  }
+  .stage {
+    position: relative;
+    width: 100%;
+    max-height: calc(90dvh - 9rem);
+    aspect-ratio: 16 / 9;
+    background: #101a31 center / contain no-repeat;
+  }
+  .stage :global(iframe) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    opacity: 0;
+  }
+  .stage :global(iframe.ready) {
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .sample img, .stage :global(iframe) {
+      transition: transform .35s ease-out, opacity .35s;
+    }
+    .sample button:hover img {
+      transform: scale(1.045);
+    }
+  }
+  @media (max-width: 36rem) {
+    .scene-bar {
+      gap: .55rem;
+      padding: .65rem;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .scene-note {
+      width: 100%;
+    }
+    .stage {
+      aspect-ratio: 1;
+      max-height: calc(90dvh - 12rem);
+    }
+  }
+</style>

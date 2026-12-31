@@ -4,7 +4,7 @@ import { join, sep } from 'node:path'
 import { test } from 'node:test'
 import MarkdownIt from 'markdown-it'
 import { parse } from 'parse5'
-import { catalog, examples, pages } from '../lib/catalog.js'
+import { catalog, examples, locationFor, pages } from '../lib/catalog.js'
 
 const root = join(import.meta.dirname, '..')
 const dist = join(root, 'dist')
@@ -13,6 +13,7 @@ const files = new Set(
   readdirSync(dist, { recursive: true }).map((file) => file.split(sep).join('/'))
 )
 const locales = { zh: 'zh-CN', en: 'en' }
+const publicBase = 'https://app.cast1e.top/wallitor/'
 const sampleIds = examples.map(([id]) => id)
 const schema = JSON.parse(readFileSync(join(root, '../skills/wallitor/schema.json'), 'utf8'))
 const articles = pages.map(([id]) => id).filter((id) => !['home', 'examples', 'api'].includes(id))
@@ -67,36 +68,90 @@ test('every guide has a matching translation, navigation entry and alternate URL
     const sources = readdirSync(join(root, 'content', lang)).filter((name) => name.endsWith('.md'))
     assert.deepEqual(sources.sort(), articles.map((id) => id + '.md').sort())
     for (const [id] of pages) {
-      const route = (language) =>
-        id === 'home'
-          ? language === 'zh'
-            ? 'index.html'
-            : 'en/index.html'
-          : `docs/${language}/${id}.html`
-      const file = route(lang)
+      const file = locationFor(id, lang)
       expected.push(file)
       const doc = site.get(file)
       assert.ok(doc, file)
       const html = doc.tags.find((t) => t.tag === 'html').attrs
       assert.equal(html.lang, locale, file)
-      assert.equal(html['data-page'], id, file)
-      const alternate = doc.tags.find((t) => t.attrs.rel === 'alternate')?.attrs
-      assert.equal(alternate?.hreflang, locales[other], file)
-      assert.equal(resolveLink(file, alternate.href), route(other))
+      const canonical = doc.tags.filter((t) => t.attrs.rel === 'canonical')
+      const published = (language) =>
+        publicBase + locationFor(id, language).replace(/index\.html$/, '')
+      assert.deepEqual(
+        canonical.map((t) => t.attrs.href),
+        [published(lang)],
+        file
+      )
+      const alternates = doc.tags.filter((t) => t.attrs.rel === 'alternate')
+      assert.ok(
+        alternates.some((t) => t.attrs.hreflang === locales[other]),
+        file
+      )
+      for (const { attrs } of alternates) {
+        const language = { 'zh-CN': 'zh', en: 'en', 'x-default': 'zh' }[attrs.hreflang]
+        assert.ok(language, file + ' → ' + attrs.hreflang)
+        assert.equal(attrs.href, published(language), file)
+      }
+      const switcher = doc.tags.find((t) => t.tag === 'a' && t.attrs.hreflang === locales[other])
+      assert.equal(resolveLink(file, switcher?.attrs.href), locationFor(id, other))
       const current = doc.tags.filter((t) => t.attrs['aria-current'] === 'page')
+      const side = doc.tags.find((t) => t.attrs.id === 'side')
+      const sideTags = [...elements(side.node)]
+      const sideLinks = sideTags.filter(
+        (t) => t.tag === 'a' && !t.attrs.href.startsWith('https://')
+      )
+      assert.deepEqual(
+        sideLinks.map((t) => resolveLink(file, t.attrs.href)),
+        pages.map(([page]) => locationFor(page, lang)),
+        file + ' sidebar'
+      )
+      for (const item of sideLinks)
+        assert.ok(
+          [...elements(item.node)].some((t) => t.tag === 'svg'),
+          file + ' sidebar icons'
+        )
+      assert.ok(
+        sideTags.some((t) => t.attrs.href === catalog(lang).release),
+        file + ' release link'
+      )
       assert.deepEqual(
         current.map((t) => resolveLink(file, t.attrs.href)),
         [file]
       )
     }
   }
-  assert.deepEqual([...site.keys()].sort(), expected.sort())
+  const documents = [...site.keys()].filter((file) => file.endsWith('index.html'))
+  assert.deepEqual(documents.sort(), expected.sort())
+})
+
+test('old bilingual bookmarks have static links and preserve fragments when redirecting', () => {
+  const redirects = []
+  for (const lang of Object.keys(locales)) {
+    for (const [id] of pages) {
+      if (id === 'home') continue
+      const file = `docs/${lang}/${id}.html`
+      redirects.push(file)
+      const doc = site.get(file)
+      assert.ok(doc, file)
+      const link = doc.tags.find((t) => t.tag === 'a')
+      assert.equal(resolveLink(file, link?.attrs.href), locationFor(id, lang), file)
+      const script = doc.tags.find((t) => t.tag === 'script')
+      assert.ok(script && text(script.node).includes('location.hash'), file)
+    }
+  }
+  const legacy = [...site.keys()].filter((file) => !file.endsWith('index.html'))
+  assert.deepEqual(legacy.sort(), redirects.sort())
 })
 
 test('relative links, scripts, images and fragment targets resolve offline', () => {
   for (const [file, { tags, ids, idCount }] of site) {
     assert.equal(ids.size, idCount, 'Duplicate ID in ' + file)
     for (const { tag, attrs } of tags) {
+      // Search engine metadata is absolute. All actual navigation must work offline.
+      if (tag === 'link' && ['canonical', 'alternate'].includes(attrs.rel)) continue
+      if (tag === 'script' && attrs.type === 'module')
+        assert.ok(!attrs.src, file + ' external module')
+      if (tag === 'link') assert.notEqual(attrs.rel, 'modulepreload', file + ' module preload')
       for (const key of ['href', 'src', 'poster', 'data-guide']) {
         if (!(key in attrs)) continue
         if (tag === 'a' && key === 'href' && attrs.href.startsWith('https://')) continue
@@ -137,7 +192,7 @@ test('downloads and covers are verbatim copies of the reviewed project files', (
   for (const lang of Object.keys(locales)) {
     const links = new Set()
     for (const id of ['examples', 'api']) {
-      const file = `docs/${lang}/${id}.html`
+      const file = locationFor(id, lang)
       for (const { attrs } of site.get(file).tags) {
         if ('download' in attrs && attrs.href) {
           const dest = resolveLink(file, attrs.href)
@@ -157,7 +212,7 @@ test('the API index, reference tables and preview data cover the same channels a
   const samples = data('assets/sample-data.js', 'wallitorDemo')
   assert.deepEqual(Object.keys(samples).sort(), [...keys].sort())
   for (const lang of Object.keys(locales)) {
-    const { tags } = site.get(`docs/${lang}/api.html`)
+    const { tags } = site.get(locationFor('api', lang))
     const index = tags.find((t) => t.attrs.class === 'api-index')
     const types = [...elements(index.node)].filter((t) => t.tag === 'code').map((t) => text(t.node))
     const expected = schema.channels.flatMap(({ key, type }) => [key, type])
@@ -250,11 +305,26 @@ test('each language indexes its source text and examples at their rendered route
     const entries = new Map(index.map((item) => [item.url, item]))
     assert.equal(entries.size, index.length, 'Duplicate search URL for ' + lang)
     for (const { id, label, url } of Object.values(links)) {
-      const { tags } = site.get(url)
-      const article = id !== 'home' && id !== 'examples'
-      const headings = tags.filter(
-        (t) => t.tag === 'h1' || (article && t.attrs.id && /^h[23]$/.test(t.tag))
+      const doc = site.get(url)
+      assert.ok(doc, url)
+      const { tags } = doc
+      const scripts = tags.filter((t) => t.tag === 'script' && t.attrs.src)
+      const searchScripts = scripts
+        .map(({ attrs }) => resolveLink(url, attrs.src))
+        .filter((path) => /^assets\/(minisearch|search(-[a-z]+)?)\.js$/.test(path))
+      assert.deepEqual(
+        searchScripts,
+        ['assets/minisearch.js', 'assets/search-' + lang + '.js', 'assets/search.js'],
+        url
       )
+      const article = id !== 'home' && id !== 'examples'
+      const headings = tags.filter((t) => t.tag === 'h1')
+      assert.equal(headings.length, 1, url)
+      if (article) {
+        // Starlight renders a second heading for its own table of contents.
+        const body = tags.find((t) => t.attrs.class === 'prose')
+        headings.push(...[...elements(body.node)].filter((t) => /^h[23]$/.test(t.tag)))
+      }
       const names = headings.map((t) => text(t.node).trim())
       const source = article ? sourceSections(id, lang) : null
       if (article)
@@ -276,7 +346,8 @@ test('each language indexes its source text and examples at their rendered route
         const body = source
           ? source[i].body.join(' ').trim()
           : tags.find((t) => t.attrs.name === 'description').attrs.content
-        check(names[i], heading.attrs.id, body)
+        if (i) assert.ok(heading.attrs.id, url + ' → ' + names[i])
+        check(names[i], i ? heading.attrs.id : '', body)
       })
       if (id === 'examples') {
         for (const { id, label, sub } of samples) check(label, id, sub + ' ' + id)
