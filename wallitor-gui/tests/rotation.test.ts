@@ -165,6 +165,39 @@ describe('rotation queues', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it.each(['sequential', 'shuffle'] as const)(
+    'waits for resume before starting a %s queue on a different wallpaper',
+    async (mode) => {
+      const { rotation, paths, apply, scope } = setup()
+      paths.set('A', '/library/other')
+      rotation.setPaused(true)
+      await rotation.saveQueue({ ...start, mode })
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(apply).not.toHaveBeenCalled()
+      expect(paths.get('A')).toBe('/library/other')
+      rotation.setPaused(false)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(apply).toHaveBeenCalledOnce()
+      expect(rotation.queueNextAt.value).toBe(Date.now() + 60_000)
+      scope.stop()
+    }
+  )
+
+  it('defers the first interval queue item until battery pause ends', async () => {
+    const { rotation, settings, onBattery, paths, apply, scope } = setup()
+    settings.value.pause_battery = true
+    onBattery.mockResolvedValue(true)
+    await rotation.saveQueue(start)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(apply).not.toHaveBeenCalled()
+    onBattery.mockResolvedValue(false)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(paths.get('A')).toBe('/library/a')
+    expect(apply).toHaveBeenCalledOnce()
+    expect(rotation.queueNextAt.value).toBe(Date.now() + 60_000)
+    scope.stop()
+  })
+
   it('restores connected queues once and defers decoding on battery power', async () => {
     const { rotation, paths, settings, connected, onBattery, scope } = setup({ A: start, B: start })
     connected.delete('B')
