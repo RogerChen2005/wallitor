@@ -1,9 +1,11 @@
 import { updaterEn } from './updater'
 import { permissionsEn } from './permissions'
+import { workshopEn } from './workshop'
 import type zhCN from './zh-CN'
 
 export default {
   ...permissionsEn,
+  ...workshopEn,
   iconsMode: 'Desktop icons',
   dimIcons: 'Dim behind icons',
   dimHint: 'Only the player dims the background behind icons. Preview uses sample positions.',
@@ -168,7 +170,8 @@ export default {
   layoutWriteFailed: 'Could not save the layout. Older wallpapers may return on startup.',
   about: 'Version and diagnostics',
   checkStartup: 'Check for updates on startup',
-  checkHint: 'Check GitHub on launch. Start an available update from the title bar or here.',
+  checkHint:
+    'Check GitHub and linked Workshop wallpapers on launch. Wallpaper updates require your confirmation.',
   checkNow: 'Check now',
   startUpdate: 'Update to {version}',
   updateInProgress: 'Updating…',
@@ -276,8 +279,6 @@ export default {
   deleting: 'Deleting wallpaper…',
   loading: 'Loading library…',
   libraryFailed: 'Could not load library',
-  sampleHint:
-    'Choose a sample or use Add wallpaper to import a video, HTML file or project folder.',
   noResults: 'No matching wallpapers',
   clearSearch: 'Clear search',
   wallpapers: 'Wallpapers',
@@ -336,24 +337,6 @@ export default {
   next: 'Next',
   pauseRotation: 'Pause rotation',
   startRotation: 'Start rotation',
-  bloom: 'Bloom',
-  tideClock: 'Tide Clock',
-  tideClockHint:
-    'Enable audio spectrum to pulse the glass rings with the bass, move the glass panels and spheres, and turn the second marks into a waveform.',
-  bloomHint: 'Ribbons stretch to the beat. Turn off System accent to choose your own color.',
-  gargantua: 'Gargantua',
-  gargantuaHint:
-    'The disk pulses to the beat. Allow the wallpaper to read pointer position to change the viewing angle.',
-  harbor: 'Harbor breeze',
-  harborHint:
-    'Adjust depth of field and parallax. Allow the wallpaper to read pointer position to move the camera.',
-  stream: 'Spring fishing',
-  streamHint: 'Koi swim around desktop icons using icon positions alone. No pointer data is read.',
-  aurora: 'Aurora lake',
-  auroraHint: 'The stars shift and dim with local time while the aurora drifts over snowy peaks.',
-  canal: 'Autumn canal',
-  canalHint:
-    'Lanterns light up at dusk and reflect on the water. Follow local time and the system theme independently.',
   editHtml: 'Edit HTML wallpaper',
   addHtml: 'Add HTML wallpaper',
   editVideo: 'Edit video wallpaper',
@@ -371,7 +354,14 @@ export default {
   chooseHtml: 'Choose HTML',
   importHint: 'For a web project, select the folder containing index.html.',
   reselect: 'Reselect',
-  samples: 'Built-in samples',
+  emptyLibrary: 'Your library is empty',
+  emptyLibraryHint: 'Download a wallpaper from the Workshop or import your own files.',
+  openWorkshop: 'Open Workshop',
+  localImport: 'Import files',
+  workshopHome: 'Home',
+  workshopAll: 'Browse all',
+  workshopLatest: 'Latest submissions',
+  workshopViewAll: 'View all',
   htmlHint:
     'Only import trusted UTF-8 HTML files up to 20 MiB. Choose HTML folder to include local CSS, JS and images. XHR and fetch are blocked.',
   cover: 'Cover',
@@ -467,7 +457,6 @@ export default {
   mismatch: 'Unsupported wallpaper format or configuration mismatch',
   missingFile: 'Missing or invalid wallpaper file',
   readWallpaper: 'Could not read wallpaper',
-  unknownSample: 'Unknown sample wallpaper',
   badType: 'Unsupported wallpaper format',
   badName: 'Invalid wallpaper file name',
   missingWallpaper: 'Wallpaper not found in library'

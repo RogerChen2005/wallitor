@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { t, errorMessage } from '@/i18n'
-import { computed, ref, toRefs } from 'vue'
+import { computed, onUnmounted, ref, toRefs } from 'vue'
 import { ElButton, ElMessage, ElSwitch, ElCheckbox } from 'element-plus'
 import { Pencil, Ellipsis, Star, MonitorCheck } from '@lucide/vue'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { Cell } from '@/ts/types'
 import { useWallpaperStore } from '@/store'
+import { installFromWorkshop, workshopUpdate } from '@/ts/workshop'
 import type { WallpaperDraft } from '@/ts/wallpaperDraft'
 import EffectControls from './EffectControls.vue'
 import DataPermissions from './DataPermissions.vue'
@@ -28,17 +29,34 @@ const emit = defineEmits<{
 const store = useWallpaperStore()
 const error = ref('')
 const saving = ref(false)
+const checking = ref(false)
+const available = computed(() => workshopUpdate(props.cell))
+let disposed = false
+onUnmounted(() => {
+  disposed = true
+})
 const permissions = ref<InstanceType<typeof DataPermissions>>()
 const { style, mute, dirty } = toRefs(props.draft)
 const pending = computed(
   () =>
     saving.value ||
+    checking.value ||
     !!permissions.value?.saving ||
     store.busy ||
     store.applying ||
     store.queueBusy ||
     !!props.disabled
 )
+async function updateWorkshop() {
+  if (pending.value || dirty.value) return
+  const cell = props.cell
+  checking.value = true
+  try {
+    await installFromWorkshop(store, cell, () => !disposed && props.cell === cell)
+  } finally {
+    checking.value = false
+  }
+}
 async function submit(apply: boolean) {
   if (pending.value) return
   // A successful save can unpin this card if it no longer matches the filters.
@@ -112,6 +130,18 @@ async function submit(apply: boolean) {
       </button>
     </div>
     <LiveWallpaper :cell="cell" :options="style" />
+    <div v-if="cell.config.workshop" class="target workshop">
+      <small>{{ t('workshop') }} · {{ cell.config.workshop.version }}</small>
+      <ElButton
+        size="small"
+        :type="available ? 'primary' : 'default'"
+        :loading="checking"
+        :disabled="pending || dirty"
+        :title="dirty ? t('workshopSaveFirst') : t('workshopUpdate')"
+        @click="updateWorkshop"
+        >{{ available ? t('startUpdate', { version: available }) : t('checkNow') }}</ElButton
+      >
+    </div>
     <p v-if="cell.config.info.description">{{ cell.config.info.description }}</p>
     <p v-if="cell.config.tags?.length">{{ cell.config.tags.map((v) => '#' + v).join('  ') }}</p>
     <div v-if="cell.config.info.media_type !== 'html'" class="target">

@@ -21,7 +21,7 @@ export const groups = [
   ['创作指南', 'Create', ['html', 'personalization', 'agent', 'package']],
   ['参考资料', 'Resources', ['api', 'examples', 'troubleshooting']]
 ]
-// Only trusted, built-in scenes may be included in this list.
+// Only reviewed scenes from the repository may be included in this list.
 export const examples = [
   ['tide-clock', '潮汐时钟', 'Tide Clock', '随音乐律动的磨砂玻璃', 'Audio-reactive frosted glass', 'api'],
   [

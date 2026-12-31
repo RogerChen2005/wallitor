@@ -76,10 +76,11 @@ impl Input<'_> {
                 let reason = if !self.paused {
                     "playing"
                 } else {
-                    match self.metrics.reason.as_deref() {
-                        Some(v @ ("manual" | "fullscreen" | "maximized" | "battery")) => v,
-                        _ => "unknown",
-                    }
+                    self.metrics
+                        .reason
+                        .as_deref()
+                        .filter(|v| matches!(*v, "manual" | "fullscreen" | "maximized" | "battery"))
+                        .unwrap_or("unknown")
                 };
                 return ready(reason);
             }

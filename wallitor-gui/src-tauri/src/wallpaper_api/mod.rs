@@ -13,7 +13,9 @@ use crate::handler::{
     resource_dir,
     wallpaper::{self, HtmlDocument},
 };
-use catalog::{Channel, Permission};
+use catalog::Channel;
+pub(crate) use catalog::Permission;
+pub(crate) use permissions::declaration;
 pub(crate) use permissions::Permissions;
 use permissions::{Legacy, FAILED};
 use registry::{Batch, Input, Metrics, Schedule};

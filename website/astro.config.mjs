@@ -7,7 +7,8 @@ import { generate } from './lib/documents.js'
 import { languages, groups, catalog } from './lib/catalog.js'
 import { makePortable } from './lib/portable.js'
 
-const base = '/wallitor/'
+const publicUrl = new URL(process.env.WALLITOR_PUBLIC_URL || 'https://wallitor.cast1e.top/')
+const base = publicUrl.pathname.replace(/\/?$/, '/')
 
 function prepare({ addWatchFile, command }) {
   if (command === 'dev') {
@@ -38,7 +39,7 @@ function prepare({ addWatchFile, command }) {
 const zh = catalog('zh').links
 const en = catalog('en').links
 export default defineConfig({
-  site: 'https://app.cast1e.top',
+  site: publicUrl.origin,
   base,
   output: 'static',
   // A hovered download or guide should not start a second background fetch.

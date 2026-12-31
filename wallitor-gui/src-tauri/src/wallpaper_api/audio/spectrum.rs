@@ -291,6 +291,6 @@ mod tests {
         assert_eq!(frame["level"], 0.0);
         let bands = frame["bands"].as_array().unwrap();
         assert_eq!(bands.len(), 32);
-        assert!(bands.iter().all(|x| x == &0.0));
+        assert!(bands.iter().all(|x| x == 0.0));
     }
 }

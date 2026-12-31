@@ -1,6 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Wallitor",
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["wallitor"] }
+    }
+  },
   "bundle": {
     "resources": {
       "target/release/wallitor-core.dll": "wallitor-core.dll",

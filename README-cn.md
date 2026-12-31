@@ -7,9 +7,9 @@
 
 Wallitor 在 Windows 桌面图标后播放本地视频和 HTML 动态壁纸。可以给每块屏幕设置不同壁纸，也可以多屏同图或跨屏铺满。游戏全屏或应用窗口最大化时，壁纸可自动暂停。
 
-[English](README.md) · [下载 Windows x64 版](https://github.com/r3turNO/wallitor/releases/latest) · [HTML 壁纸 API](docs/html-api-cn.md) · [从源码构建](#在-windows-x64-上构建)
+[English](README.md) · [下载 Windows x64 版](https://github.com/r3turNO/wallitor/releases/latest) · [文档](https://wallitor.cast1e.top/docs/) · [创意工坊](https://wallitor.cast1e.top/workshop/) · [HTML 壁纸 API](docs/html-api-cn.md) · [从源码构建](#在-windows-x64-上构建)
 
-![Wallitor 壁纸库居中显示在内置「春溪垂钓」壁纸上](.github/images/wallitor-zh-CN.png)
+![Wallitor 壁纸库居中显示在「春溪垂钓」壁纸上](.github/images/wallitor-zh-CN.png)
 
 ## 与其他开源动态壁纸项目对比
 
@@ -27,11 +27,11 @@ Wallitor 在 Windows 桌面图标后播放本地视频和 HTML 动态壁纸。�
 
 **1.4.1** HTML 壁纸可通过 [`playback.viewport`](docs/html-api-cn.md#只绘制可见区域) 读取播放器的物理像素尺寸和缩放后的可见区域。指针交互可以单独开启，也可与内置拖尾同时使用。主窗口在支持的 Windows 系统上使用云母材质。
 
-**1.4.0** 试试内置的[潮汐时钟](examples/tide-clock.html)，或用[只读 HTML API](docs/html-api-cn.md) 创作壁纸。画面可以跟随 Windows 强调色、时间格式和辅助功能设置，显示系统运行时长，避开任务栏，或跟着低音起伏。壁纸还能读取暂停原因和动画帧率，无法获知前台应用名称。
+**1.4.0** 试试[潮汐时钟](examples/tide-clock.html)，或用[只读 HTML API](docs/html-api-cn.md) 创作壁纸。画面可以跟随 Windows 强调色、时间格式和辅助功能设置，显示系统运行时长，避开任务栏，或跟着低音起伏。壁纸还能读取暂停原因和动画帧率，无法获知前台应用名称。
 
 新导入时，只有 HTML 入口文件声明的可选数据默认开启。Rust 按需采样。在 **个性化 → 数据权限** 中可逐项关闭或全部撤销。
 
-**1.3.4** 重新添加内置的[海风渔村](examples/fishing-village.html)，即可调整景深强度和镜头视差。给新版[流光](examples/bloom.html)选择 **桌面图标 → 由壁纸避让**，光带会绕开图标。多屏同图时开启 **跨屏联动**，即可拼接连续画面。这两项授权默认关闭。详见[个性化与数据权限](docs/personalization.md)和[开发记录](docs/development-1.3.3-1.3.4.md)。
+**1.3.4** 重新添加[海风渔村](examples/fishing-village.html)，即可调整景深强度和镜头视差。给新版[流光](examples/bloom.html)选择 **桌面图标 → 由壁纸避让**，光带会绕开图标。多屏同图时开启 **跨屏联动**，即可拼接连续画面。这两项授权默认关闭。详见[个性化与数据权限](docs/personalization.md)和[开发记录](docs/development-1.3.3-1.3.4.md)。
 
 **1.3.3** 支持选择[桌面挂载方式](docs/desktop-host.md)、逐屏查看疑似遮挡，并可[同时预览多个尺寸的 HTML 壁纸](docs/agent.md)。安装了 uv 和 Edge 的开发者可在安装目录执行以下命令。
 
@@ -49,12 +49,15 @@ uv run .\skills\wallitor\scripts\preview.py .\skills\wallitor\templates\comet --
 | 便携包 · `Wallitor_*_amd64.zip` | 将完整压缩包解压到可写目录，保留同目录的 `wallitor-core.dll`，运行 `wallitor-gui.exe`。 |
 
 1. 点击侧边栏底部的齿轮，在 **设置 → 常规 → 语言 / Language** 选择 **简体中文** 或 **English**。应用默认使用简体中文，安装向导的语言单独选择。切换后主窗口和托盘菜单立即生效，已有壁纸名称、描述和队列保持不变。
-2. 选择 **添加壁纸**，试用内置示例，或导入视频、可信的单文件 HTML。点击封面，选择目标屏幕，再点 **应用壁纸**。卡片上的播放键可直接切换并保持窗口打开。详情中还可设置本次静音和应用后是否最小化。
-3. 关闭窗口后，程序继续在系统托盘运行。左键单击托盘图标显示主窗口。右键菜单可暂停或恢复播放、静音、切换下一张、重新适配屏幕、打开设置或退出。
+2. 启动后默认打开 **壁纸库**。按空库提示进入 **创意工坊**，或从侧边栏打开工坊。选中壁纸，核对权限后点击 **下载到壁纸库**，无需登录。离线时可在 **壁纸库 → 添加壁纸** 中导入本地视频、可信的 HTML 文件或项目文件夹。
+3. 在 **壁纸库** 中点击封面，选择目标屏幕，再点 **应用壁纸**。卡片上的播放键可直接切换并保持窗口打开。详情中还可设置本次静音和应用后是否最小化。
+4. 关闭窗口后，程序继续在系统托盘运行。左键单击托盘图标显示主窗口。右键菜单可暂停或恢复播放、静音、切换下一张、重新适配屏幕、打开设置或退出。
 
-### 内置壁纸
+### 壁纸示例
 
-选择 **添加到壁纸库** 即可复制示例及封面。[潮汐时钟](examples/tide-clock.html) 会随 Windows 主题切换明暗，显示 CPU 和内存使用率。开启音频频谱后，新版示例的玻璃环随低音律动，秒刻度显示频谱。**动态预览** 使用模拟数据。在浏览器中单独打开[示例文件](examples)无法读取 Wallitor 的系统数据。
+七张示例壁纸均可从 **创意工坊** 按需下载。全新安装时壁纸库为空，升级会保留已有壁纸和本地修改。创作者仍可使用仓库中的[示例源码](examples)和[本地 Agent 模板](skills/wallitor/templates)。
+
+[潮汐时钟](examples/tide-clock.html) 会随 Windows 主题切换明暗，显示 CPU 和内存使用率。开启音频频谱后，新版示例的玻璃环随低音律动，秒刻度显示频谱。**动态预览** 使用模拟数据。在浏览器中单独打开[示例文件](examples)无法读取 Wallitor 的系统数据。
 
 新版[海风渔村](examples/fishing-village.html) 的主体可按屏幕物理分辨率绘制，最高支持 4K UHD。开启 **个性化 → 允许壁纸读取指针位置**，将镜头视差调到大于零，即可体验鼠标视差。拖尾可以关闭，也可选用内置样式。鼠标离开桌面时恢复自动运镜。
 
@@ -68,7 +71,7 @@ uv run .\skills\wallitor\scripts\preview.py .\skills\wallitor\templates\comet --
 | [暮秋灯舟 · 黄昏水乡](examples/autumn-canal.html) | [流光 · 动态 3D 丝带](examples/bloom.html) |
 | ![秋日运河上的灯舟](wallitor-gui/src/assets/examples/autumn-canal.jpg) | ![光影沿着起伏的丝带流动](wallitor-gui/src/assets/examples/bloom.jpg) |
 
-已导入的壁纸是独立副本。重新添加内置示例后，可在 **个性化 → 壁纸参数** 中试用 1.4.1 的交互选项。除保留像素画网格的「春溪垂钓」外，其余六张示例会按播放器物理尺寸绘制，像素预算最高为 4K UHD。这六张示例可分别开启 **节能渲染** 来降低预算。软件渲染时分辨率可能更低。
+下载新版示例后，可在 **个性化 → 壁纸参数** 中试用 1.4.1 的交互选项。除保留像素画网格的「春溪垂钓」外，其余六张示例会按播放器物理尺寸绘制，像素预算最高为 4K UHD。这六张示例可分别开启 **节能渲染** 来降低预算。软件渲染时分辨率可能更低。
 
 - **流光** 和 **卡冈图雅** 使用音频节拍，支持 WebGL 2 和 Canvas 2D。流光可调速度和亮度，关闭「跟随系统强调色」后可手动选色。若想用鼠标控制卡冈图雅的视角，请允许壁纸读取指针位置，并开启「指针视角」。
 - **极光湖畔** 只让星空随当地时间变化，极光保持原有节奏。**暮秋灯舟** 随暮色逐盏点灯，时间和系统主题可以分别控制。
@@ -144,6 +147,16 @@ HTML API 授权保存在 `%LOCALAPPDATA%\Wallitor\permissions-v1.json`，仅适�
 - GUI 和 CLI 共用同一套扫描逻辑。个别条目损坏时跳过并计数，整库读取失败时显示上次结果和警告。删除前请先移出无关文件。程序先在同一磁盘上暂存待删除目录，清理中断后会在后续扫描时重试。
 - Windows 确认没有显示器或连续查询失败时，会暂停播放和轮换。重新接入后保留手动暂停、静音状态。桌面挂载失效时会尝试修复，遇到其他壁纸软件遮挡时不会强行置顶。
 - 在 **设置 → 版本与诊断** 底部点击 **GitHub 仓库**，可用默认浏览器打开项目主页。
+
+## 创意工坊
+
+客户端和[网页版创意工坊](https://wallitor.cast1e.top/workshop/)的 **首页** 均提供今日推荐、今日榜和最新投稿。在[全部壁纸](https://wallitor.cast1e.top/workshop/all/)中可以组合关键词和标签筛选。在网页详情中选择「在 Wallitor 中打开」，即可在客户端查看权限并确认下载。最新版本和历史版本都无需登录。
+
+[注册](https://wallitor.cast1e.top/workshop/register/)需要通过邮箱验证，忘记密码时可通过绑定的邮箱[重置密码](https://wallitor.cast1e.top/workshop/reset/)。登录后可以打 1 到 5 星，评论可留空。修改评分会替换自己的旧评分。作者可以为作品选择 1 至 5 个标签。登录后可从[我的作品](https://wallitor.cast1e.top/workshop/mine/)进入已发布的作品，上传新版本。
+
+多文件项目先在本地构建，资源使用相对路径。Vite 项目可以运行 `vite build --base ./`。把构建产物压成 ZIP，上传后选定 HTML 入口。脚本、样式、图片和字体放在入口目录或它的子目录内，工坊会把支持的文件打包成 [.wallitor v2 项目](docs/wallpaper-package.md)。发布前请检查压缩包中是否含有私密文件。
+
+使用支持工坊的 Windows 安装版可从浏览器直接唤起客户端。便携版用户可以打开左侧「创意工坊」浏览，或将「复制工坊链接」得到的地址粘贴到「添加壁纸」。在「工坊源」中可填写受信任的 HTTPS 镜像地址，留空恢复官方源。开启启动检查后，客户端只检查来自当前源的关联壁纸，更新前会要求确认。详见[工坊实现与 Axum 教程](workshop/README.md)。
 
 ## 壁纸项目与个性化
 

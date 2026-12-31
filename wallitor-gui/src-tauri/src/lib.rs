@@ -13,6 +13,7 @@ mod tray;
 mod updates;
 mod video_stream;
 mod wallpaper_api;
+mod workshop_link;
 
 use std::{ffi::OsString, process::ExitCode};
 
@@ -22,6 +23,8 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 enum Launch {
     Window,
     Tray,
+    Workshop(workshop_link::Link),
+    InvalidLink,
     Command,
 }
 
@@ -31,15 +34,26 @@ fn launch_mode(args: &[OsString]) -> Launch {
     match args {
         [] => Launch::Window,
         [arg] if arg == "--tray" || arg == "--wallitor-update-tray" => Launch::Tray,
+        // NSIS registers a single quoted URL argument. Reject malformed
+        // activations (including any extra arguments) before entering clap.
+        [first, ..] if workshop_link::is_protocol(&first.to_string_lossy()) => match args {
+            [url] => url
+                .to_str()
+                .and_then(workshop_link::parse)
+                .map_or(Launch::InvalidLink, Launch::Workshop),
+            _ => Launch::InvalidLink,
+        },
         _ => Launch::Command,
     }
 }
 
 pub fn run() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let tray = match launch_mode(&args) {
-        Launch::Window => false,
-        Launch::Tray => true,
+    let (tray, link) = match launch_mode(&args) {
+        Launch::Window => (false, None),
+        Launch::Tray => (true, None),
+        Launch::Workshop(link) => (false, Some(link)),
+        Launch::InvalidLink => return ExitCode::FAILURE,
         Launch::Command => return agent::run_cli(args),
     };
     let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
@@ -57,6 +71,15 @@ pub fn run() -> ExitCode {
         handler::wallpaper::move_wallpapers,
         handler::wallpaper::save_video_cover,
         handler::wallpaper::import_package,
+        workshop_link::take_workshop_link,
+        handler::wallpaper::workshop::workshop_source,
+        handler::wallpaper::workshop::set_workshop_source,
+        handler::wallpaper::workshop::workshop_home,
+        handler::wallpaper::workshop::workshop_catalog,
+        handler::wallpaper::workshop::workshop_tags,
+        handler::wallpaper::workshop::workshop_detail,
+        handler::wallpaper::workshop::workshop_release,
+        handler::wallpaper::workshop::install_workshop,
         handler::wallpaper::export_package,
         cursor::set_cursor_trail,
         desktop_layout::desktop_layout,
@@ -92,6 +115,7 @@ pub fn run() -> ExitCode {
             }
         })
         .manage(handler::apply::PauseExceptions::default())
+        .manage(workshop_link::Pending::new(link))
         .manage(cursor::CursorSampler::default())
         .register_asynchronous_uri_scheme_protocol("wallitor-video", video_stream::serve)
         // Disable the default menu in every WebView2, including dynamically
@@ -116,13 +140,19 @@ pub fn run() -> ExitCode {
             // while the first pipe is starting must keep the window hidden.
             if args.len() <= 1 {
                 setup::show_main(app);
+            } else if let [_, url] = args.as_slice() {
+                workshop_link::forward(app, url);
             }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::Builder::new().arg("--tray").build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .setup(move |app| setup::init(app, tray))
+        .setup(move |app| {
+            // A link can reach the instance while --tray is still starting.
+            let hidden = tray && !workshop_link::waiting(app.handle());
+            setup::init(app, hidden)
+        })
         .invoke_handler(move |invoke| {
             let label = invoke.message.webview_ref().label();
             // Tauri capability globs constrain the prefix, but their trailing
@@ -154,6 +184,15 @@ mod tests {
             url: "https://example.invalid/".parse().unwrap(),
         };
         for (command, player_allowed) in [
+            ("take_workshop_link", false),
+            ("workshop_source", false),
+            ("set_workshop_source", false),
+            ("workshop_home", false),
+            ("workshop_catalog", false),
+            ("workshop_tags", false),
+            ("workshop_detail", false),
+            ("workshop_release", false),
+            ("install_workshop", false),
             ("wallpaper_permissions", false),
             ("set_wallpaper_permissions", false),
             ("get_media", true),
@@ -184,6 +223,20 @@ mod tests {
     #[test]
     fn only_desktop_launches_start_tauri() {
         assert_eq!(launch_mode(&[]), Launch::Window);
+        let uri = "wallitor://workshop/00000000-0000-4000-8000-000000000001";
+        assert!(matches!(launch_mode(&[uri.into()]), Launch::Workshop(_)));
+        assert_eq!(
+            launch_mode(&["wallitor://apply".into()]),
+            Launch::InvalidLink
+        );
+        assert_eq!(
+            launch_mode(&[uri.into(), "list".into()]),
+            Launch::InvalidLink
+        );
+        assert_eq!(
+            launch_mode(&["validate".into(), uri.into()]),
+            Launch::Command
+        );
         for arg in ["--tray", "--wallitor-update-tray"] {
             assert_eq!(launch_mode(&[arg.into()]), Launch::Tray);
         }

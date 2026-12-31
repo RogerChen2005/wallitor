@@ -139,7 +139,7 @@ fn unpack_project(
         .collect())
 }
 
-fn unpack(path: &Path, folder: &Path) -> io::Result<Config> {
+pub(super) fn unpack(path: &Path, folder: &Path, project_only: bool) -> io::Result<Config> {
     let meta = local_metadata(path)?;
     if !is_package(path) || !meta.is_file() {
         return Err(invalid());
@@ -157,7 +157,7 @@ fn unpack(path: &Path, folder: &Path) -> io::Result<Config> {
     let length = meta.size();
     bounded_copy(meta, &mut data, length, 1..=MAX_MANIFEST)?;
     let mut manifest: Manifest = serde_json::from_slice(&data)?;
-    if manifest.name.trim().is_empty() {
+    if manifest.name.trim().is_empty() || (project_only && manifest.version != 2) {
         return Err(invalid());
     }
     let res = folder.join("res");
@@ -222,6 +222,7 @@ fn unpack(path: &Path, folder: &Path) -> io::Result<Config> {
     properties::check_options(&manifest.option, &props, kind).map_err(|_| invalid())?;
     manifest.option.reset_script_grants();
     Ok(Config {
+        workshop: None,
         favorite: false,
         folder: String::new(),
         tags: manifest.tags,
@@ -243,13 +244,13 @@ pub(super) fn import(root: &Path, path: &Path) -> Result<String, String> {
         .prefix(IMPORT_PREFIX)
         .tempdir_in(root)
         .map_err(|e| e.to_string())?;
-    let config = unpack(path, stage.path()).map_err(|_| BAD.to_owned())?;
+    let config = unpack(path, stage.path(), false).map_err(|_| BAD.to_owned())?;
     publish_folder(root, stage.path(), config).map_err(|e| e.to_string())
 }
 
 pub(super) fn validate(path: &Path) -> Result<Value, String> {
     let stage = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let c = unpack(path, stage.path()).map_err(|_| BAD.to_owned())?;
+    let c = unpack(path, stage.path(), false).map_err(|_| BAD.to_owned())?;
     Ok(json!({
         "type": c.info.media_type, "name": c.name, "properties": c.properties,
         "package": true, "project": c.info.entry_point == PROJECT_INDEX

@@ -23,4 +23,4 @@ Use **Folders → New folder** to group wallpapers. Each wallpaper can belong to
 
 Click the cover to open **Personalize**. For example, select Harbor breeze, reduce camera parallax and then adjust depth of field. Click **Save effects** to keep your changes. Applying the wallpaper also saves the effects.
 
-An update to a built-in sample leaves your existing copy intact. Add a fresh copy from [Built-in samples](examples.md) to try the new effects.
+Upgrading Wallitor keeps previously imported [examples](examples.md) and your edits. Download a fresh copy from **Workshop** to try the latest effects.

@@ -1,6 +1,6 @@
 # Install Wallitor and apply a wallpaper
 
-Wallitor plays videos and HTML animations behind your Windows desktop icons. Start with Bloom, a built-in wallpaper that needs no extra files.
+Wallitor plays videos and HTML animations behind your Windows desktop icons. Wallitor opens in **Library**. Follow the prompt in an empty library or select **Workshop** in the sidebar.
 
 ## Choose a Windows x64 package
 
@@ -15,10 +15,14 @@ The app opens in Simplified Chinese even if you chose English during setup. Clic
 
 ## Put Bloom on your desktop
 
-1. Open **Add wallpaper → Built-in samples**, choose **Bloom**, then click **Add to library**.
+In the Workshop, **Home** shows daily picks, today's download rankings and recent submissions. Browse all wallpapers to search by keyword or filter by tag. Downloads require no account.
+
+1. Search for **Bloom**, open it and review the author and requested permissions. Choose **Download to library** and confirm.
 2. Select a display below the library and click the Bloom cover. Use **Personalize** to adjust the ribbon color and speed.
 3. Click **Apply wallpaper**. If the details panel is docked on the right, the button names the target display.
 4. Minimize Wallitor to see the ribbons behind your icons. To put a different wallpaper on a second monitor, see [Displays and rotation](displays.md).
+
+If you are offline, open **Library → Add wallpaper** and follow the [import guide](library.md) to add a local video or trusted HTML wallpaper. Upgrades keep your existing wallpapers and local edits.
 
 ## Keep the wallpaper running
 
@@ -26,10 +30,10 @@ Closing the main window leaves Wallitor in the system tray. Click its icon to re
 
 ## Try Tide Clock
 
-In 1.4.0 or later, choose **Add wallpaper → Built-in samples → Tide Clock**. The [sample](examples.md#tide-clock) follows the Windows theme and moves the clock away from desktop icons. **Personalize → Data permissions** lists the six [optional keys](api.md) it declares. Choose **Revoke all** to keep the time without sharing optional data.
+Search for [Tide Clock](examples.md#tide-clock) in **Workshop** and download it. The clock follows the Windows theme and moves the clock away from desktop icons. **Personalize → Data permissions** lists the six [optional keys](api.md) it declares. Choose **Revoke all** to keep the time without sharing optional data.
 
-Tide Clock in 1.4.1 also moves the glass in response to music. Download the HTML from the [gallery](examples.md#tide-clock), import it into Wallitor, enable **Audio spectrum**, and play music. The browser preview uses a simulated beat. With reduced motion enabled, this version stops subscribing to the spectrum.
+Enable **Audio spectrum**, apply the wallpaper and play music to see the glass pulse to the beat. To edit the source, download the HTML from the [gallery](examples.md#tide-clock). The browser preview uses a simulated beat. With reduced motion enabled, this version stops subscribing to the spectrum.
 
 ## Try pointer parallax
 
-In 1.4.1, add a fresh copy of [Harbor Breeze](examples.md#fishing-village). Enable **Personalize → Allow wallpaper to read pointer position**, set parallax above zero and apply the wallpaper. Move the pointer on the desktop to see the nearby leaves and pier shift more than the distant mountains. Try it with trails off or with a built-in trail. Previously imported copies stay unchanged.
+Download [Harbor Breeze](examples.md#fishing-village) from **Workshop**. Enable **Personalize → Allow wallpaper to read pointer position**, set parallax above zero and apply the wallpaper. Move the pointer on the desktop to see the nearby leaves and pier shift more than the distant mountains. Try it with trails off or with a built-in trail. Previously imported copies stay unchanged.

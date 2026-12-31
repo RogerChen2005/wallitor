@@ -1,6 +1,8 @@
 # Wallitor Docs
 
-Wallitor 产品首页和文档使用 Astro 与 Starlight，独立于桌面客户端构建。测试站有[中文首页](https://app.cast1e.top/wallitor/)、[英文首页](https://app.cast1e.top/wallitor/en/)、[中文文档](https://app.cast1e.top/wallitor/docs/)和[英文文档](https://app.cast1e.top/wallitor/en/docs/)。旧的 `docs/<zh|en>/<slug>.html` 地址可跳转，并保留查询参数和章节锚点。
+Wallitor 产品首页和文档使用 Astro 与 Starlight，默认发布到[中文首页](https://wallitor.cast1e.top/)、[英文首页](https://wallitor.cast1e.top/en/)、[中文文档](https://wallitor.cast1e.top/docs/)和[英文文档](https://wallitor.cast1e.top/en/docs/)。旧的 `docs/<zh|en>/<slug>.html` 地址可跳转，并保留查询参数和章节锚点。
+
+[创意工坊](../workshop/README.md) 使用独立的 Vue 应用和 Rust 服务，挂载在 `/workshop/`。Astro 仅生成导航链接，不构建工坊或请求工坊 API。
 
 [查看网站与创意工坊规划](PLAN.md)
 
@@ -20,7 +22,9 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开 [localhost:4173/wallitor/](http://localhost:4173/wallitor/)。`pnpm test` 构建并运行结构测试，`pnpm build` 只构建。构建完成后可用 `pnpm preview` 或直接打开 `dist/index.html`，文档和搜索支持离线使用。GitHub 发布页和问题反馈链接需要联网。更改域名或挂载路径时，请同步修改 Astro 的 `site`、`base` 和结构测试的 `publicBase`，保证 canonical 地址和站点地图正确。
+打开 [localhost:4173](http://localhost:4173/)。`pnpm test` 构建并运行结构测试，`pnpm build` 只构建。构建完成后可用 `pnpm preview` 或直接打开 `dist/index.html`，文档和搜索支持离线使用。工坊、GitHub 发布页和问题反馈链接需要联网。
+
+如需复现原测试站的子目录构建，在 PowerShell 中先设置 `$env:WALLITOR_PUBLIC_URL = 'https://app.cast1e.top/wallitor/'`，再运行 `pnpm test`。该变量同时控制 Astro 的站点地址、挂载路径与双语 canonical 地址测试。清除变量后重新构建即可恢复独立域名。
 
 可选的浏览器回归测试需要 uv 和 Microsoft Edge，首次安装 Playwright 依赖可能需要联网。先构建，再运行以下命令。测试使用一次性的离线浏览器配置。
 
@@ -49,6 +53,6 @@ uv run tests/browser.py
 
 「海风渔村」只在预览框内接收归一化指针坐标，移出后回到自动运镜。「潮汐时钟」在预览中使用模拟频谱展示玻璃背景的律动。两者都在暂停、关闭或取消订阅后停止发送数据。桌面端仍由 Wallitor 按实际授权提供数据。
 
-只在示例清单中登记仓库里已审阅的内置壁纸。构建器按清单复制 [示例源码](../examples) 和 [封面](../wallitor-gui/src/assets/examples)，单独生成受限的预览页面。网站复用桌面端的 [播放器脚本](../wallitor-gui/video/frame.js) 和 [模拟快照](../wallitor-gui/video/demoSnapshots.json)，不会连接本机应用、读取桌面图标或采集音频。预览的 iframe 仅允许脚本，使用独立来源和限制网络连接的内容安全策略。
+只在示例清单中登记仓库里已审阅的壁纸。文档站提供示例源码，客户端引导用户前往创意工坊下载作品。构建器按清单复制 [示例源码](../examples) 和 [封面](../wallitor-gui/src/assets/examples)，单独生成受限的预览页面。网站复用桌面端的 [播放器脚本](../wallitor-gui/video/frame.js) 和 [模拟快照](../wallitor-gui/video/demoSnapshots.json)，不会连接本机应用、读取桌面图标或采集音频。预览的 iframe 仅允许脚本，使用独立来源和限制网络连接的内容安全策略。
 
 下载与预览共用构建时写入 `assets/sources.js` 的源码字符串。预览在沙盒 iframe 的 `srcdoc` 中先加载限制网络的策略和播放器脚本，再加载示例。下载时从原始字符串创建 Blob 并保留原文件名。直接链接指向 `downloads/*.txt`，避免代理把 HTML 当成网页追加脚本，或服务器把 TypeScript 声明当成视频。结构测试核对原文件、文本副本和源码字符串，浏览器测试再检查实际下载的字节。不要将外部投稿接入此构建流程。未来的工坊需要独立的上传、隔离渲染和审核流程。

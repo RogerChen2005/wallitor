@@ -16,6 +16,9 @@ import { save } from '@tauri-apps/plugin-dialog'
 import ItemCard from '@/components/ItemCard.vue'
 import {
   ArrowLeft,
+  Compass,
+  Images,
+  FolderOpen,
   ChevronDown,
   Star,
   CircleStop,
@@ -32,9 +35,8 @@ import { usePageRefresh } from './usePageRefresh'
 import { useWallpaperStore } from '@/store'
 import { wallpaperId } from '@/ts/playback'
 import { noFolder } from '@/ts/library'
-import type { Cell, WallpaperSample } from '@/ts/types'
+import type { Cell } from '@/ts/types'
 
-const WallpaperSamples = defineAsyncComponent(() => import('@/components/WallpaperSamples.vue'))
 const FolderDialog = defineAsyncComponent(() => import('@/components/FolderDialog.vue'))
 const WallpaperDetails = defineAsyncComponent(() => import('@/components/WallpaperDetails.vue'))
 const ApplyBar = defineAsyncComponent(() => import('@/components/ApplyBar.vue'))
@@ -65,7 +67,6 @@ watch(
   { deep: true }
 )
 const minimize = ref(true)
-const initialSample = ref<WallpaperSample>()
 const media = ref('')
 const savingFavorite = ref(false)
 const types = ['all', 'video', 'html'] as const
@@ -290,10 +291,9 @@ function openMenu(item: Cell, x: number, y: number) {
   if (!selecting.value) menu.value = { x, y, cell: item }
 }
 
-async function openEditor(item?: Cell, sample?: WallpaperSample, path = '') {
+async function openEditor(item?: Cell, path = '') {
   if (!(await confirmLeave())) return
   media.value = path
-  initialSample.value = sample
   menu.value = undefined
   applying.value = false
   selected.value = item
@@ -519,10 +519,18 @@ async function remove(item?: Cell) {
           t(scope.favorites ? 'back' : 'backFolders')
         }}</ElButton>
       </div>
-      <section v-else-if="!store.wpList.length" class="welcome">
-        <h2>{{ t('samples') }}</h2>
-        <p>{{ t('sampleHint') }}</p>
-        <WallpaperSamples @select="openEditor(undefined, $event)" />
+      <section v-else-if="!store.wpList.length" class="notice welcome">
+        <div class="library-art" aria-hidden="true"><Images :size="44" :stroke-width="1.5" /></div>
+        <h2>{{ t('emptyLibrary') }}</h2>
+        <p>{{ t('emptyLibraryHint') }}</p>
+        <div class="start-actions">
+          <ElButton type="primary" :icon="Compass" @click="router.push({ name: 'workshop' })">
+            {{ t('openWorkshop') }}
+          </ElButton>
+          <ElButton :icon="FolderOpen" :disabled="busy" @click="openEditor()">
+            {{ t('localImport') }}
+          </ElButton>
+        </div>
       </section>
       <div v-else-if="!items.length" class="notice">
         <h2>{{ t('noResults') }}</h2>
@@ -641,12 +649,11 @@ async function remove(item?: Cell) {
     <LibraryDrop
       v-if="isLibrary"
       :disabled="busy || editing || applying || showQueue || !!menu"
-      @open="openEditor(undefined, undefined, $event)"
+      @open="openEditor(undefined, $event)"
       @saved="resetFilters"
     />
     <WallpaperEditor
       v-if="editing"
-      :initial-sample="initialSample"
       :initial-media="media"
       :cell="selected"
       @close="editing = false"
@@ -881,18 +888,45 @@ async function remove(item?: Cell) {
   margin-top: 8px;
 }
 
-.welcome {
-  overflow: auto;
-  min-height: 140px;
-  padding: 6px 5px 20px;
-  margin: 0 -5px;
+.library-art {
+  width: 92px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  margin: 20px 0 12px;
+  isolation: isolate;
+  position: relative;
+}
+.library-art::before,
+.library-art::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.library-art::before {
+  transform: rotate(-12deg) translate(-13px, -8px);
+  background: color-mix(in srgb, var(--accent) 21%, transparent);
+}
+.library-art::after {
+  background: linear-gradient(135deg, var(--panel), var(--accent-fill));
+  box-shadow: var(--shadow);
 }
 .welcome p {
-  color: var(--muted);
-  margin: 3px 0 13px;
+  max-width: 450px;
 }
-.welcome :deep(.samples) {
-  max-width: 960px;
+.start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.start-actions .el-button {
+  margin-left: 0;
+  height: 37px;
 }
 
 .danger {

@@ -10,7 +10,9 @@
       class="card-body"
       :title="cell.config.name"
       :aria-label="cell.config.name"
-      :aria-description="playingOn ? playbackLabel : mediaLabel"
+      :aria-description="
+        [playingOn ? playbackLabel : mediaLabel, updateLabel].filter(Boolean).join(' · ')
+      "
       :disabled="disabled"
       :aria-pressed="picked"
       :aria-keyshortcuts="selecting ? undefined : 'F2'"
@@ -20,6 +22,9 @@
     >
       <WallpaperCover class="thumbnail" :cell="cell" />
       <span class="badges">
+        <span v-if="updateLabel" class="workshop-badge" :title="updateLabel">
+          <Download :size="14" aria-hidden="true" />{{ t('workshopAvailable') }}
+        </span>
         <span
           v-if="playingOn"
           class="now-playing"
@@ -28,7 +33,7 @@
         >
           <i></i><span>{{ playingOn }}</span>
         </span>
-        <span v-else class="media-badge">{{ mediaLabel }}</span>
+        <span v-else-if="!updateLabel" class="media-badge">{{ mediaLabel }}</span>
       </span>
       <span v-if="selecting || (picked && layout === 'comfortable')" class="pickmark">
         <Check v-if="picked" />
@@ -89,7 +94,17 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
 import { computed } from 'vue'
-import { Check, Ellipsis, ListChecks, ListPlus, LoaderCircle, Play, Star } from '@lucide/vue'
+import {
+  Check,
+  Download,
+  Ellipsis,
+  ListChecks,
+  ListPlus,
+  LoaderCircle,
+  Play,
+  Star
+} from '@lucide/vue'
+import { workshopUpdate } from '@/ts/workshop'
 import WallpaperCover from './WallpaperCover.vue'
 import type { Cell, LibraryLayout } from '@/ts/types'
 
@@ -118,6 +133,10 @@ const emit = defineEmits<{
 const mediaLabel = computed(() =>
   props.cell.config.info.media_type === 'html' ? 'HTML' : t('video')
 )
+const updateLabel = computed(() => {
+  const version = workshopUpdate(props.cell)
+  return version ? t('startUpdate', { version }) : ''
+})
 const playbackLabel = computed(() =>
   props.pauseLabel
     ? props.pauseLabel + ' · ' + props.playingOn
@@ -377,6 +396,16 @@ function menu(event: MouseEvent | KeyboardEvent) {
   gap: 6px;
   font-size: 12px;
 }
+.workshop-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  gap: 4px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #1567c6;
+}
 
 .now-playing span {
   white-space: nowrap;
@@ -476,6 +505,9 @@ function menu(event: MouseEvent | KeyboardEvent) {
 }
 .list .favorite.marked {
   color: light-dark(#a96500, #ffda65);
+}
+.list .badges > .workshop-badge {
+  color: var(--accent);
 }
 .list .now-playing:not(.paused) i {
   background: #1db577;
