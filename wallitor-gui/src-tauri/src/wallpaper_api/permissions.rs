@@ -53,11 +53,13 @@ pub(super) fn declaration(input: &[u8]) -> Result<Option<BTreeSet<Permission>>, 
     Ok(Some(uses))
 }
 
-// The three original, opt-in scene settings are still controlled from
-// Personalization. Bind them to the same source as the new capabilities.
+// Personalization grants are independent of the manifest's import defaults.
+// Keep the old "cursor" field bound exclusively to the custom trail setting.
 #[derive(Serialize, Deserialize, Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct Legacy {
     cursor: bool,
+    #[serde(default)]
+    pointer: bool,
     areas: bool,
     sync: bool,
 }
@@ -66,6 +68,7 @@ impl Legacy {
     pub fn for_options(options: &Map<String, Value>) -> Self {
         Self {
             cursor: options.get("trail").is_some_and(|t| t["kind"] == "custom"),
+            pointer: options.get("pointer").is_some_and(|v| v == true),
             areas: options.get("icon_mode").is_some_and(|v| v == "custom"),
             sync: options.get("sync_displays").is_some_and(|v| v == true),
         }
@@ -73,6 +76,9 @@ impl Legacy {
     pub fn filter(self, options: &mut Map<String, Value>) {
         if !self.cursor {
             options.remove("trail");
+        }
+        if !self.pointer {
+            options.remove("pointer");
         }
         if !self.areas {
             options.remove("icon_mode");
@@ -85,6 +91,7 @@ impl Legacy {
         // Changing a color or slider must never reauthorize replaced code.
         Self {
             cursor: next.cursor && (self.cursor || !old.cursor),
+            pointer: next.pointer && (self.pointer || !old.pointer),
             areas: next.areas && (self.areas || !old.areas),
             sync: next.sync && (self.sync || !old.sync),
         }
@@ -214,7 +221,12 @@ impl Permissions {
             digest,
         } = Self::for_document(entry, doc)?;
         if let Some((file, mut all)) = file.and_then(|f| load(f).ok().map(|entries| (f, entries))) {
-            let configured = Legacy::for_options(&doc.options);
+            // Pointer sharing was introduced after the grant store. Even if
+            // config.json says true, only an explicit opt-in can authorize it.
+            let configured = Legacy {
+                pointer: false,
+                ..Legacy::for_options(&doc.options)
+            };
             match all.remove(index) {
                 Some(old) if old.digest == digest => {
                     granted = old.granted;
@@ -337,6 +349,7 @@ mod tests {
         let mut old = read();
         let configured = Legacy {
             cursor: true,
+            pointer: false,
             areas: true,
             sync: true,
         };
@@ -359,23 +372,73 @@ mod tests {
     }
 
     #[test]
-    fn gargantua_without_api_declaration_returns_an_empty_review() {
-        let page = include_bytes!("../../../../examples/gargantua.html");
+    fn independent_pointer_grant_is_never_migrated_or_restored_by_unrelated_edits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("grants.json");
+        let mut doc = HtmlDocument {
+            bytes: b"<canvas>".to_vec(),
+            entry: 0..8,
+            options: serde_json::from_value(serde_json::json!({
+                "pointer":true,"trail":{"kind":"stars"}
+            }))
+            .unwrap(),
+        };
+        let read =
+            |d: &HtmlDocument| Permissions::from_file(Some(&path), "id", "index.html", d).unwrap();
+        let mut p = read(&doc);
+        let off = Legacy::default();
+        let on = Legacy::for_options(&doc.options);
+        assert_eq!(p.legacy, off);
+        assert!(on.pointer && !on.cursor);
+        let old: Legacy =
+            serde_json::from_str(r#"{"cursor":true,"areas":false,"sync":false}"#).unwrap();
+        assert!(old.cursor && !old.pointer);
+        p.legacy = p.legacy.update(off, on);
+        p.save(&path, "id", &p.digest.clone(), BTreeSet::new())
+            .unwrap();
+        assert_eq!(read(&doc).legacy, on);
+        assert_eq!(on.update(on, off), off);
+        doc.bytes[1] = b'C';
+        let replaced = read(&doc).legacy;
+        assert_eq!(replaced, off);
+        assert_eq!(replaced.update(on, on), off);
+        replaced.filter(&mut doc.options);
+        assert!(!doc.options.contains_key("pointer"));
+    }
+
+    #[test]
+    fn page_without_api_declaration_returns_an_empty_review() {
+        let page = b"<!doctype html><canvas></canvas>";
         let doc = HtmlDocument {
             bytes: page.to_vec(),
             entry: 0..page.len(),
             options: Default::default(),
         };
-        let review = Permissions::from_file(None, "sample", "gargantua.html", &doc).unwrap();
+        let review = Permissions::from_file(None, "sample", "index.html", &doc).unwrap();
         let response = serde_json::to_value(review).unwrap();
         assert_eq!(response["requested"], serde_json::json!([]));
         assert_eq!(response["granted"], serde_json::json!([]));
     }
 
     #[test]
-    fn bundled_tide_clock_requests_only_its_six_channels() {
-        let sample = include_bytes!("../../../../examples/tide-clock.html");
-        assert_eq!(declaration(sample).unwrap().unwrap().len(), 6);
+    fn bundled_scenes_only_request_their_own_optional_channels() {
+        macro_rules! check {
+            ($name:literal $(, $key:ident)*) => {
+                assert_eq!(
+                    declaration(include_bytes!(concat!("../../../../examples/", $name, ".html")))
+                        .unwrap().unwrap_or_default(),
+                    BTreeSet::from([$($key),*]),
+                    $name
+                )
+            };
+        }
+        check!("tide-clock", Theme, Language, Load, Power, Audio, Icons);
+        check!("bloom", Accent, Beat);
+        check!("gargantua", Beat);
+        check!("spring-creek", Icons);
+        check!("autumn-canal", Theme);
+        check!("aurora");
+        check!("fishing-village");
     }
 
     #[test]

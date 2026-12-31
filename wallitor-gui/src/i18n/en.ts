@@ -73,6 +73,11 @@ export default {
   anchorX: 'Horizontal',
   anchorY: 'Vertical',
   cursorTrail: 'Cursor trail',
+  allowPointer: 'Allow wallpaper to read pointer position',
+  pointerHint:
+    'Shares the relative position over this wallpaper only. Clicks, keystrokes and movement over other windows stay private.',
+  customPointerHint:
+    'Drawn by wallpaper requires pointer access. Select another trail or set opacity to 0% to control access separately.',
   lightTrail: 'Light',
   starsTrail: 'Stardust',
   firefliesTrail: 'Fireflies',
@@ -334,18 +339,21 @@ export default {
   bloom: 'Bloom',
   tideClock: 'Tide Clock',
   tideClockHint:
-    'Frosted glass floats around the clock. Enable audio spectrum to turn the second marks into a waveform.',
-  bloomHint: 'Light flows along undulating 3D ribbons. Adjust the tint, speed and brightness.',
+    'Enable audio spectrum to pulse the glass rings with the bass, move the glass panels and spheres, and turn the second marks into a waveform.',
+  bloomHint: 'Ribbons stretch to the beat. Turn off System accent to choose your own color.',
   gargantua: 'Gargantua',
-  gargantuaHint: 'Starlight bends around a black hole as a golden disk swirls along its horizon.',
+  gargantuaHint:
+    'The disk pulses to the beat. Allow the wallpaper to read pointer position to change the viewing angle.',
   harbor: 'Harbor breeze',
-  harborHint: 'Fishing boats drift beneath red roofs. Adjust depth of field and camera parallax.',
+  harborHint:
+    'Adjust depth of field and parallax. Allow the wallpaper to read pointer position to move the camera.',
   stream: 'Spring fishing',
-  streamHint: 'Cherry petals drift downstream as an angler waits for a bite.',
+  streamHint: 'Koi swim around desktop icons using icon positions alone. No pointer data is read.',
   aurora: 'Aurora lake',
-  auroraHint: 'Northern lights unfold above a lake reflecting snowy peaks and a cabin.',
+  auroraHint: 'The stars shift and dim with local time while the aurora drifts over snowy peaks.',
   canal: 'Autumn canal',
-  canalHint: 'Red maples and a stone arch reflect on a dusk canal as a lantern boat rocks.',
+  canalHint:
+    'Lanterns light up at dusk and reflect on the water. Follow local time and the system theme independently.',
   editHtml: 'Edit HTML wallpaper',
   addHtml: 'Add HTML wallpaper',
   editVideo: 'Edit video wallpaper',

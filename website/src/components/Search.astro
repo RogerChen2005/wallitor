@@ -1,0 +1,245 @@
+---
+import { locationFor } from '../../lib/catalog.js'
+import Icon from './Icon.astro'
+
+interface Props {
+  lang: 'zh' | 'en'
+  base: string
+}
+
+const { lang, base } = Astro.props
+const zh = lang === 'zh'
+const label = zh ? '搜索文档' : 'Search docs'
+const suggestions = ['getting-started', 'html', 'api', 'examples'].map((id) => locationFor(id, lang))
+---
+
+<button class="find" type="button" aria-haspopup="dialog" aria-controls="doc-search" aria-label={label}>
+  <Icon name="Search" size={17} />
+  <span>{label}</span>
+  <kbd>Ctrl K</kbd>
+</button>
+<dialog
+  id="doc-search"
+  class="search-dialog not-content"
+  aria-label={label}
+  data-lang={lang}
+  data-base={base}
+  data-suggestions={JSON.stringify(suggestions)}
+  data-pagefind-ignore
+>
+  <div class="query">
+    <Icon name="Search" size={21} />
+    <input
+      autocomplete="off"
+      spellcheck="false"
+      aria-label={label}
+      placeholder={zh ? '搜索文档、示例或 API…' : 'Search guides, examples or API…'}
+      role="combobox"
+      aria-autocomplete="list"
+      aria-controls="hits"
+      aria-expanded="true"
+      autofocus
+    />
+    <button type="button" class="close" aria-label={zh ? '关闭' : 'Close'}>
+      <Icon name="X" size={18} />
+    </button>
+  </div>
+  <div class="result-info" role="status"></div>
+  <div id="hits" role="listbox" aria-label={zh ? '搜索结果' : 'Search results'}></div>
+  <div class="hints">
+    <kbd>↑</kbd><kbd>↓</kbd> {zh ? '选择' : 'Navigate'}
+    <kbd>↵</kbd> {zh ? '打开' : 'Open'}
+    <kbd>Esc</kbd> {zh ? '关闭' : 'Close'}
+  </div>
+</dialog>
+<script is:inline defer src={base + 'assets/minisearch.js'}></script>
+<script is:inline defer src={base + 'assets/search-' + lang + '.js'}></script>
+<script is:inline defer src={base + 'assets/search.js'}></script>
+
+<style>
+  .find, .search-dialog {
+    --search-paper: #fff;
+    --search-surface: #f5f7fb;
+    --search-line: #dde3ed;
+    --search-text: #1b2940;
+    --search-muted: #5c6e87;
+    --search-accent: #115ece;
+    --search-active: #e9f2ff;
+    box-sizing: border-box;
+    border: 1px solid var(--search-line);
+    font: inherit;
+    line-height: 1.5;
+    text-align: left;
+    white-space: normal;
+  }
+  :global(html[data-theme='dark']) :is(.find, .search-dialog) {
+    --search-paper: #161d29;
+    --search-surface: #1d2634;
+    --search-line: #334056;
+    --search-text: #eef3ff;
+    --search-muted: #adc0da;
+    --search-accent: #97c3ff;
+    --search-active: #20375a;
+  }
+  .find, .query, .hints {
+    display: flex;
+    align-items: center;
+  }
+  .find {
+    width: 210px;
+    height: 36px;
+    padding: 0 8px 0 11px;
+    gap: 8px;
+    border-radius: 10px;
+    background: var(--search-surface);
+    color: var(--search-muted);
+    cursor: pointer;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .find:hover {
+    color: var(--search-accent);
+    border-color: var(--search-accent);
+  }
+  kbd {
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--search-line);
+    background: var(--search-paper);
+    color: var(--search-muted);
+    font-family: inherit;
+    font-size: 11px;
+    line-height: 1.4;
+    font-weight: 550;
+  }
+  .find kbd {
+    margin-left: auto;
+  }
+  :global(body:has(#doc-search[open])) {
+    overflow: hidden;
+  }
+  .search-dialog {
+    padding: 0;
+    width: min(620px, 94vw);
+    max-height: 86dvh;
+    margin: 10dvh auto auto;
+    border-radius: 18px;
+    background: var(--search-paper);
+    color: var(--search-text);
+    box-shadow: 0 24px 90px #07183942;
+    font-size: 15px;
+  }
+  .search-dialog::backdrop {
+    background: #0a173d5c;
+    backdrop-filter: blur(4px);
+  }
+  .query {
+    padding: 13px 14px 13px 20px;
+    gap: 12px;
+    border-bottom: 1px solid var(--search-line);
+    color: var(--search-accent);
+  }
+  .query input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: none;
+    outline: none;
+    color: var(--search-text);
+    font: inherit;
+    font-size: 16px;
+  }
+  .query input::placeholder {
+    color: var(--search-muted);
+  }
+  .query .close {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    cursor: pointer;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--search-muted);
+  }
+  .query .close:hover {
+    background: var(--search-surface);
+  }
+  .result-info {
+    padding: 14px 22px 6px;
+    color: var(--search-muted);
+    font-size: 13px;
+  }
+  #hits {
+    max-height: min(52dvh, 30rem);
+    padding: 4px 10px 10px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  #hits :global(a) {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 12px;
+    color: var(--search-text);
+    font-size: 15px;
+    font-weight: 650;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    border-radius: 10px;
+  }
+  #hits :global(a[aria-selected='true']) {
+    background: var(--search-active);
+    color: var(--search-accent);
+  }
+  #hits :global(small) {
+    color: var(--search-muted);
+    font-size: 13px;
+    font-weight: 450;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .hints {
+    gap: 5px;
+    padding: 13px 20px;
+    border-top: 1px solid var(--search-line);
+    background: var(--search-surface);
+    color: var(--search-muted);
+    font-size: 12px;
+  }
+  .hints kbd:nth-child(n + 3) {
+    margin-left: 10px;
+  }
+  @media (width < 1000px) {
+    .find {
+      width: 36px;
+      padding: 0;
+      justify-content: center;
+      background: transparent;
+      border-color: transparent;
+    }
+    .find :is(span, kbd) {
+      display: none;
+    }
+  }
+  @media (max-width: 600px), (max-height: 500px) {
+    .search-dialog {
+      margin-top: 3dvh;
+      max-height: 93dvh;
+    }
+    .hints {
+      display: none;
+    }
+    .query {
+      padding: 10px;
+      gap: 7px;
+    }
+    #hits {
+      max-height: calc(90dvh - 7rem);
+    }
+  }
+</style>

@@ -110,20 +110,47 @@ fn normalize(point: POINT, rect: RECT) -> Option<[f64; 2]> {
     ])
 }
 
+// A player can draw a native trail while its HTML reads the same position.
+// Coalesce requests from both paths and other displays within one 30 Hz frame.
+// No background thread is started for API reads. Store only desktop positions,
+// including a null sample when a window covers the pointer or Windows locks.
+struct Sample {
+    time: Instant,
+    point: Option<POINT>,
+}
+
+fn sample_at(
+    cache: &mut Option<Sample>,
+    now: Instant,
+    read: impl FnOnce() -> Option<POINT>,
+) -> Option<POINT> {
+    if let Some(previous) = cache {
+        if now.duration_since(previous.time) < Duration::from_secs(1) / 30 {
+            return previous.point;
+        }
+    }
+    let point = read();
+    *cache = Some(Sample { time: now, point });
+    point
+}
+
+fn desktop_sample() -> Option<POINT> {
+    static CACHE: Mutex<Option<Sample>> = Mutex::new(None);
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    sample_at(&mut cache, Instant::now(), || {
+        let mut point = POINT::default();
+        // SAFETY: synchronous output into a stack POINT. Always check the
+        // covering window, even if the cursor itself has not moved.
+        (unsafe { GetPhysicalCursorPos(&mut point) } != 0 && over_desktop(point)).then_some(point)
+    })
+}
+
 pub(crate) fn desktop_point(rect: RECT) -> Option<[f64; 2]> {
     let _dpi = PhysicalPixels::enter().ok()?;
-    let mut point = POINT::default();
-    // SAFETY: synchronous output into a stack POINT. Never expose app-window motion.
-    if unsafe { GetPhysicalCursorPos(&mut point) } == 0 || !over_desktop(point) {
-        return None;
-    }
-    normalize(point, rect)
+    normalize(desktop_sample()?, rect)
 }
 
 fn target(active: &BTreeMap<String, Player>, point: POINT) -> Option<(String, [f64; 2])> {
-    if !over_desktop(point) {
-        return None;
-    }
     active.iter().find_map(|(label, player)| {
         let mut rect = RECT::default();
         // SAFETY: a borderless player's window rectangle is its viewport.
@@ -151,15 +178,12 @@ fn sample(app: AppHandle) {
             return;
         }
         let fps = state.active.values().map(|p| p.fps).max().unwrap_or(30);
-        let mut point = POINT::default();
-        // SAFETY: Win32 writes only to this local POINT. Fail closed on a
-        // different input desktop (e.g. lock screen).
-        let valid = unsafe { GetPhysicalCursorPos(&mut point) } != 0;
-        let pos = valid.then_some((point.x, point.y));
+        let point = desktop_sample();
+        let pos = point.map(|p| (p.x, p.y));
         let moved = pos != previous;
         previous = pos;
-        let at = if moved && valid {
-            target(&state.active, point)
+        let at = if moved {
+            point.and_then(|p| target(&state.active, p))
         } else {
             None
         };
@@ -188,6 +212,20 @@ fn sample(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn readers_share_one_sample_and_coverage_is_rechecked_without_motion() {
+        let start = Instant::now();
+        let mut cache = None;
+        let point = POINT { x: 10, y: 20 };
+        let first = sample_at(&mut cache, start, || Some(point)).unwrap();
+        let at = |ms| start + Duration::from_millis(ms);
+        let other = sample_at(&mut cache, at(32), || panic!("duplicate read")).unwrap();
+        assert_eq!((first.x, first.y), (other.x, other.y));
+        assert!(sample_at(&mut cache, at(34), || None).is_none());
+        assert!(sample_at(&mut cache, at(35), || panic!("duplicate read")).is_none());
+        assert!(sample_at(&mut cache, at(68), || Some(point)).is_some());
+    }
 
     #[test]
     fn maps_negative_and_spanned_desktops_without_double_counting_edges() {

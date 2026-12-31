@@ -8,19 +8,23 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "eleventy --serve --port=4173",
-    "build": "eleventy",
+    "dev": "astro dev --port 4173",
+    "build": "astro build",
+    "preview": "astro preview --port 4173",
     "test": "pnpm build && node --test tests/*.test.js"
   },
   "devDependencies": {
-    "@11ty/eleventy": "^3.1.2",
+    "@astrojs/markdown-remark": "^7.4.0",
+    "@astrojs/starlight": "0.43.4",
     "@fontsource-variable/manrope": "^6.0.0",
     "@lucide/vue": "1.96.0",
+    "astro": "7.5.5",
     "highlight.js": "^11.11.1",
     "markdown-it": "^14.1.1",
     "markdown-it-anchor": "^9.2.0",
     "minisearch": "^7.2.0",
     "parse5": "^8.1.1",
+    "rolldown": "1.6.0",
     "vue": "3.5.48"
   }
 }

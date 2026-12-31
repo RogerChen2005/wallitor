@@ -32,6 +32,7 @@ pub struct Batch {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Metrics {
+    pub preview: Option<super::geometry::PreviewBox>,
     pub reason: Option<String>,
     pub target: Option<u32>,
     pub actual: Option<f64>,
@@ -56,6 +57,7 @@ impl Input<'_> {
         let opts = self.options;
         match key {
             Channel::Layout => opts["icon_mode"] == "custom" || opts["sync_displays"] == true,
+            Channel::Cursor if opts["pointer"] == true => true,
             Channel::Trail | Channel::Cursor => {
                 opts["trail"]["kind"] == "custom" && opts["trail"]["opacity"].as_f64() != Some(0.)
             }
@@ -94,6 +96,13 @@ impl Input<'_> {
                 return ready(json!({"target":target,"actual":actual}));
             }
             Params => return ready(&opts["params"]),
+            Viewport => {
+                return match (self.hwnd, &self.metrics.preview) {
+                    (Some(h), _) => Plane::new(opts).player_viewport(h),
+                    (None, Some(rect)) => rect.snapshot(),
+                    (None, None) => demo(key.key(), self.frame),
+                }
+            }
             Trail => {
                 let trail = &opts["trail"];
                 return ready(json!({
@@ -148,7 +157,7 @@ impl Input<'_> {
             Accessibility => system::accessibility(),
             Uptime => system::uptime(),
             WorkArea => Plane::new(opts).work_area(handle),
-            Playback | Reason | Fps | Params | Cursor | Trail | Layout => unreachable!(),
+            Playback | Reason | Fps | Params | Cursor | Trail | Layout | Viewport => unreachable!(),
         };
         result.map(ready).unwrap_or_else(|| status("unavailable"))
     }
@@ -185,7 +194,8 @@ impl Schedule {
         }
         let now = Instant::now();
         let mut next: Option<Instant> = None;
-        let mut keep_audio = false;
+        let mut keep_spectrum = false;
+        let mut keep_beat = false;
         for &key in watch.union(&once) {
             let enabled = input.enabled(key);
             let report = matches!(key, Channel::Playback | Channel::Reason | Channel::Fps);
@@ -193,7 +203,10 @@ impl Schedule {
             let repeat = allowed && !input.paused && watch.contains(&key);
             let deliver = force || once.contains(&key) || !self.watching.contains(&key);
             let cached = self.last.get(&key);
-            let sample = cached.is_none_or(|c| c.due.is_some_and(|due| due <= now));
+            // A one-shot read or a new subscription may follow an unobserved
+            // resize. A viewport has no timer that could invalidate the cache.
+            let sample = (key == Channel::Viewport && deliver)
+                || cached.is_none_or(|c| c.due.is_some_and(|due| due <= now));
             if sample {
                 let mut value = if !enabled {
                     status("denied")
@@ -203,7 +216,21 @@ impl Schedule {
                     input.read(key, &self.audio)
                 };
                 let mut waiting = None;
-                let mut delay = key.period();
+                // A preview has no HWND. Only these fixtures change with
+                // frame time. Option and permission changes force a refresh.
+                let mut delay = if input.hwnd.is_none()
+                    && !matches!(
+                        key,
+                        Channel::Clock
+                            | Channel::Uptime
+                            | Channel::Load
+                            | Channel::Audio
+                            | Channel::Beat
+                    ) {
+                    0
+                } else {
+                    key.period()
+                };
                 if key == Channel::Clock {
                     if let Some(ms) = value["value"]["unixMs"].as_i64() {
                         delay = 1000 - ms.rem_euclid(1000) as u64;
@@ -249,12 +276,11 @@ impl Schedule {
                 if let Some(due) = entry.due {
                     next = Some(next.map_or(due, |n| n.min(due)));
                 }
-                keep_audio |= matches!(key, Channel::Audio | Channel::Beat);
+                keep_spectrum |= key == Channel::Audio;
+                keep_beat |= key == Channel::Beat;
             }
         }
-        if !keep_audio {
-            self.audio.release();
-        }
+        self.audio.retain(keep_spectrum, keep_beat);
         self.watching = watch;
         if let Some(due) = next {
             out.next_ms = (due.saturating_duration_since(now).as_millis() as u64).max(1);
@@ -339,7 +365,7 @@ mod tests {
         assert_eq!(single.snapshots.len(), 1);
         assert_eq!(s.last.len(), 1);
         assert_eq!(READS.get(), 1);
-        let watch = BTreeSet::from([Beat, Layout]);
+        let watch = BTreeSet::from([Audio, Layout]);
         let running = s.tick(input(false), false, watch.clone(), BTreeSet::new());
         assert_eq!(running.next_ms, 50);
         assert!(!running.snapshots.contains_key("desktop.icons"));
@@ -347,11 +373,179 @@ mod tests {
         assert_eq!(READS.get(), 3);
         let paused = s.tick(input(true), false, watch.clone(), BTreeSet::new());
         assert_eq!(paused.next_ms, 0);
-        assert_eq!(paused.snapshots["audio.beat"], status("paused"));
+        assert_eq!(paused.snapshots["audio.spectrum"], status("paused"));
         let stopped = s.tick(input(false), false, BTreeSet::new(), BTreeSet::new());
         assert_eq!(stopped.next_ms, 0);
         assert!(stopped.snapshots.is_empty());
         assert_eq!(READS.get(), 3);
+    }
+
+    #[test]
+    fn preview_beat_has_its_own_pulse_and_stops_on_unsubscribe() {
+        let grants = BTreeSet::from([Permission::Beat]);
+        let metrics = Metrics::default();
+        let input = || Input {
+            grants: &grants,
+            options: &Value::Null,
+            hwnd: None,
+            paused: false,
+            frame: 0,
+            metrics: &metrics,
+        };
+        let mut s = Schedule::default();
+        let first = s.tick(
+            input(),
+            true,
+            BTreeSet::from([Channel::Beat]),
+            BTreeSet::new(),
+        );
+        assert_eq!(first.next_ms, 50);
+        assert_eq!(first.snapshots.len(), 1);
+        assert_eq!(first.snapshots["audio.beat"], demo("audio.beat", 0));
+        assert_ne!(demo("audio.beat", 0), demo("audio.beat", 6));
+        assert_eq!(demo("audio.beat", 0), demo("audio.beat", 12));
+        assert_eq!(
+            s.tick(input(), false, BTreeSet::new(), BTreeSet::new())
+                .next_ms,
+            0
+        );
+    }
+
+    #[test]
+    fn preview_static_channels_wait_for_refresh_without_polling() {
+        use Channel::*;
+        let grants = ALL.iter().filter_map(|k| k.permission()).collect();
+        let opt = json!({"icon_mode":"custom","trail":{"kind":"custom"},"params":{}});
+        let metrics = Metrics::default();
+        let input = || Input {
+            grants: &grants,
+            options: &opt,
+            hwnd: None,
+            paused: false,
+            frame: 0,
+            metrics: &metrics,
+        };
+        let mut s = Schedule::default();
+        let watch = BTreeSet::from([Accent, Cursor, Layout, Icons, Theme, Power, Fps, Viewport]);
+        READS.set(0);
+        let first = s.tick(input(), false, watch.clone(), BTreeSet::new());
+        assert_eq!(first.next_ms, 0);
+        assert_eq!(first.snapshots.len(), watch.len());
+        assert!(first.snapshots.values().all(|v| v["status"] == "ready"));
+        let idle = s.tick(input(), false, watch.clone(), BTreeSet::new());
+        assert_eq!(idle.next_ms, 0);
+        assert!(idle.snapshots.is_empty());
+        assert_eq!(READS.get(), watch.len());
+        let refresh = s.tick(input(), true, watch, BTreeSet::new());
+        assert_eq!(refresh.snapshots, first.snapshots);
+        assert_eq!(refresh.next_ms, 0);
+    }
+
+    #[test]
+    fn pointer_and_trail_grants_are_independent_and_reads_remain_demand_driven() {
+        use Channel::{Cursor, Trail};
+        let metrics = Metrics::default();
+        let grants = BTreeSet::new();
+        let mut schedule = Schedule::default();
+        let mut tick = |options: Value, paused, watch, once| {
+            schedule.tick(
+                Input {
+                    grants: &grants,
+                    options: &options,
+                    hwnd: Some(0), // no player, so a permitted read never samples real input
+                    paused,
+                    frame: 0,
+                    metrics: &metrics,
+                },
+                true,
+                watch,
+                once,
+            )
+        };
+        let both = BTreeSet::from([Cursor, Trail]);
+        let empty = BTreeSet::new();
+        READS.set(0);
+        for options in [
+            json!({}),
+            json!({"trail":{"kind":"stars"}}),
+            json!({"pointer":false,"trail":{"kind":"custom","opacity":0}}),
+        ] {
+            let denied = tick(options, false, both.clone(), empty.clone());
+            assert_eq!(denied.next_ms, 0);
+            assert_eq!(denied.snapshots["cursor"], status("denied"));
+            assert_eq!(denied.snapshots["trail"], status("denied"));
+        }
+        let opt = json!({"pointer":true,"trail":{"kind":"light"}});
+        let idle = tick(opt.clone(), false, empty.clone(), empty.clone());
+        assert_eq!(idle.next_ms, 0);
+        assert_eq!(READS.get(), 0);
+        let once = tick(opt.clone(), false, empty.clone(), both.clone());
+        assert_eq!(once.next_ms, 0);
+        assert_eq!(once.snapshots["cursor"], status("unavailable"));
+        assert_eq!(once.snapshots["trail"], status("denied"));
+        assert_eq!(READS.get(), 1);
+        let active = tick(opt.clone(), false, both.clone(), empty.clone());
+        assert_eq!(active.next_ms, Cursor.period());
+        let paused = tick(opt.clone(), true, both.clone(), empty.clone());
+        assert_eq!(paused.snapshots["cursor"], status("paused"));
+        assert_eq!(paused.next_ms, 0);
+        let stopped = tick(opt, false, empty.clone(), empty.clone());
+        assert_eq!(stopped.next_ms, 0);
+        assert_eq!(READS.get(), 2);
+        let zero = tick(
+            json!({"pointer":true,"trail":{"kind":"custom","opacity":0}}),
+            false,
+            both.clone(),
+            empty.clone(),
+        );
+        assert_eq!(zero.next_ms, Cursor.period());
+        assert_eq!(zero.snapshots["trail"], status("denied"));
+        let legacy = tick(json!({"trail":{"kind":"custom"}}), false, both, empty);
+        assert_eq!(legacy.next_ms, Cursor.period());
+        assert_eq!(legacy.snapshots["trail"]["status"], "ready");
+        let revoked = tick(json!({}), false, BTreeSet::from([Cursor]), BTreeSet::new());
+        assert_eq!(revoked.next_ms, 0);
+        assert_eq!(revoked.snapshots["cursor"], status("denied"));
+    }
+
+    #[test]
+    fn viewport_resamples_after_a_gap_without_polling_or_leaking_preview_metrics() {
+        let mut schedule = Schedule::default();
+        let mut read = |width: u32, subscribed: bool, paused: bool, hwnd| {
+            let metrics: Metrics = serde_json::from_value(json!({
+                "preview":{"width":width,"height":360,"scaleFactor":1.5,"zoom":2.0,"x":0.5,"y":0.5}
+            }))
+            .unwrap();
+            let input = Input {
+                grants: &BTreeSet::new(),
+                paused,
+                options: &Value::Null,
+                frame: 0,
+                metrics: &metrics,
+                hwnd,
+            };
+            let key = BTreeSet::from([Channel::Viewport]);
+            let (watch, once) = if subscribed {
+                (key, BTreeSet::new())
+            } else {
+                (BTreeSet::new(), key)
+            };
+            let batch = schedule.tick(input, false, watch, once);
+            assert_eq!(batch.next_ms, 0);
+            batch.snapshots.get("playback.viewport").cloned()
+        };
+        assert_eq!(
+            read(640, false, false, None).unwrap()["value"]["width"],
+            640
+        );
+        assert_eq!(
+            read(800, false, false, None).unwrap()["value"]["width"],
+            800
+        );
+        assert_eq!(read(880, true, false, None).unwrap()["value"]["width"], 880);
+        assert_eq!(read(880, true, false, None), None);
+        assert_eq!(read(880, true, true, None), Some(status("paused")));
+        assert_eq!(read(880, true, false, Some(0)), Some(status("unavailable")));
     }
 
     #[test]
@@ -389,6 +583,7 @@ mod tests {
     fn playback_does_not_echo_untrusted_metrics() {
         let grants = BTreeSet::new();
         let metrics = Metrics {
+            preview: None,
             reason: Some("window name".into()),
             target: Some(75),
             actual: Some(5000.),

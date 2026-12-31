@@ -8,11 +8,97 @@
     html, body { margin: 0; overflow: hidden; background: #06132a }
     canvas { display: block; width: 100vw; height: 100vh }
   </style>
+  <script type="application/json" id="wallitor-properties">
+  {
+    "eco": {"type":"toggle","label":"节能渲染 · Energy saver","default":false},
+    "followTime": {"type":"toggle","label":"星空跟随时间 · Time of day for stars","default":true}
+  }
+  </script>
 </head>
 <body>
 <canvas aria-label="山间湖泊映着极光与小屋的灯火"></canvas>
 <script>
 'use strict'
+// BEGIN viewport.js
+// Wallitor SDK · embedded in standalone samples by pnpm api:generate.
+// Keep the host's CSS zoom. Allocate only the pixels that make it to screen.
+function outputSize(width, height, dpr, budget = 3840*2160) {
+  const scale = Math.min(dpr || 1, Math.sqrt(budget/Math.max(1,width*height)), 5120/Math.max(1,width,height))
+  return [Math.max(2,Math.round(width*scale)), Math.max(2,Math.round(height*scale))]
+}
+function watchViewport(changed) {
+  let current
+  if (window.wallitor?.get) {
+    let starting = true
+    const stop = window.wallitor.subscribe('playback.viewport', ({status, value}) => {
+      if (status !== 'ready') return
+      const {width, height, zoom, visibleRect} = value
+      const old = current
+      current = value
+      if (old?.width === width && old.height === height && old.zoom === zoom &&
+          old.visibleRect.x === visibleRect.x && old.visibleRect.y === visibleRect.y) return
+      if (!starting) changed()
+    })
+    starting = false
+    window.addEventListener('pagehide', stop, {once:true})
+  }
+  // Standalone files and older hosts can also move across DPI boundaries.
+  function watchDpi() {
+    window.matchMedia?.('(resolution: '+devicePixelRatio+'dppx)').addEventListener('change', () => {
+      watchDpi()
+      changed()
+    }, {once:true})
+  }
+  watchDpi()
+  window.addEventListener('resize', changed)
+  return (canvas, budget = 3840*2160) => {
+    const dpr = devicePixelRatio || 1
+    const w = innerWidth*dpr, h = innerHeight*dpr
+    // Ignore a stale sample during a resize or a fixed offline demo fixture.
+    const fresh = current && Math.abs(current.width-w)<4 && Math.abs(current.height-h)<4
+    const width = fresh ? current.width : Math.max(1, Math.round(w))
+    const height = fresh ? current.height : Math.max(1, Math.round(h))
+    const rect = current?.visibleRect ?? {x:0,y:0,width:1,height:1}
+    if (canvas.style) Object.assign(canvas.style, {
+      position:'absolute', left:rect.x*100+'%', top:rect.y*100+'%',
+      width:rect.width*100+'%', height:rect.height*100+'%'
+    })
+    const size = outputSize(width, height, 1, budget)
+    canvas.width = size[0]
+    canvas.height = size[1]
+    return rect
+  }
+}
+// Size the sky and landscape caches to the visible scene. Keep an extra
+// strip for the water's reflected rays, including their horizontal wobble.
+function reflectedScene(view, width, height, horizon, rect) {
+  const z = 1 / rect.width
+  const left = width * rect.x, top = height * rect.y
+  view.setTransform(z, 0, 0, z, -left*z, -top*z)
+  const bottom = top + height / z
+  const water = (bottom - horizon) / (height - horizon)
+  const sourceTop = water > 0 ? horizon * Math.max(0, 1 - water*.93 - .06) : horizon
+  const x = Math.max(0, Math.floor(left - width*.036))
+  const y = Math.max(0, Math.floor(Math.min(top, sourceTop)))
+  const w = Math.ceil((Math.min(width, left + width/z + width*.036) - x)*z)
+  const h = Math.max(1, Math.ceil((Math.min(horizon, bottom) - y)*z))
+  return {
+    layer() {
+      const brush = surface(w, h)
+      brush.setTransform(z, 0, 0, z, -x*z, -y*z)
+      return brush
+    },
+    paste(target, source) {
+      target.drawImage(source.canvas, x, y, w/z, h/z)
+    },
+    ripple(source, row, shift, dest, step) {
+      if (dest+step < top || dest > bottom) return
+      const pad = Math.abs(shift)+2
+      view.drawImage(source.canvas, 0, (row-y)*z, w, 1, x+shift-pad, dest, w/z+2*pad, step)
+    }
+  }
+}
+// END viewport.js
 const view = document.querySelector('canvas').getContext('2d', { alpha: false })
 const { sin, cos, PI, max, min, round, abs } = Math
 let width, height, horizon, unit, sky, land, lights, lake, rays, scene
@@ -46,15 +132,31 @@ function polygon(ctx, color, points) {
   ctx.fill()
 }
 
+// Only the cached stars follow local time. The curtains and ripples keep
+// their original animation clock, including when the time zone changes.
+let starMinute = null, skyChanged = false
+function setStarTime(snapshot) {
+  const ms = snapshot?.status === 'ready' ? snapshot.value?.unixMs : null
+  const date = Number.isFinite(ms) ? new Date(ms) : null
+  const minute = date ? date.getHours()*60 + date.getMinutes() : null
+  if (minute === starMinute) return
+  starMinute = minute
+  skyChanged = true
+}
 function paintSky() {
+  skyChanged = false
+  seed = 375819
   sky.fillStyle = gradient(sky, 0, horizon, ['#030921','#0c214a','#144567','#54789c','#f6b58e'])
   sky.fillRect(0, 0, width, horizon)
   glow(sky, width*.23, height*.23, unit*.55, '#0da99e40')
   glow(sky, width*.91, height*.32, unit*.52, '#795fd33b')
+  const angle = (starMinute ?? 0)*PI/720
+  const shift = starMinute === null ? 0 : .1*sin(angle)
+  const visibility = starMinute === null ? 1 : .26 + .94*min(1,max(0,.55+cos(angle)))
   for (let i = 0; i < width*height/520; i++) {
-    const x = random()*width, y = random()*horizon*.85
+    const x = ((random()+shift+1)%1)*width, y = random()*horizon*.85
     const r = (.18 + random()**7*.97)*unit/1000
-    sky.globalAlpha = (.22 + random()*.75)*(1-y/horizon)
+    sky.globalAlpha = min(1, visibility*(.22 + random()*.75)*(1-y/horizon))
     if (r > unit*.00093) glow(sky, x, y, r*5, '#95c7ff99')
     sky.fillStyle = '#dbeaff'
     sky.beginPath()
@@ -196,16 +298,18 @@ function paintWater() {
   lake.globalAlpha = 1
 }
 
+let cache, eco=false, dirty=true
+const fitOutput=watchViewport(()=>{ dirty=true })
 function resize() {
-  // Cap both backing-store size and the animated texture on high-DPI displays.
-  const ratio = min(devicePixelRatio || 1, Math.sqrt(2400000 / max(1,innerWidth*innerHeight)))
-  width = view.canvas.width = max(1, round(innerWidth*ratio))
-  height = view.canvas.height = max(2, round(innerHeight*ratio))
+  const rect=fitOutput(view.canvas,eco?2400000:undefined)
+  width = view.canvas.width
+  height = view.canvas.height
   unit = min(width,height*1.35)
   horizon = round(height*.68)
-  sky = surface(width,horizon)
-  scene = surface(width,horizon)
-  land = surface(width,horizon)
+  cache = reflectedScene(view,width,height,horizon,rect)
+  sky = cache.layer()
+  scene = cache.layer()
+  land = cache.layer()
   lake = surface(width,height-horizon)
   const scale = min(1,800/width,600/horizon)
   lights = surface(max(1,round(width*scale)),max(1,round(horizon*scale)))
@@ -215,7 +319,6 @@ function resize() {
     rayTexture(['#339ddd00','#33b9fc18','#50dfc437','#33ef9675','#63ffabbf','#34ad9c00']),
     rayTexture(['#32938a00','#179a8d09','#089c7826','#28c9af50','#48ffc353','#3bebb600'])
   ]
-  seed = 375819
   paintSky()
   paintLand()
   paintWater()
@@ -225,15 +328,17 @@ let previous = 0, clock = 0
 function animate(now) {
   requestAnimationFrame(animate)
   if (now-previous < 1000/24-1 || document.hidden) return
+  if (dirty) { resize(); dirty=false }
+  if (skyChanged) paintSky()
   clock += min(80,now-previous)/1000
   previous = now
   aurora(clock)
-  scene.drawImage(sky.canvas,0,0)
+  cache.paste(scene,sky)
   scene.globalCompositeOperation = 'lighter'
   scene.drawImage(lights.canvas,0,0,width,horizon)
   scene.globalCompositeOperation = 'source-over'
-  scene.drawImage(land.canvas,0,0)
-  view.drawImage(scene.canvas,0,0)
+  cache.paste(scene,land)
+  cache.paste(view,scene)
   const depth = height-horizon
   const step = max(1,round(depth/215))
   for (let i=0; i<depth; i+=step) {
@@ -241,14 +346,40 @@ function animate(now) {
     const wave = sin(i*.53-clock*1.8)+.55*sin(i*1.62+clock*.92)
     const row = horizon-1-max(0,round((d + wave*(.002+.014*d))*horizon*.88))
     const shift = round((wave+sin(i*.15-clock))*unit*(.0008+.005*d))
-    const pad = abs(shift)+1
-    view.drawImage(scene.canvas,0,row,width,1,shift-pad,horizon+i,width+2*pad,step)
+    cache.ripple(scene,row,shift,horizon+i,step)
   }
   view.drawImage(lake.canvas,0,horizon)
 }
-window.addEventListener('resize',resize)
+window.addEventListener('wallitor:params', ({detail}) => {
+  if (eco !== (detail?.eco === true)) { eco = detail?.eco === true; dirty = true }
+})
+if (window.wallitor?.apiVersion === 1) {
+  let enabled = false, paused = false, disposed = false, stop
+  function sync() {
+    if (disposed) return
+    if (enabled && !paused && !document.hidden) {
+      stop ??= window.wallitor.subscribe('clock', setStarTime)
+    } else {
+      stop?.()
+      stop = undefined
+      if (!enabled) setStarTime(null)
+    }
+  }
+  // Wait for the saved switches before requesting anything.
+  window.addEventListener('wallitor:params', ({detail}) => {
+    enabled = detail?.followTime !== false
+    sync()
+  })
+  window.addEventListener('wallitor:pause', () => { paused = true; sync() })
+  window.addEventListener('wallitor:resume', () => { paused = false; sync() })
+  document.addEventListener('visibilitychange', sync)
+  window.addEventListener('pagehide', () => {
+    disposed = true
+    document.removeEventListener('visibilitychange', sync)
+    stop?.()
+  }, {once:true})
+}
 // Wait for the embedded viewport to have a size before building cached layers.
-requestAnimationFrame(resize)
 requestAnimationFrame(animate)
 </script>
 </body>

@@ -146,6 +146,104 @@ it('keeps paused and denied one-shot readers idle until the state changes', asyn
   preview.dispose()
 })
 
+it('samples for legacy listeners only with an active custom trail', async () => {
+  const { child, requests, port } = sandbox()
+  const preview = htmlSurface(source)
+  await preview.prepare()
+  const api = (child as typeof child & { wallitor: ReadOnlyApi }).wallitor
+  const legacy = vi.fn()
+  child.addEventListener('wallitor:cursor', legacy)
+  await Promise.resolve()
+  const expectWatch = (watch: string[]) =>
+    expect(requests).toHaveBeenLastCalledWith({ type: 'wallitor:demand', watch, once: [] })
+  expectWatch(['trail'])
+  const off = api.subscribe('cursor', vi.fn())
+  await Promise.resolve()
+  expectWatch(['cursor', 'trail'])
+  port.postMessage({ type: 'wallitor:cursor', detail: { x: 0, y: 0 } })
+  expect(legacy).not.toHaveBeenCalled()
+  off()
+  await Promise.resolve()
+  expectWatch(['trail'])
+  port.postMessage({ type: 'wallitor:trail', detail: custom })
+  await Promise.resolve()
+  expectWatch(['cursor', 'trail'])
+  port.postMessage({ type: 'wallitor:cursor', detail: { x: 0, y: 0 } })
+  expect(legacy).toHaveBeenCalledOnce()
+  port.postMessage({ type: 'wallitor:trail', detail: null })
+  await Promise.resolve()
+  expectWatch(['trail'])
+  child.removeEventListener('wallitor:cursor', legacy)
+  await Promise.resolve()
+  expectWatch([])
+  preview.dispose()
+})
+
+it('keeps preview pointer subscriptions local with trails off, built in, transparent or custom', async () => {
+  const { child, points, port } = sandbox()
+  const demand = vi.fn()
+  const preview = htmlSurface(source, 24, {}, 'scene.html', {
+    desktop: false,
+    start: vi.fn(),
+    refresh: vi.fn(),
+    close: vi.fn(),
+    demand
+  })
+  await preview.prepare()
+  const api = (child as typeof child & { wallitor: ReadOnlyApi }).wallitor
+  const ask = (watch: string[], once: string[] = []) =>
+    (port as unknown as MessagePort).onmessage!(
+      new MessageEvent('message', {
+        data: { type: 'wallitor:demand', watch, once }
+      })
+    )
+  const seen = vi.fn()
+  const off = api.subscribe('cursor', seen)
+  ask(['cursor', 'clock'])
+  expect(demand).toHaveBeenLastCalledWith(['clock'], [])
+  expect(api.get('cursor')).toEqual({ status: 'denied', value: null })
+  preview.moveCursor([0.2, 0.3])
+  expect(api.get('cursor').status).toBe('denied')
+  const style = normalizePersonalization({ pointer: true, zoom: 2, x: 25, y: 100 })
+  preview.setOptions(style)
+  const ready = (value: unknown) => ({ status: 'ready', value })
+  expect(api.get('cursor')).toEqual(ready(null))
+  for (const trail of [
+    style.trail,
+    { ...custom, kind: 'stars' as const },
+    { ...custom, opacity: 0 }
+  ]) {
+    preview.setOptions({ ...style, trail })
+    preview.moveCursor([0.75, 0.25])
+    expect(api.get('cursor')).toEqual(ready({ x: 0.5, y: 0.625 }))
+    preview.moveCursor([2, 0])
+    expect(api.get('cursor')).toEqual(ready({ x: 0.5, y: 0.625 }))
+    preview.moveCursor(null)
+    expect(api.get('cursor')).toEqual(ready(null))
+    expect(points).toEqual([])
+  }
+  preview.pause()
+  preview.moveCursor([1, 0])
+  expect(api.get('cursor')).toEqual({ status: 'paused', value: null })
+  await preview.play()
+  expect(api.get('cursor')).toEqual(ready(null))
+  preview.setOptions(normalizePersonalization({ trail: custom }))
+  preview.moveCursor([0.25, 0.75])
+  expect(points).toEqual([{ x: 0.25, y: 0.75 }])
+  expect(api.get('cursor')).toEqual(ready(points[0]))
+  preview.setOptions(normalizePersonalization({ pointer: true }))
+  off()
+  ask([])
+  port.postMessage.mockClear()
+  preview.moveCursor([0, 1])
+  expect(port.postMessage).not.toHaveBeenCalled()
+  ask([], ['cursor'])
+  expect(api.get('cursor')).toEqual(ready({ x: 0, y: 1 }))
+  preview.setOptions(normalizePersonalization())
+  expect(api.get('cursor')).toEqual({ status: 'denied', value: null })
+  preview.dispose()
+})
+
 it('delivers every Rust snapshot through the frame registry, including denied channels', async () => {
   const { child } = sandbox()
   const preview = htmlSurface(source)

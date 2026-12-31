@@ -1,0 +1,35 @@
+---
+import MarkdownContent from '@astrojs/starlight/components/MarkdownContent.astro'
+import { guideInfo } from '../../lib/catalog.js'
+import { version } from '../../../wallitor-gui/package.json'
+import Examples from './Examples.astro'
+import ApiTools from './ApiTools.astro'
+const { id, lang, base } = guideInfo(Astro.locals.starlightRoute)
+---
+<MarkdownContent>
+  {id === 'api' && <ApiTools {lang} {base} {version} />}
+  {id === 'examples' ? <Examples {lang} {base} /> : <div class="prose"><slot /></div>}
+</MarkdownContent>
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+    const initial = button.textContent
+    let timer: number
+    button.onclick = async () => {
+      const code = button.closest('.snippet')!.querySelector('code')!
+      const zh = document.documentElement.lang === 'zh-CN'
+      try {
+        await navigator.clipboard.writeText(code.textContent || '')
+        button.textContent = zh ? '已复制' : 'Copied'
+      } catch {
+        const range = document.createRange()
+        range.selectNodeContents(code)
+        const selection = getSelection()
+        selection?.removeAllRanges()
+        selection?.addRange(range)
+        button.textContent = zh ? '已选中，按 Ctrl+C' : 'Selected · Ctrl+C'
+      }
+      clearTimeout(timer)
+      timer = window.setTimeout(() => { button.textContent = initial }, 2200)
+    }
+  }
+</script>

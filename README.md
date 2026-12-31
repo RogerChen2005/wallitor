@@ -25,6 +25,8 @@ Sizes follow the labels on the linked GitHub assets. Compare setup with setup an
 
 ### Recent changes
 
+**1.4.1** · [`playback.viewport`](docs/html-api.md#render-the-visible-area) gives HTML wallpapers the player's physical pixel size and the visible region after zoom. Turn on pointer interaction with or without a cursor trail. The main window uses Mica on supported Windows systems.
+
 **1.4.0** · Try [Tide Clock](examples/tide-clock.html) or build a scene with the [read-only HTML API](docs/html-api.md). Match the Windows accent color and time format, respect accessibility settings, show uptime, avoid the taskbar or animate a pulse to the bass. Wallpapers can also read the pause reason and animation frame rate without learning which app is active.
 
 New imports enable only the optional keys declared in the HTML entry file. Rust samples them on demand. Turn off individual items or revoke them all under **Personalize → Data permissions**.
@@ -52,7 +54,9 @@ Open **Assets** on the [release page](https://github.com/r3turNO/wallitor/releas
 
 ### Built-in wallpapers
 
-Choose **Add to library** to copy a sample and its cover. [Tide Clock](examples/tide-clock.html) surrounds the time with frosted glass that follows the Windows theme. It can show CPU and memory usage and turn the second marks into an audio spectrum. **Live preview** uses simulated data. A standalone browser can open the [example files](examples) but has no Wallitor API.
+Choose **Add to library** to copy a sample and its cover. [Tide Clock](examples/tide-clock.html) follows the Windows theme and can show CPU and memory usage. With audio spectrum enabled, the updated glass rings pulse to the bass and the second marks display the spectrum. **Live preview** uses simulated data. A standalone browser can open the [example files](examples) but has no Wallitor API.
+
+The updated [Harbor Breeze](examples/fishing-village.html) renders in-focus objects at the display's physical resolution up to 4K UHD. Turn on **Personalize → Allow wallpaper to read pointer position** and set parallax above zero. You can keep trails off or add a built-in trail. The scene drifts automatically when the pointer leaves the desktop.
 
 [![Tide Clock with a simulated spectrum and system readings](wallitor-gui/src/assets/examples/tide-clock.jpg)](examples/tide-clock.html)
 
@@ -64,7 +68,11 @@ Choose **Add to library** to copy a sample and its cover. [Tide Clock](examples/
 | [Autumn canal · A town at dusk](examples/autumn-canal.html) | [Bloom · Flowing 3D ribbons](examples/bloom.html) |
 | ![A lantern boat on an autumn canal](wallitor-gui/src/assets/examples/autumn-canal.jpg) | ![Light flowing along undulating ribbons](wallitor-gui/src/assets/examples/bloom.jpg) |
 
-In **Bloom**, you can adjust the tint, speed and brightness of the ribbons. The wallpaper uses WebGL 2 and falls back to Canvas 2D when WebGL 2 is unavailable.
+Existing library copies stay unchanged. Add a fresh copy of a sample to try the 1.4.1 controls under **Personalize → Wallpaper parameters**. Six samples now target the player's physical size up to a 4K UHD pixel budget. **Energy saver** lowers the rendering budget per wallpaper. Software rendering can use a smaller buffer. Spring Fishing keeps its pixel-art grid.
+
+- **Bloom** and **Gargantua** respond to the beat and support both WebGL 2 and Canvas 2D. In Bloom, adjust speed and brightness or disable System accent to pick a tint. To steer Gargantua, enable pointer access and **Follow pointer**.
+- **Aurora Lake** adjusts the stars to local time while the aurora keeps its original rhythm. In **Autumn Canal** the lanterns light up at dusk. Local time and system theme have separate switches.
+- **Spring Fishing** uses desktop icon rectangles to guide the koi toward open water. It never requests pointer coordinates.
 
 ## Using Wallitor
 
@@ -145,7 +153,7 @@ Enlarge the window to keep the display map and wallpaper details on the right. S
 
 - Adjust zoom, position and HTML controls. Videos also support volume, playback speed and fit.
 - For HTML wallpapers, **Data permissions** lists the optional data the page requests. Each switch takes effect immediately. Wallitor asks for confirmation when you turn **Audio spectrum**, **Audio beat** or **Individual icon positions** back on. See [privacy and revocation](docs/html-api.md#permissions-and-privacy) and the [TypeScript declarations](skills/wallitor/wallitor.d.ts).
-- Cursor trails default to off. Light, Stardust and Fireflies use up to 30 desktop samples per second and stop sampling on pause. Only HTML wallpapers with **Drawn by wallpaper** (`custom`) explicitly enabled receive pointer coordinates. Shared packages require a fresh opt-in. See [personalization and HTML events](docs/personalization.md).
+- Pointer access and cursor trails default to off. Light, Stardust and Fireflies work with HTML or video and never grant the page access on their own. HTML receives coordinates only with explicit pointer access or a visible **Drawn by wallpaper** trail. The player shares up to 30 desktop samples per second and stops sampling for a paused wallpaper. Shared packages require a fresh opt-in. See [personalization and HTML events](docs/personalization.md).
 - Select multiple items to favorite, move into logical folders or add to a queue. Choose sequential, shuffle or daily schedules in local time. Global shortcuts can show Wallitor, pause or resume, mute or skip.
 
 ### HTML projects

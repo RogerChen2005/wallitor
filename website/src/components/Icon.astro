@@ -1,0 +1,20 @@
+---
+import { h, type Component } from 'vue'
+import { renderToString } from 'vue/server-renderer'
+import * as lucide from '@lucide/vue'
+import github from '../../../wallitor-gui/src/assets/github.svg?raw'
+
+interface Props {
+  name: string
+  size?: number
+}
+
+// Reuse the desktop icons without shipping Vue or the icon collection to browsers.
+const { name, size = 20 } = Astro.props
+const icon = (lucide as Record<string, Component>)[name]
+if (!icon && name !== 'Github') throw new Error('Unknown Lucide icon: ' + name)
+const svg = name === 'Github'
+  ? github.replace('role="img"', `aria-hidden="true" class="github" fill="currentColor" width="${size}" height="${size}"`)
+  : await renderToString(h(icon, { size, strokeWidth: 1.8, 'aria-hidden': 'true' }))
+---
+<Fragment set:html={svg} />

@@ -55,6 +55,13 @@ Use one declaration per page. The JSON body can contain up to 64 keys and occupy
 - The `wallitor:params` event includes unsaved preview edits. **Save effects** or **Apply** writes the choices to `option.params` in `resource/<id>/config.json`. Keep key names stable across revisions so compatible choices carry over.
 - In 1.4.0 and later, the [read-only API](api.md) exposes saved values merged with defaults through `get('params')`. Declare optional data separately in the `uses` array of `wallitor-api`. New imports enable declared keys by default. Sampling begins when the page reads or subscribes to a key. Wallpaper controls cannot change these permissions.
 
+## Pointer interaction and drawing size
+
+From 1.4.1, enable **Personalize → Allow wallpaper to read pointer position** for parallax. You can leave trails off or choose a built-in trail. A visible **Drawn by wallpaper** trail also needs the pointer, so the switch is locked on until you change styles or set opacity to zero. Then the switch returns to its independent value. To stop sharing, make sure it is off too.
+
+- Subscribe to `cursor` for the local position. It can be `null` outside the wallpaper. Use the legacy `wallitor:cursor` event only for custom trails.
+- Subscribe to `playback.viewport` for output pixel dimensions and the visible part of the local scene after zoom. Do not multiply `width` or `height` by the display scale or wallpaper zoom again. See the [canvas and pointer examples](api.md).
+
 ## HTML runtime API
 
 In a folder project, `window.wallitorAsset('./images/sky.webp')` returns a local object URL you can assign to `image.src`. If you switch images at runtime, include every candidate in the project.
@@ -64,7 +71,7 @@ Listen on `window` and read the payload from `event.detail`.
 | Event | How to respond |
 | --- | --- |
 | `wallitor:trail` | With **Drawn by wallpaper** enabled, use the supplied color, duration and other trail styles. Stop the effect on `null` |
-| `wallitor:cursor` | Multiply the zoom-adjusted `{ x, y }` by page width and height respectively. Coordinates run from 0 to 1 from the top left. Clear the trail on `null` |
+| `wallitor:cursor` | For custom trails, multiply the zoom-adjusted `{ x, y }` by page width and height respectively. Coordinates run from 0 to 1 from the top left. Clear the trail on `null` |
 | `wallitor:pause` / `wallitor:resume` | Wallitor pauses animation frame callbacks and running CSS animations. Stop and restart independent timers yourself. Reset the last frame timestamp on resume |
 
 ## Layout events

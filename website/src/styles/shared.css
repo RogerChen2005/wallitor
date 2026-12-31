@@ -1,0 +1,43 @@
+:root {
+  --paper: #fff;
+  --surface: #f6f8fb;
+  --soft: #f0f4f9;
+  --ink: #151f32;
+  --text: #334057;
+  --muted: #65738a;
+  --line: #e2e7ef;
+  --blue: #1465e4;
+  --tint: #eaf2ff;
+  --nav: clamp(228px, 18.4vw, 284px);
+  --bar: 70px;
+  --page-pad: clamp(30px, 3.35vw, 68px);
+  --logo-pad: calc(13px + clamp(16px, 1.6vw, 28px));
+  --font:
+    Manrope, 'Source Han Sans SC', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-theme='dark'] {
+  --paper: #10151e;
+  --surface: #161e2b;
+  --soft: #1c283b;
+  --ink: #edf4ff;
+  --text: #c9d5e6;
+  --muted: #9baec6;
+  --line: #2b3547;
+  --blue: #83b5ff;
+  --tint: #192e4e;
+}
+@media (max-width: 1190px) {
+  :root {
+    --nav: 218px;
+    --page-pad: 28px;
+  }
+}
+@media (max-width: 799px) {
+  :root {
+    --page-pad: 16px;
+    --logo-pad: 16px;
+    --bar: 63px;
+  }
+}

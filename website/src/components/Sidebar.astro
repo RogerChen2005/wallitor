@@ -1,0 +1,48 @@
+---
+import Icon from './Icon.astro'
+import { catalog, guideInfo } from '../../lib/catalog.js'
+import { apiVersion } from '../../../skills/wallitor/schema.json'
+const { id, lang, base } = Astro.props.id ? Astro.props : guideInfo(Astro.locals.starlightRoute)
+const { nav, release, zh } = catalog(lang)
+const iconName = name => name.replace(/(^|-)([a-z])/g, (_, dash, c) => c.toUpperCase())
+---
+<div id="side">
+  <nav aria-label={zh ? '文档目录' : 'Documentation'}>
+    {nav.map(group => <section>
+      <h2>{group.label}</h2>
+      {group.entries.map(item => <a href={base + item.url} aria-current={item.id === id ? 'page' : undefined}>
+        <Icon name={iconName(item.icon)} size={18} />
+        {item.label}
+        {item.id === 'api' && <small>v{apiVersion}</small>}
+      </a>)}
+    </section>)}
+  </nav>
+  <div class="get">
+    <a href={release} target="_blank" rel="noopener noreferrer">
+      <Icon name="Download" size={18} />
+      {zh ? '下载 Wallitor' : 'Download Wallitor'}
+      <Icon name="ArrowUpRight" size={16} />
+    </a>
+  </div>
+</div>
+<script is:inline>
+  const selected = document.querySelector('#side [aria-current]')
+  const pane = selected?.closest('#home-navigation, #starlight__sidebar')
+  if (pane && selected.getBoundingClientRect().bottom > pane.getBoundingClientRect().bottom)
+    pane.scrollTop = selected.offsetTop - 120
+</script>
+<style>
+  #side { display:flex; flex-direction:column; min-height:calc(100dvh - var(--bar)); padding:34px clamp(16px,1.6vw,28px) 18px; font:500 14px/1.65 var(--font) }
+  h2 { font-size:14px; font-weight:750; line-height:1.32; color:var(--ink); margin:0 0 11px 13px }
+  section { margin-bottom:30px }
+  a { display:flex; align-items:center; gap:12px; padding:0 13px; min-height:40px; margin:3px 0; text-decoration:none; color:var(--muted); border-radius:8px }
+  a :global(svg) { flex-shrink:0 }
+  a:hover { background:var(--surface); color:var(--ink) }
+  a[aria-current] { color:var(--blue); font-weight:730; background:var(--tint) }
+  small { border-radius:5px; font-size:11px; line-height:18px; font-weight:730; padding:0 5px; background:var(--soft); color:var(--muted) }
+  .get { margin-top:auto; padding-top:13px; border-top:1px solid var(--line) }
+  .get a { font-weight:650; color:var(--text) }
+  .get a :global(svg:last-child) { margin-left:auto }
+  .get a:lang(en) { gap:8px; font-size:13px; padding-inline:9px; white-space:nowrap }
+  @media(max-width:799px){#side{padding-top:22px}section{margin-bottom:20px}}
+</style>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { t } from '@/i18n'
 import type { wpConfig } from '@/ts/types'
-import type { Personalization } from '@/ts/personalization'
+import { drawsCustomTrail, type Personalization } from '@/ts/personalization'
 import { editableStyle } from '@/ts/properties'
 import { RotateCcw, ChevronDown, ChevronRight } from '@lucide/vue'
 import { ElOption, ElSelect, ElSwitch } from 'element-plus'
@@ -9,6 +10,7 @@ import RangeControl from './RangeControl.vue'
 
 defineProps<{ config: wpConfig; disabled?: boolean }>()
 const style = defineModel<Required<Personalization>>({ required: true })
+const customPointer = computed(() => drawsCustomTrail(style.value.trail))
 const dimensions = [
   ['zoom', 'scaleZoom', 1, 3, 0.05],
   ['x', 'anchorX', 0, 100, 1],
@@ -137,6 +139,18 @@ const trail = [
       <ElSwitch v-model="style.sync_displays" :aria-label="t('syncScreens')" :disabled="disabled" />
     </div>
     <p v-if="style.sync_displays" class="hint">{{ t('syncScreensHint') }}</p>
+    <template v-if="config.info.media_type === 'html'">
+      <div class="choice pointer">
+        <span>{{ t('allowPointer') }}</span>
+        <ElSwitch
+          :model-value="customPointer || style.pointer"
+          :aria-label="t('allowPointer')"
+          :disabled="disabled || customPointer"
+          @update:model-value="style.pointer = $event === true"
+        />
+      </div>
+      <p class="hint">{{ t(customPointer ? 'customPointerHint' : 'pointerHint') }}</p>
+    </template>
     <div class="choice">
       <span>{{ t('cursorTrail') }}</span>
       <ElSelect
@@ -233,6 +247,9 @@ strong {
 label > span {
   max-width: 48%;
   overflow-wrap: anywhere;
+}
+.choice.pointer > span {
+  max-width: none;
 }
 input {
   margin: 0;

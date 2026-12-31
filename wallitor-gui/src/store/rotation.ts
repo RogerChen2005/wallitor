@@ -35,6 +35,8 @@ export function createRotation(host: RotationHost) {
   const pending = new Map<string, ReturnType<typeof setTimeout>>()
   const due = reactive(new Map<string, number>())
   const remaining = new Map<string, number>()
+  // A deferred first run may need to adopt the current item instead of advancing.
+  const awaitingStart = new Set<string>()
   // Track the next wall-clock boundary separately from short battery/busy retries.
   const boundaries = new Map<string, number>()
   let paused = false
@@ -66,7 +68,7 @@ export function createRotation(host: RotationHost) {
   })
   let disposed = false
 
-  function cancel(id: string) {
+  function clearTimer(id: string) {
     boundaries.delete(id)
     remaining.delete(id)
     clearTimeout(pending.get(id))
@@ -74,10 +76,15 @@ export function createRotation(host: RotationHost) {
     due.delete(id)
   }
 
+  function cancel(id: string) {
+    clearTimer(id)
+    awaitingStart.delete(id)
+  }
+
   function schedule(id: string, delay?: number) {
-    cancel(id)
     const config = queues.value[id]
-    if (disposed || !config?.enabled || !host.connected(id) || !host.ready()) return
+    if (disposed || !config?.enabled || !host.connected(id) || !host.ready()) return cancel(id)
+    clearTimer(id)
     const now = Date.now()
     let ms = delay ?? config.interval * 60_000
     if (config.mode === 'schedule') {
@@ -110,7 +117,7 @@ export function createRotation(host: RotationHost) {
       const now = Date.now()
       for (const [id, at] of [...due]) {
         const timed = queues.value[id]?.mode === 'schedule'
-        cancel(id)
+        clearTimer(id)
         remaining.set(id, timed ? 0 : Math.max(0, at - now))
       }
     } else {
@@ -142,6 +149,7 @@ export function createRotation(host: RotationHost) {
     disposed = true
     for (const id of pending.keys()) cancel(id)
     remaining.clear()
+    awaitingStart.clear()
   })
 
   async function playNext(id: string, config: RotationQueue, byTime = false) {
@@ -182,12 +190,7 @@ export function createRotation(host: RotationHost) {
     queueBusy.value = true
     let retry: number | undefined
     try {
-      if (host.settings.value.pause_battery && (await host.onBattery())) {
-        // Avoid reading and decoding new media during a battery pause.
-        retry = 15_000
-      } else if (!disposed && !paused && host.connected(id) && queues.value[id]?.enabled) {
-        retry = await applyDue(id, queues.value[id])
-      }
+      retry = await applyDue(id, queues.value[id])
     } catch (error) {
       errors.set(id, () => errorMessage(error))
     } finally {
@@ -196,7 +199,29 @@ export function createRotation(host: RotationHost) {
     }
   }
 
-  async function applyDue(id: string, config: RotationQueue) {
+  async function applyDue(id: string, config: RotationQueue, starting = false) {
+    const first = starting || awaitingStart.has(id)
+    const current =
+      first && config.mode !== 'schedule'
+        ? resolve(config.ids).find((item) => item.path === host.pathFor(id))
+        : undefined
+    // A single display already playing a queue item can just start its countdown.
+    if (current && id !== 'all') {
+      awaitingStart.delete(id)
+      return
+    }
+    const battery = !paused && host.settings.value.pause_battery && (await host.onBattery())
+    if (paused || battery) {
+      if (first && config.mode !== 'schedule') awaitingStart.add(id)
+      return paused ? 0 : 15_000
+    }
+    if (disposed || !host.connected(id) || !queues.value[id]?.enabled) return
+    awaitingStart.delete(id)
+    // Two independent displays can share a path without sharing audio or hotplug state.
+    if (current) {
+      await host.apply(id, current)
+      return
+    }
     const boundary = config.mode === 'schedule' ? localPlan(config)?.nextAt : undefined
     await playNext(id, config, true)
     // A slow decode started just before a boundary may finish in the next slot.
@@ -258,17 +283,9 @@ export function createRotation(host: RotationHost) {
       const updated = { ...base, [id]: next }
       await host.persist(updated)
       errors.delete(id)
-      if (starting || (next.enabled && scheduled)) {
-        const current = resolve(ids).find((item) => item.path === host.pathFor(id))
+      if (starting || (next.enabled && (scheduled || awaitingStart.has(id)))) {
         try {
-          if (scheduled) {
-            if (paused || (host.settings.value.pause_battery && (await host.onBattery())))
-              retry = 15_000
-            else retry = await applyDue(id, next)
-          } else if (!current) await playNext(id, next)
-          // Identical paths on independent screens don't imply mirrored audio
-          // or hotplug state. Keep the current item when adopting this layout.
-          else if (id === 'all') await host.apply(id, current)
+          retry = await applyDue(id, next, starting)
         } catch (error) {
           errors.set(id, () => errorMessage(error))
           // Failed starts must not take over the other screens' schedules.
@@ -298,6 +315,7 @@ export function createRotation(host: RotationHost) {
     queueBusy.value = true
     try {
       await playNext(id, config)
+      awaitingStart.delete(id)
       if (!config.enabled) await stopConflicts(id)
       schedule(id)
     } finally {

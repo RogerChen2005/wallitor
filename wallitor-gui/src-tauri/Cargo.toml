@@ -1,6 +1,6 @@
 [package]
 name = "wallitor-gui"
-version = "1.4.0"
+version = "1.4.1"
 description = "Dynamic video and HTML wallpapers for Windows"
 edition = "2021"
 rust-version = "1.101"

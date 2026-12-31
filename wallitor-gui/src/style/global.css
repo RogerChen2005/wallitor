@@ -5,7 +5,8 @@ html {
   --text-color: #192337;
   --muted: #58677c;
   --bd-color: rgb(46 65 101 / 14%);
-  --bg-color: rgb(240 245 250 / 75%);
+  --bg-color: #f0f5fa;
+  --acrylic-tint: rgb(240 245 250 / 75%);
   --surface: rgb(255 255 255 / 64%);
   --panel: rgb(250 252 255 / 95%);
   --bg-hover-fill: rgb(86 116 159 / 12%);
@@ -27,7 +28,8 @@ html {
     --text-color: #f2f5fc;
     --muted: #b0bdd1;
     --bd-color: rgb(217 230 255 / 14%);
-    --bg-color: rgb(22 27 35 / 80%);
+    --bg-color: #161b23;
+    --acrylic-tint: rgb(22 27 35 / 80%);
     --surface: rgb(51 58 72 / 64%);
     --panel: rgb(34 40 50 / 95%);
     --bg-hover-fill: rgb(156 174 198 / 16%);
@@ -37,6 +39,24 @@ html {
     --control-shadow: 0 1px 2px rgb(0 0 0 / 14%), inset 0 1px rgb(255 255 255 / 5%);
     --shadow: 0 4px 14px rgb(0 0 0 / 16%);
     --shadow-edge-glow: inset 0 1px 0 rgb(255 255 255 / 5%);
+  }
+}
+
+/* Keep the opaque base until the main window reports a native material.
+   Mica already includes the system tint and adapts to window activation. */
+@media not (forced-colors: active) {
+  html[data-backdrop='mica'] body {
+    background: transparent;
+  }
+
+  html[data-backdrop='acrylic'] body {
+    background: var(--acrylic-tint);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  html[data-backdrop] body {
+    background: var(--bg-color);
   }
 }
 

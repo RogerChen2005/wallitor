@@ -8,12 +8,102 @@
     html, body { margin: 0; overflow: hidden; background: #121730 }
     canvas { display: block; width: 100vw; height: 100vh }
   </style>
+  <script type="application/json" id="wallitor-properties">
+  {
+    "eco": {"type":"toggle","label":"节能渲染 · Energy saver","default":false},
+    "followTime": {"type":"toggle","label":"暮色跟随时间 · Dusk by time of day","default":true},
+    "followTheme": {"type":"toggle","label":"跟随系统主题 · Follow system theme","default":true}
+  }
+  </script>
+  <script type="application/json" id="wallitor-api">
+  {"apiVersion":1,"uses":["system.theme"]}
+  </script>
 </head>
 <body>
 <canvas aria-label="暮色中的江南秋水古镇，红枫、石拱桥、灯火与乌篷船倒映在微澜的运河上"></canvas>
 <script>
 (() => {
   'use strict'
+// BEGIN viewport.js
+// Wallitor SDK · embedded in standalone samples by pnpm api:generate.
+// Keep the host's CSS zoom. Allocate only the pixels that make it to screen.
+function outputSize(width, height, dpr, budget = 3840*2160) {
+  const scale = Math.min(dpr || 1, Math.sqrt(budget/Math.max(1,width*height)), 5120/Math.max(1,width,height))
+  return [Math.max(2,Math.round(width*scale)), Math.max(2,Math.round(height*scale))]
+}
+function watchViewport(changed) {
+  let current
+  if (window.wallitor?.get) {
+    let starting = true
+    const stop = window.wallitor.subscribe('playback.viewport', ({status, value}) => {
+      if (status !== 'ready') return
+      const {width, height, zoom, visibleRect} = value
+      const old = current
+      current = value
+      if (old?.width === width && old.height === height && old.zoom === zoom &&
+          old.visibleRect.x === visibleRect.x && old.visibleRect.y === visibleRect.y) return
+      if (!starting) changed()
+    })
+    starting = false
+    window.addEventListener('pagehide', stop, {once:true})
+  }
+  // Standalone files and older hosts can also move across DPI boundaries.
+  function watchDpi() {
+    window.matchMedia?.('(resolution: '+devicePixelRatio+'dppx)').addEventListener('change', () => {
+      watchDpi()
+      changed()
+    }, {once:true})
+  }
+  watchDpi()
+  window.addEventListener('resize', changed)
+  return (canvas, budget = 3840*2160) => {
+    const dpr = devicePixelRatio || 1
+    const w = innerWidth*dpr, h = innerHeight*dpr
+    // Ignore a stale sample during a resize or a fixed offline demo fixture.
+    const fresh = current && Math.abs(current.width-w)<4 && Math.abs(current.height-h)<4
+    const width = fresh ? current.width : Math.max(1, Math.round(w))
+    const height = fresh ? current.height : Math.max(1, Math.round(h))
+    const rect = current?.visibleRect ?? {x:0,y:0,width:1,height:1}
+    if (canvas.style) Object.assign(canvas.style, {
+      position:'absolute', left:rect.x*100+'%', top:rect.y*100+'%',
+      width:rect.width*100+'%', height:rect.height*100+'%'
+    })
+    const size = outputSize(width, height, 1, budget)
+    canvas.width = size[0]
+    canvas.height = size[1]
+    return rect
+  }
+}
+// Size the sky and landscape caches to the visible scene. Keep an extra
+// strip for the water's reflected rays, including their horizontal wobble.
+function reflectedScene(view, width, height, horizon, rect) {
+  const z = 1 / rect.width
+  const left = width * rect.x, top = height * rect.y
+  view.setTransform(z, 0, 0, z, -left*z, -top*z)
+  const bottom = top + height / z
+  const water = (bottom - horizon) / (height - horizon)
+  const sourceTop = water > 0 ? horizon * Math.max(0, 1 - water*.93 - .06) : horizon
+  const x = Math.max(0, Math.floor(left - width*.036))
+  const y = Math.max(0, Math.floor(Math.min(top, sourceTop)))
+  const w = Math.ceil((Math.min(width, left + width/z + width*.036) - x)*z)
+  const h = Math.max(1, Math.ceil((Math.min(horizon, bottom) - y)*z))
+  return {
+    layer() {
+      const brush = surface(w, h)
+      brush.setTransform(z, 0, 0, z, -x*z, -y*z)
+      return brush
+    },
+    paste(target, source) {
+      target.drawImage(source.canvas, x, y, w/z, h/z)
+    },
+    ripple(source, row, shift, dest, step) {
+      if (dest+step < top || dest > bottom) return
+      const pad = Math.abs(shift)+2
+      view.drawImage(source.canvas, 0, (row-y)*z, w, 1, x+shift-pad, dest, w/z+2*pad, step)
+    }
+  }
+}
+// END viewport.js
   const canvas = document.querySelector('canvas')
   const view = canvas.getContext('2d', { alpha: false })
   const { sin, cos, abs, sqrt, min, max, floor, round, PI } = Math
@@ -88,12 +178,43 @@
   // Layout & scene cache
   let W = 1, H = 1, U = 1, HY = 1, S = 1
   let sunX = 0, sunY = 0, moonX = 0, moonY = 0
-  let skyLayer, worldLayer, sceneLayer, waterOverlay
+  let skyLayer, worldLayer, sceneLayer, waterOverlay, nightWash
   let cloudBands = []
   let boatLayer, boatW = 1, boatH = 1, boatAnchorX = 0, boatAnchorY = 0
   let branchRight, branchLeft
   let lanterns = [], skyLanterns = [], leaves = [], waterLeaves = [], fireflies = [], reeds = []
   let smokeOrigin = null, bannerInfo = null
+
+  // Local dusk runs from 17:00 to 21:00 and reverses from 03:00 to 07:00.
+  // Keep the authored sunset with all lamps lit when both inputs are absent.
+  let minute = null, theme = null, night = 0, bowLight = 1, skyLight = 1
+  function lightScene() {
+    const active = minute !== null || theme !== null
+    const dusk = minute === null ? 0 : clamp((420 - min(minute, 1440 - minute)) / 240)
+    night = dusk*dusk*(3 - 2*dusk)
+    if (theme === 'dark') night = minute === null ? .9 : .28 + .72*night
+    if (theme === 'light') night *= .81
+    skyLight = active ? .24 + .76*night : 1
+    bowLight = active ? .44 + .56*night : 1
+    // Phase the lanterns in small groups. Both the fixture and its reflected
+    // streak read the same intensity. No buildings need to be regenerated.
+    for (const lamp of lanterns) {
+      const onset = .23 + .21*sin(lamp.phase*2.3)
+      lamp.light = active ? clamp((night-onset)/.32) : 1
+    }
+  }
+  function readTime(snapshot) {
+    const ms = snapshot?.status === 'ready' ? snapshot.value?.unixMs : null
+    const date = Number.isFinite(ms) ? new Date(ms) : null
+    const next = date ? date.getHours()*60 + date.getMinutes() : null
+    if (next === minute) return
+    minute = next
+    lightScene()
+  }
+  function readTheme(snapshot) {
+    theme = snapshot?.status === 'ready' ? snapshot.value : null
+    lightScene()
+  }
 
   // Rich, twilight-balanced autumn maple palettes (no harsh neon yellow!)
   const MAPLE_CRIMSON = ['#230b19', '#4c1222', '#7e1c2a', '#b62e2c', '#df5731', '#f39448']
@@ -1317,11 +1438,13 @@
     }))
   }
 
+  let cache, eco=false
+  const fitOutput = watchViewport(() => { dirty = true })
   function resize() {
     if (innerWidth < 1 || innerHeight < 1) return
-    const ratio = min(devicePixelRatio || 1, sqrt(2200000 / max(1, innerWidth * innerHeight)))
-    W = canvas.width = max(2, round(innerWidth * ratio))
-    H = canvas.height = max(2, round(innerHeight * ratio))
+    const rect = fitOutput(canvas, eco ? 2200000 : undefined)
+    W = canvas.width
+    H = canvas.height
     U = min(W, H * 1.42)
     S = U / 1000
     HY = round(H * 0.585)
@@ -1331,13 +1454,20 @@
     moonY = HY * 0.215
 
     seed = 782311
-    skyLayer = surface(W, HY)
-    worldLayer = surface(W, HY)
-    sceneLayer = surface(W, HY)
+    cache = reflectedScene(view,W,H,HY,rect)
+    skyLayer = cache.layer()
+    worldLayer = cache.layer()
+    sceneLayer = cache.layer()
+    // Preserve the crescent and its halo when the last warm clouds fade.
+    nightWash = sceneLayer.createRadialGradient(moonX, moonY, U*.024, moonX, moonY, U*.16)
+    nightWash.addColorStop(0, 'rgba(11,24,65,0)')
+    nightWash.addColorStop(.58, 'rgba(11,24,65,.88)')
+    nightWash.addColorStop(1, '#0b1841')
 
     paintSky()
     buildDriftingClouds()
     paintWorld()
+    lightScene()
     buildBoat()
     branchRight = buildBranch(true)
     branchLeft = buildBranch(false)
@@ -1345,13 +1475,15 @@
     initParticles()
   }
 
-  function drawLantern(ctx, x, y, r, ropeLen, sway, flicker, warm = 1) {
+  function drawLantern(ctx, x, y, r, ropeLen, sway, flicker, warm, light) {
     const bx = x + sin(sway) * ropeLen
     const by = y + cos(sway) * ropeLen
     if (ropeLen > 0.5) {
       strokeLine(ctx, '#221523', max(0.7, r * 0.15), x, y, bx, by - r)
     }
-    const pulse = (0.91 + 0.09 * flicker) * warm
+    if (light < 1) dot(ctx, '#862532', bx, by, r * 0.88, r * 1.04)
+    ctx.globalAlpha = light
+    const pulse = (0.91 + 0.09 * flicker) * warm * light
     glow(ctx, bx, by, r * 5.6 * pulse, 'rgba(255, 160, 62, 0.34)', 'rgba(232, 82, 42, 0.10)')
     glow(ctx, bx, by, r * 2.2 * pulse, 'rgba(255, 226, 134, 0.56)')
     const g = ctx.createRadialGradient(bx, by - r * 0.12, r * 0.12, bx, by, r * 1.14)
@@ -1360,6 +1492,7 @@
     g.addColorStop(0.85, '#dc3c27')
     g.addColorStop(1, '#851a22')
     dot(ctx, g, bx, by, r * 0.88, r * 1.04)
+    ctx.globalAlpha = 1
     ctx.fillStyle = '#241421'
     ctx.fillRect(bx - r * 0.44, by - r * 1.12, r * 0.88, max(1, r * 0.24))
     ctx.fillRect(bx - r * 0.36, by + r * 0.92, r * 0.72, max(1, r * 0.22))
@@ -1367,11 +1500,19 @@
   }
 
   function drawAnimatedScene(t) {
-    sceneLayer.drawImage(skyLayer.canvas, 0, 0)
+    cache.paste(sceneLayer, skyLayer)
 
     for (const c of cloudBands) {
       const cx = ((c.x + t * c.speed) % (W + c.canvas.width)) - c.canvas.width
       sceneLayer.drawImage(c.canvas, cx, c.y)
+    }
+
+    // Cool the sunset before adding the lights. The water mirrors this pass.
+    if (night > 0) {
+      sceneLayer.globalAlpha = .66 * night
+      sceneLayer.fillStyle = nightWash
+      sceneLayer.fillRect(0, 0, W, HY)
+      sceneLayer.globalAlpha = 1
     }
 
     // Rising distant paper sky lanterns (孔明灯)
@@ -1383,14 +1524,20 @@
       const life = clamp(sin(((HY * 0.86 - ly) / spanY) * PI) * 1.65)
       const flicker = 0.88 + 0.12 * sin(t * 4.1 + sl.phase)
       sceneLayer.save()
-      sceneLayer.globalAlpha = life * 0.92
+      sceneLayer.globalAlpha = life * 0.92 * skyLight
       glow(sceneLayer, wx, ly, sl.size * 5.2 * flicker, 'rgba(255, 174, 78, 0.36)', 'rgba(235, 96, 52, 0.08)')
       dot(sceneLayer, '#ffcb6b', wx, ly, sl.size * 0.72, sl.size * 0.94)
       dot(sceneLayer, '#fff8d4', wx, ly + sl.size * 0.14, sl.size * 0.36, sl.size * 0.42)
       sceneLayer.restore()
     }
 
-    sceneLayer.drawImage(worldLayer.canvas, 0, 0)
+    cache.paste(sceneLayer, worldLayer)
+    if (night > 0) {
+      sceneLayer.globalAlpha = .16 * night
+      sceneLayer.fillStyle = '#0a1439'
+      sceneLayer.fillRect(0, 0, W, HY)
+      sceneLayer.globalAlpha = 1
+    }
 
     // Gently fluttering red tavern cloth pennant (酒旗)
     if (bannerInfo) {
@@ -1427,12 +1574,15 @@
       const sway = l.ropeLen > 0 ? sin(t * 1.42 + l.phase) * 0.17 + sin(t * 0.60 + l.phase * 2) * 0.06 : 0
       const flicker = sin(t * 5.2 + l.phase * 3.1) * 0.55 + sin(t * 9.5 + l.phase) * 0.45
       if (l.ropeLen === 0) {
+        if (!l.light) continue
+        sceneLayer.globalAlpha = l.light
         const pulse = 0.91 + 0.09 * flicker
         glow(sceneLayer, l.x, l.y, l.size * 5.2 * pulse, 'rgba(255, 168, 68, 0.38)', 'rgba(235, 88, 42, 0.10)')
         glow(sceneLayer, l.x, l.y, l.size * 1.9 * pulse, 'rgba(255, 224, 132, 0.52)')
         dot(sceneLayer, '#ffea9e', l.x, l.y, l.size * 0.56, l.size * 0.62)
+        sceneLayer.globalAlpha = 1
       } else {
-        drawLantern(sceneLayer, l.x, l.y, l.size, l.ropeLen, sway, flicker, l.warm)
+        drawLantern(sceneLayer, l.x, l.y, l.size, l.ropeLen, sway, flicker, l.warm, l.light)
       }
     }
   }
@@ -1446,8 +1596,7 @@
       const wave = sin(i * 0.34 - t * 2.1) + 0.52 * sin(i * 0.88 + t * 1.32) + 0.30 * cos(i * 0.13 - t * 0.82)
       const srcY = HY - 1 - clamp(round((d * 0.92 + wave * (0.0016 + 0.014 * d)) * HY), 0, HY - 1)
       const shift = round(wave * U * (0.0009 + 0.0064 * d))
-      const pad = abs(shift) + 2
-      view.drawImage(sceneLayer.canvas, 0, srcY, W, 1, shift - pad, HY + i, W + pad * 2, step)
+      cache.ripple(sceneLayer, srcY, shift, HY + i, step)
     }
 
     view.drawImage(waterOverlay.canvas, 0, HY)
@@ -1462,12 +1611,13 @@
       const shimmer = 0.40 + 0.60 * sin(t * 2.3 + i * 2.17)
       const rw = U * (0.012 + d * 0.044) * shimmer
       const rx = sunX + sin(t * 1.25 + i * 1.63) * U * (0.006 + d * 0.026)
-      view.globalAlpha = (1 - d) * 0.22 * shimmer
+      view.globalAlpha = (1 - d) * 0.22 * max(0, shimmer) * (1 - .92*night)
       dot(view, '#ffd07d', rx, y, rw, max(0.65, (0.55 + d * 1.05) * S))
     }
 
     // Warm golden reflection shimmer ribbons under each lakeside lantern
     for (const l of lanterns) {
+      if (!l.light) continue
       const colH = depth * (0.28 + (l.size / U) * 18)
       const strips = 15
       for (let j = 0; j < strips; j++) {
@@ -1475,7 +1625,7 @@
         const y = HY + f * colH
         const wv = sin(t * 2.5 + j * 1.85 + l.phase)
         const sw = l.size * (1.1 + f * 2.7) * (0.65 + 0.35 * abs(wv))
-        view.globalAlpha = (1 - f) * 0.21 * l.warm
+        view.globalAlpha = (1 - f) * 0.21 * l.warm * l.light
         dot(view, j < 4 ? '#ffe28e' : '#ff9442', l.x + wv * l.size * (0.75 + f * 2.1), y, sw, max(0.65, (0.58 + f * 0.95) * S))
       }
     }
@@ -1539,7 +1689,7 @@
       const ry = by + U * 0.012 + f * U * 0.185
       const wv = sin(t * 2.7 + j * 1.42)
       const rw = lSize * (1.4 + f * 4.0) * (0.7 + 0.3 * sin(t * 3.1 + j))
-      view.globalAlpha = (1 - f) * 0.34
+      view.globalAlpha = (1 - f) * 0.34 * bowLight
       dot(view, j < 5 ? '#ffea9a' : '#ff983c', lx + wv * lSize * (0.95 + f * 3.0), ry, rw, max(0.75, (0.80 + f * 1.35) * S))
     }
     view.restore()
@@ -1562,7 +1712,7 @@
     view.restore()
 
     // Bow lantern glowing warmly above the prow
-    drawLantern(view, tipX, tipY, lSize, lRope, lSway, lFlicker, 1.25)
+    drawLantern(view, tipX, tipY, lSize, lRope, lSway, lFlicker, 1.25, bowLight)
   }
 
   function drawForeground(t) {
@@ -1648,20 +1798,52 @@
     last = now
 
     drawAnimatedScene(clock)
-    view.drawImage(sceneLayer.canvas, 0, 0)
+    cache.paste(view, sceneLayer)
     drawWater(clock)
     drawHeroBoat(clock)
     drawForeground(clock)
   }
 
-  window.addEventListener('resize', () => { dirty = true })
+  let options, stopTime, stopTheme, disposed = false
+  function sync() {
+    if (disposed || !options || window.wallitor?.apiVersion !== 1) return
+    const visible = !paused && !document.hidden
+    if (visible && options.followTime !== false) {
+      stopTime ??= window.wallitor.subscribe('clock', readTime)
+    } else {
+      stopTime?.()
+      stopTime = undefined
+      if (options.followTime === false) readTime(null)
+    }
+    if (visible && options.followTheme !== false) {
+      stopTheme ??= window.wallitor.subscribe('system.theme', readTheme)
+    } else {
+      stopTheme?.()
+      stopTheme = undefined
+      if (options.followTheme === false) readTheme(null)
+    }
+  }
+  window.addEventListener('wallitor:params', ({detail}) => {
+    if (eco !== (detail?.eco === true)) { eco = detail?.eco === true; dirty = true }
+    options = detail ?? {}
+    sync()
+  })
+  document.addEventListener('visibilitychange', sync)
+  window.addEventListener('pagehide', () => {
+    disposed = true
+    document.removeEventListener('visibilitychange', sync)
+    stopTime?.()
+    stopTheme?.()
+  }, {once:true})
   window.addEventListener('wallitor:pause', () => {
     paused = true
+    sync()
     cancelAnimationFrame(frameId)
   })
   window.addEventListener('wallitor:resume', () => {
     if (!paused) return
     paused = false
+    sync()
     last = performance.now()
     frameId = requestAnimationFrame(animate)
   })

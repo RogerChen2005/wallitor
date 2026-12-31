@@ -7,12 +7,73 @@
 <style>
   html,body,canvas{width:100%;height:100%;margin:0;overflow:hidden;background:#010207;display:block}
 </style>
+<script type="application/json" id="wallitor-properties">
+  {
+    "eco": {"type":"toggle","label":"节能渲染 · Energy saver","default":false},
+  "followPointer": { "type":"toggle", "label":"指针视角 · Follow pointer", "default":true },
+  "music": { "type":"toggle", "label":"吸积盘律动 · Disk pulse", "default":true }
+}
+</script>
+<script type="application/json" id="wallitor-api">
+{"apiVersion":1,"uses":["audio.beat"]}
+</script>
 </head>
 <body>
 <canvas aria-label="金色吸积盘的光线在黑洞周围弯曲，远方星云缓慢漂移"></canvas>
 <script>
 (() => {
   'use strict'
+// BEGIN viewport.js
+// Wallitor SDK · embedded in standalone samples by pnpm api:generate.
+// Keep the host's CSS zoom. Allocate only the pixels that make it to screen.
+function outputSize(width, height, dpr, budget = 3840*2160) {
+  const scale = Math.min(dpr || 1, Math.sqrt(budget/Math.max(1,width*height)), 5120/Math.max(1,width,height))
+  return [Math.max(2,Math.round(width*scale)), Math.max(2,Math.round(height*scale))]
+}
+function watchViewport(changed) {
+  let current
+  if (window.wallitor?.get) {
+    let starting = true
+    const stop = window.wallitor.subscribe('playback.viewport', ({status, value}) => {
+      if (status !== 'ready') return
+      const {width, height, zoom, visibleRect} = value
+      const old = current
+      current = value
+      if (old?.width === width && old.height === height && old.zoom === zoom &&
+          old.visibleRect.x === visibleRect.x && old.visibleRect.y === visibleRect.y) return
+      if (!starting) changed()
+    })
+    starting = false
+    window.addEventListener('pagehide', stop, {once:true})
+  }
+  // Standalone files and older hosts can also move across DPI boundaries.
+  function watchDpi() {
+    window.matchMedia?.('(resolution: '+devicePixelRatio+'dppx)').addEventListener('change', () => {
+      watchDpi()
+      changed()
+    }, {once:true})
+  }
+  watchDpi()
+  window.addEventListener('resize', changed)
+  return (canvas, budget = 3840*2160) => {
+    const dpr = devicePixelRatio || 1
+    const w = innerWidth*dpr, h = innerHeight*dpr
+    // Ignore a stale sample during a resize or a fixed offline demo fixture.
+    const fresh = current && Math.abs(current.width-w)<4 && Math.abs(current.height-h)<4
+    const width = fresh ? current.width : Math.max(1, Math.round(w))
+    const height = fresh ? current.height : Math.max(1, Math.round(h))
+    const rect = current?.visibleRect ?? {x:0,y:0,width:1,height:1}
+    if (canvas.style) Object.assign(canvas.style, {
+      position:'absolute', left:rect.x*100+'%', top:rect.y*100+'%',
+      width:rect.width*100+'%', height:rect.height*100+'%'
+    })
+    const size = outputSize(width, height, 1, budget)
+    canvas.width = size[0]
+    canvas.height = size[1]
+    return rect
+  }
+}
+// END viewport.js
   let canvas = document.querySelector('canvas')
   const vertex = `#version 300 es
     void main() {
@@ -22,7 +83,10 @@
   const scene = `#version 300 es
     precision highp float;
     uniform vec2 size;
+    uniform vec4 crop;
     uniform float time;
+    uniform vec3 view;
+    uniform float pulse;
     uniform sampler2D noiseMap;
     out vec4 pixel;
     const float TAU=6.283185307;
@@ -33,7 +97,8 @@
     // while the angular velocity falls off with the 3/2 power of the radius.
     vec3 gas(float r, float a, float x, float image) {
       if (r < 1.17 || r > 14.) return vec3(0.);
-      float l = log(r);
+      // Disturb the gas texture without changing exposure or the photon ring.
+      float l = log(r) - .012*pulse*sin(3.*a + 2.*r - time*1.7);
       float orbit = a / TAU - time * .034 * pow(1.6/r,1.5);
       vec2 uv=vec2(cos(orbit*TAU)*2.14, l*21.+sin(orbit*TAU)*.8);
       float roll = N(uv*.5 + vec2(.7*sin(orbit*TAU),time*.08))-.5;
@@ -84,11 +149,11 @@
 
     void main() {
       float scale=min(size.y*.211,size.x*.187);
-      vec2 p=(gl_FragCoord.xy-size*vec2(.53,.472))/scale;
-      p=mat2(.989,-.148,.148,.989)*p;
+      vec2 p=(crop.xy*size+gl_FragCoord.xy*crop.zw-size*vec2(.53,.472))/scale;
+      p=mat2(view.x,-view.y,view.y,view.x)*p;
       float b=max(length(p),.0001);
       vec2 d=p/b;
-      float c=-d.y*inversesqrt(d.y*d.y+.024);
+      float c=-d.y*inversesqrt(d.y*d.y+view.z);
       float angle=atan(c,d.x*sqrt(1.-c*c));
       vec3 colour=b>1.?sky(p,b):vec3(0.);
 
@@ -113,6 +178,7 @@
   const finish = `#version 300 es
     precision highp float;
     uniform vec2 size;
+    uniform vec4 crop;
     uniform sampler2D light;
     out vec4 pixel;
     vec3 blur(vec2 uv,float lod) {
@@ -126,9 +192,10 @@
       vec3 c=textureLod(light,uv,0.).rgb;
       vec3 glow=blur(uv,3.4)*.27+blur(uv,5.15)*.30+blur(uv,6.95)*.35;
       c*=c;
-      float radius=length((uv-vec2(.53,.472))*size)/min(size.y*.211,size.x*.187);
+      vec2 screen=crop.xy+uv*crop.zw;
+      float radius=length((screen-vec2(.53,.472))*size)/min(size.y*.211,size.x*.187);
       c=2.9*c/(1.012-c)+glow*glow*vec3(1.75,1.32,.95)*smoothstep(.51,1.5,radius);
-      vec2 v=uv-.5;
+      vec2 v=screen-.5;
       c*=1.08-.9*dot(v,v);
       c=vec3(1.)-exp(-c);
       float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
@@ -168,11 +235,13 @@
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
     const clock=gl.getUniformLocation(disk,'time')
+    const view=gl.getUniformLocation(disk,'view'), wave=gl.getUniformLocation(disk,'pulse')
     function resize(w,h) {
       gl.viewport(0,0,w,h)
       for(const pass of [disk,bloom]){
         gl.useProgram(pass)
         gl.uniform2f(gl.getUniformLocation(pass,'size'),w,h)
+        gl.uniform4f(gl.getUniformLocation(pass,'crop'),crop.x,1-crop.y-crop.height,crop.width,crop.height)
       }
       gl.bindTexture(gl.TEXTURE_2D,surface)
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null)
@@ -187,6 +256,9 @@
         gl.useProgram(disk)
         gl.bindTexture(gl.TEXTURE_2D,noise)
         gl.uniform1f(clock,t)
+        const angle=.14855+.047*roll
+        gl.uniform3f(view,Math.cos(angle),Math.sin(angle),.024*(1+.2*pitch)**2)
+        gl.uniform1f(wave,pulse)
         gl.drawArrays(gl.TRIANGLES,0,3)
         gl.bindFramebuffer(gl.FRAMEBUFFER,null)
         gl.useProgram(bloom)
@@ -229,9 +301,9 @@
     function resize(width,height) {
       w=base.width=width
       h=base.height=height
-      scale=Math.min(h*.211,w*.187)
-      cx=w*.53
-      cy=h*.528
+      scale=Math.min(h*.211,w*.187)/crop.width
+      cx=w*(.53-crop.x)/crop.width
+      cy=h*(.528-crop.y)/crop.height
       const pixels=bg.createImageData(w,h)
       const bytes=pixels.data
       let i=0
@@ -266,24 +338,34 @@
       bg.restore()
     }
     function draw(time) {
-      ctx.drawImage(base,0,0)
       ctx.save()
       ctx.translate(cx,cy)
+      // Turn the cached image and the animated knots together. Keep a
+      // narrow overscan so no corner is exposed as the camera rolls.
+      const aspect=Math.max(w/h,h/w)
+      const turn=.047*roll*Math.min(1,2/aspect)
+      const zoom=1+Math.abs(turn)*aspect*1.14
+      ctx.rotate(-turn)
+      ctx.scale(zoom,zoom)
+      ctx.drawImage(base,-cx,-cy)
       ctx.rotate(-.148)
       ctx.scale(scale,-scale)
       ctx.lineCap='round'
       ctx.globalCompositeOperation='lighter'
       ctx.strokeStyle='#ffb552'
+      const inclination=.155*(1+.2*pitch)
+      const tilt=Math.sqrt(1-inclination*inclination)
       for(const {a,r,trail,strength} of knots) {
         const phase=a-time*.214*Math.pow(1.6/r,1.5)
+        const radius=pulse ? r*(1+.012*pulse*Math.sin(3*phase+2*r-time*1.7)) : r
         ctx.globalAlpha=(.02+.19*strength)*Math.min(1,2/r)
         ctx.lineWidth=(.45+strength*1.04)/scale
         ctx.beginPath()
         for(let j=0;j<4;j++) {
           const t=phase+j*trail/3
-          const x=Math.cos(t), z=Math.sin(t)*.9882, y=-z*.155
+          const x=Math.cos(t), z=Math.sin(t)*tilt, y=-z*inclination
           const d=Math.sqrt(x*x+y*y)
-          const b=Math.sqrt(r*r*d*d+.344*r*(1-z)*(1-z))
+          const b=Math.sqrt(radius*radius*d*d+.344*radius*(1-z)*(1-z))
           ctx.lineTo(b*x/d,b*y/d)
         }
         ctx.stroke()
@@ -293,7 +375,8 @@
     return {resize,draw,software:true}
   }
 
-  let effect
+  let effect, crop, eco=false, dirty=false
+  const fitOutput=watchViewport(()=>{dirty=true})
   function fallback() {
     const fresh = canvas.cloneNode(false)
     canvas.replaceWith(fresh)
@@ -302,10 +385,7 @@
     fit()
   }
   function fit() {
-    const budget=effect.software?921600:1433600
-    const ratio=Math.min(devicePixelRatio||1,Math.sqrt(budget/Math.max(1,innerWidth*innerHeight)))
-    canvas.width=Math.max(1,Math.round(innerWidth*ratio))
-    canvas.height=Math.max(1,Math.round(innerHeight*ratio))
+    crop=fitOutput(canvas,effect.software?921600:eco?1433600:undefined)
     effect.resize(canvas.width,canvas.height)
   }
   try {
@@ -322,18 +402,65 @@
     fallback()
   }
   let last=-100, seconds=0, paused=false, frame
-  let dirty=false
-  window.addEventListener('resize',()=>{dirty=true})
+  let disposed=false, configured=false
+  let music=true, followPointer=true, stopMusic, stopPointer
+  let target=0, pulse=0, x=0, y=0, pitch=0, roll=0
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
+  function point({detail}) {
+    const valid=detail && detail.x>=0 && detail.x<=1 && detail.y>=0 && detail.y<=1
+    x=valid ? detail.x*2-1 : 0
+    y=valid ? 1-detail.y*2 : 0
+  }
+  function syncPlayback() {
+    cancelAnimationFrame(frame)
+    const visible=!disposed && !paused && !document.hidden
+    const motion=visible && configured && !reduced.matches
+    if(motion && followPointer) {
+      if(window.wallitor?.get) {
+        stopPointer ??= window.wallitor.subscribe('cursor',({status,value})=>
+          point({detail:status==='ready'?value:null}))
+      } else window.addEventListener('wallitor:cursor',point)
+    } else {
+      stopPointer?.()
+      stopPointer=undefined
+      window.removeEventListener('wallitor:cursor',point)
+      x=y=roll=pitch=0
+    }
+    if(motion && music && window.wallitor?.apiVersion===1) {
+      stopMusic ??= window.wallitor.subscribe('audio.beat',({status,value})=>{
+        if(status==='ready')target=Math.min(1,1.4*value.strength+.32*value.bass)
+        else target=pulse=0
+      })
+    } else {
+      stopMusic?.()
+      stopMusic=undefined
+      target=pulse=0
+    }
+    if(visible)frame=requestAnimationFrame(animate)
+  }
+  window.addEventListener('wallitor:params',({detail})=>{
+    if(eco!==(detail?.eco===true)){eco=!eco;dirty=true}
+    configured=true
+    music=detail?.music!==false
+    followPointer=detail?.followPointer!==false
+    syncPlayback()
+  })
   window.addEventListener('wallitor:pause',()=>{
     paused=true
-    cancelAnimationFrame(frame)
+    syncPlayback()
   })
   window.addEventListener('wallitor:resume',()=>{
     if(!paused) return
     paused=false
     last=performance.now()
-    frame=requestAnimationFrame(animate)
+    syncPlayback()
   })
+  document.addEventListener('visibilitychange',syncPlayback)
+  reduced.addEventListener('change',syncPlayback)
+  window.addEventListener('pagehide',()=>{
+    disposed=true
+    syncPlayback()
+  },{once:true})
   function animate(now) {
     if(paused) return
     if(dirty) {
@@ -342,13 +469,18 @@
       last=now-50
     }
     if (now-last>=1000/(effect.software?18:24)-1) {
-      seconds+=Math.min((now-last)*.001,.08)
+      const dt=Math.min((now-last)*.001,.08)
+      seconds+=dt
+      const ease=1-Math.exp(-dt*6)
+      roll+=(x-roll)*ease
+      pitch+=(y-pitch)*ease
+      pulse+=(target-pulse)*(1-Math.exp(-dt*(target>pulse ? 19 : 4.7)))
       last=now
       effect.draw(seconds)
     }
     frame=requestAnimationFrame(animate)
   }
-  frame=requestAnimationFrame(animate)
+  syncPlayback()
 })()
 </script>
 </body>

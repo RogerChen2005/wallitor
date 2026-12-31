@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWallpaperStore } from '@/store'
 import { useLibraryView } from '@/store/libraryView'
@@ -215,6 +216,33 @@ describe('library pages', () => {
     expect(folder.tags).toEqual(['Blue', 'Night'])
   })
 
+  it('keeps click order and appends filtered matches in display order', () => {
+    const library = useLibraryView()
+    library.selection.add(cell.path)
+    library.filters.favorites = true
+    library.sort = 'name'
+    library.selectMatches()
+    expect(library.picked.map((item) => item.config.name)).toEqual(['Clouds', 'Forest', 'Stars'])
+
+    library.resetFilters()
+    library.selection.delete(cell.path)
+    library.selection.add(cell.path)
+    expect(library.picked.map((item) => item.config.name)).toEqual(['Forest', 'Stars', 'Clouds'])
+  })
+
+  it('resolves picks against the refreshed collection and drops missing entries', async () => {
+    const store = useWallpaperStore()
+    const library = useLibraryView()
+    library.selection.add('loose')
+    library.selection.add(other.path)
+    library.selection.add(cell.path)
+    store.wpList = [cell, { ...cell, path: 'loose' }]
+    await nextTick()
+    expect(library.picked.map((item) => item.path)).toEqual(['loose', cell.path])
+    expect(library.picked[0]).toBe(store.wpList[1])
+    expect(library.selection.has(other.path)).toBe(false)
+  })
+
   it('clears filters without leaving favorites, a folder or the unfiled collection', () => {
     for (const [scope, paths] of [
       [{ favorites: true }, [other.path, 'loose']],
@@ -413,6 +441,70 @@ describe('wallpaper library', () => {
     expect(store.wpList.map((item) => item.config.folder)).toEqual(['Night', 'Night'])
     expect(store.wpList[0]?.config.favorite).toBe(true)
     expect(store.busy).toBe(false)
+  })
+
+  it.each([
+    ['before', 'A.mp4', 35],
+    ['after', 'A.mp4', 35],
+    ['before', 'replacement.mp4', 80],
+    ['after', 'replacement.mp4', 80]
+  ] as const)(
+    'keeps the right volume when a save finishes %s a refresh of %s',
+    async (order, entry, volume) => {
+      const store = useWallpaperStore()
+      const config = { ...cell.config, option: { mute: false, volume: 80 } }
+      store.wpList = [{ ...cell, config }]
+      const source = store.wpList[0]!
+      const snapshot = JSON.stringify({
+        files: { [cell.path]: { 'config.json': 'config' } },
+        configs: { [cell.path]: { ...config, info: { ...config.info, entry_point: entry } } }
+      })
+      let finish!: () => void
+      const pending = new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      const saveFirst = order === 'before'
+      api.invoke
+        .mockReturnValueOnce(saveFirst ? pending.then(() => snapshot) : snapshot)
+        .mockReturnValueOnce(saveFirst ? undefined : pending)
+      const loading = store.loadWallpapers()
+      const saving = store.saveStyle(source, { mute: false, volume: 35 })
+      await (saveFirst ? saving : loading)
+      finish()
+      await Promise.all([loading, saving])
+      expect(source.config.option.volume).toBe(35)
+      expect(store.wpList[0]?.config.info.entry_point).toBe(entry)
+      expect(store.wpList[0]?.config.option.volume).toBe(volume)
+    }
+  )
+
+  it('does not replay a denied pointer grant into a concurrent library scan', async () => {
+    const store = useWallpaperStore()
+    const config = {
+      ...cell.config,
+      info: { ...cell.config.info, media_type: 'html' as const, entry_point: 'index.html' },
+      option: { mute: true, pointer: false }
+    }
+    store.wpList = [{ ...cell, config }]
+    const source = store.wpList[0]!
+    let finish!: (snapshot: string) => void
+    const scan = new Promise<string>((resolve) => {
+      finish = resolve
+    })
+    api.invoke.mockReturnValueOnce(scan).mockRejectedValueOnce(new Error('write failed'))
+    const loading = store.loadWallpapers()
+    await expect(store.saveStyle(source, { mute: true, pointer: true })).rejects.toThrow(
+      'write failed'
+    )
+    finish(
+      JSON.stringify({
+        files: { [cell.path]: { 'config.json': 'config' } },
+        configs: { [cell.path]: config }
+      })
+    )
+    await loading
+    expect(source.config.option.pointer).toBe(false)
+    expect(store.wpList[0]?.config.option.pointer).toBe(false)
   })
 
   it('leaves the entire selection in place on a failed folder write', async () => {
@@ -675,11 +767,13 @@ describe('multi-display playback', () => {
     return { opened, requests, fail, failSwitch, failClose, unhealthy, store: useWallpaperStore() }
   }
 
-  async function mirroredHtml() {
+  async function mirroredHtml(pointerOnly = false) {
     const players = simulatePlayers()
     const { store } = players
     const id = playlist.ids[0]
-    const grants = { icon_mode: 'custom', sync_displays: true, trail: { kind: 'custom' } }
+    const grants = pointerOnly
+      ? { pointer: true }
+      : { pointer: true, icon_mode: 'custom', sync_displays: true, trail: { kind: 'custom' } }
     async function scan(entry: string) {
       const config = {
         ...cell.config,
@@ -714,6 +808,7 @@ describe('multi-display playback', () => {
       for (const display of ['A', 'B']) {
         const option = {
           mute: true,
+          pointer: false,
           icon_mode: 'off',
           sync_displays: false,
           trail: { kind: 'off' }
@@ -729,6 +824,19 @@ describe('multi-display playback', () => {
       expect(requests).toHaveLength(2)
     }
   )
+
+  it('revokes independent pointer access on both mirrors after a source change', async () => {
+    const { store, update } = await mirroredHtml(true)
+    await update()
+    for (const display of ['A', 'B']) {
+      expect(store.activeFor(display)?.config.option.pointer).toBe(false)
+      expect(api.emitTo).toHaveBeenCalledWith(
+        playerLabel(display),
+        OPTIONS,
+        expect.objectContaining({ option: expect.objectContaining({ pointer: false }) })
+      )
+    }
+  })
 
   it('stops only the mirror that cannot receive revocation and saves the remaining layout', async () => {
     const { store, opened, id, update, requests } = await mirroredHtml()
@@ -1154,9 +1262,16 @@ describe('multi-display playback', () => {
     await store.saveQueue({ ...playlist, enabled: false })
   })
 
-  it.each(['manual', 'battery'])(
-    'adopts a delayed scheduled mirror after a %s pause without restarting it twice',
-    async (pause) => {
+  it.each([
+    ['manual', 'schedule'],
+    ['battery', 'schedule'],
+    ['manual', 'sequential'],
+    ['battery', 'sequential'],
+    ['manual', 'shuffle'],
+    ['battery', 'shuffle']
+  ] as const)(
+    'adopts a delayed mirror after a %s pause in %s mode without skipping the current item',
+    async (pause, mode) => {
       vi.useFakeTimers()
       vi.setSystemTime(new Date(2026, 3, 7, 9))
       const { store, requests } = simulatePlayers()
@@ -1172,8 +1287,11 @@ describe('multi-display playback', () => {
       }
       await store.saveQueue({
         ...playlist,
-        mode: 'schedule',
-        times: { [playlist.ids[0]]: '00:00', [playlist.ids[1]]: '12:00' }
+        mode,
+        times:
+          mode === 'schedule'
+            ? { [playlist.ids[0]]: '00:00', [playlist.ids[1]]: '12:00' }
+            : undefined
       })
       expect(requests).toHaveLength(2)
       if (pause === 'manual') await store.togglePlayback('pause')

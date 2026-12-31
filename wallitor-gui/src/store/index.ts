@@ -91,7 +91,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     fps_limit: 0,
     queues: {},
     language: 'zh-CN',
-    version: '1.4.0'
+    version: '1.4.1'
   })
 
   const paused = ref(false)
@@ -355,12 +355,25 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   let generation = 0
   // Scans and metadata writes can complete in either order. Keep committed
   // changes when an older snapshot arrives after the write.
-  type Metadata = Pick<wpConfig, 'favorite' | 'folder'>
+  type Metadata = Pick<wpConfig, 'favorite' | 'folder'> & {
+    style?: { entry: string; option: wpConfig['option'] }
+  }
   const changesDuringScan = new Map<string, Metadata>()
+  function applyMetadata(cell: Cell, { style, ...fields }: Metadata) {
+    Object.assign(cell.config, fields)
+    // A replacement under the same library ID can have different properties.
+    if (style && style.entry === cell.config.info.entry_point) cell.config.option = style.option
+  }
   function updateMetadata(cell: Cell, change: Metadata) {
-    Object.assign(cell.config, change)
+    applyMetadata(cell, change)
     if (loading.value)
       changesDuringScan.set(cell.path, { ...changesDuringScan.get(cell.path), ...change })
+  }
+  function updateSingle(cell: Cell, change: Metadata) {
+    updateMetadata(cell, change)
+    // The scan may already have replaced the cell while the write was pending.
+    const current = wpList.value.find((item) => item.path === cell.path)
+    if (current && current !== cell) applyMetadata(current, change)
   }
   async function loadWallpapers() {
     const current = ++generation
@@ -384,7 +397,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       releaseCovers(wpList.value)
       for (const item of items) {
         const saved = changesDuringScan.get(item.path)
-        if (saved) Object.assign(item.config, saved)
+        if (saved) applyMetadata(item, saved)
       }
       wpList.value = items
       desktop.syncLibrary(wpList.value)
@@ -429,9 +442,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     busy.value = true
     try {
       await invoke('set_favorite', { id: wallpaperId(cell.path), value })
-      updateMetadata(cell, { favorite: value })
-      const current = wpList.value.find((item) => item.path === cell.path)
-      if (current && current !== cell) current.config.favorite = value
+      updateSingle(cell, { favorite: value })
     } finally {
       busy.value = false
     }
@@ -497,15 +508,16 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
 
   async function saveStyle(cell: Cell, option: Cell['config']['option']) {
     checkIdle()
+    const entry = cell.config.info.entry_point
     busy.value = true
     updating.value = true
     try {
       await invoke('set_wallpaper_options', {
         id: wallpaperId(cell.path),
-        expectedEntry: cell.config.info.entry_point,
+        expectedEntry: entry,
         option
       })
-      cell.config.option = option
+      updateSingle(cell, { style: { entry, option } })
       await desktop.setStyle(cell, option)
     } finally {
       busy.value = false

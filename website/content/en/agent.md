@@ -42,7 +42,7 @@ Preview runs in an offline browser with hardware acceleration disabled. In 1.4.0
 
 Library commands such as `import` contact the current user's application or launch it in the tray. Playback restoration and rotation preferences still apply on startup.
 
-Before importing, explain which data the wallpaper will receive. A new import enables only the optional keys declared in the HTML entry file. This also applies to `.wallitor` packages. Users can turn off individual items or revoke them all under **Personalize → Data permissions**.
+Before importing, explain which data the wallpaper will receive. A new import enables only the optional keys declared in the HTML entry file. This also applies to `.wallitor` packages. Users can turn off individual items or revoke them all under **Personalize → Data permissions**. Keep `playback.viewport` and `cursor` out of `uses`. In 1.4.1, the first is a basic channel and the second requires the user's separate opt-in through pointer access or a visible custom trail.
 
 ```powershell
 $entry = Invoke-Wallitor import $work --name "Comet" --tag "Night"

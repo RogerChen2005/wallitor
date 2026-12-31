@@ -28,6 +28,7 @@ beforeEach(() => {
   })
 })
 afterEach(() => {
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
@@ -229,6 +230,62 @@ it('defers option refresh until the next read after going idle', async () => {
   expect(ipc.snapshot).toHaveBeenLastCalledWith(
     expect.objectContaining({ refresh: true, watch: ['params'] })
   )
+  api.close()
+})
+
+it('refreshes the viewport on resize or DPI changes only while watched and active', async () => {
+  const api = new WallpaperApi('viewport')
+  const watch = 'playback.viewport'
+  const frame = { clientWidth: 1920, clientHeight: 1080 } as HTMLIFrameElement
+  const disconnect = vi.fn()
+  const observe = vi.fn()
+  const media = new EventTarget()
+  let resized!: () => void
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        resized = callback
+      }
+      observe = observe
+      disconnect = disconnect
+    }
+  )
+  vi.stubGlobal('matchMedia', () => media)
+  vi.stubGlobal('devicePixelRatio', 1)
+  ipc.snapshot.mockResolvedValue({ snapshots: { [watch]: samples[watch] }, nextMs: 0 })
+  await api.start(vi.fn(), false, undefined, undefined, () => ({ frame, zoom: 1, x: 0.5, y: 0.5 }))
+  api.demand([], [watch])
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(ipc.snapshot).toHaveBeenCalledOnce()
+  expect(observe).not.toHaveBeenCalled()
+  api.demand([watch], [])
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(observe).toHaveBeenCalledWith(frame)
+  resized()
+  expect(ipc.snapshot).toHaveBeenCalledTimes(2)
+  Object.assign(frame, { clientWidth: 1536 })
+  resized()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(ipc.snapshot).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      watch: [watch],
+      once: [watch],
+      refresh: false
+    })
+  )
+  vi.stubGlobal('devicePixelRatio', 1.5)
+  media.dispatchEvent(new Event('change'))
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(ipc.snapshot).toHaveBeenCalledTimes(4)
+  api.refresh(true)
+  expect(disconnect).toHaveBeenCalledOnce()
+  api.refresh(false)
+  expect(observe).toHaveBeenCalledTimes(2)
+  api.demand([], [])
+  expect(disconnect).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(vi.getTimerCount()).toBe(0)
   api.close()
 })
 

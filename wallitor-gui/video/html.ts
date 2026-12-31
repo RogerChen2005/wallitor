@@ -5,6 +5,7 @@ import type { LayoutEvent } from '@/ts/playback'
 import { projectFolder } from '@/ts/library'
 import { projectDocument } from './project'
 import {
+  drawsCustomTrail,
   normalizeParams,
   wallpaperStyle,
   type TrailOptions,
@@ -74,6 +75,15 @@ export function htmlSurface(
   let reason: PlaybackReason = 'playing'
   let actual: number | null = null
   let measuredAt = 0
+  // Preview positions are local pointer events, never desktop samples.
+  // Keep one-shot reads separate from subscriptions and old custom trails.
+  let previewPointer = false
+  let watchingPointer = false
+  let previewPoint: { x: number; y: number } | null = null
+  function publishPreviewPoint() {
+    const status = !previewPointer ? 'denied' : reason !== 'playing' ? 'paused' : 'ready'
+    deliver({ cursor: { status, value: status === 'ready' ? previewPoint : null } })
+  }
   function connect(next?: MessagePort) {
     if (!next || port || disconnected) return
     port = next
@@ -81,7 +91,16 @@ export function htmlSurface(
     next.onmessage = ({ data }) => {
       if (disconnected || port !== next || !data) return
       if (data.type === 'wallitor:demand') {
-        api.demand?.(data.watch, data.once)
+        if (nativeInputs) return api.demand?.(data.watch, data.once)
+        const { watch, once } = data
+        if (!Array.isArray(watch) || !Array.isArray(once)) return
+        const first = !watchingPointer && watch.includes('cursor')
+        watchingPointer = watch.includes('cursor')
+        if (first || once.includes('cursor')) publishPreviewPoint()
+        api.demand?.(
+          watch.filter((key) => key !== 'cursor'),
+          once.filter((key) => key !== 'cursor')
+        )
       } else if (data.type === 'wallitor:rate' && Number.isFinite(data.actual)) {
         measuredAt = performance.now()
         actual = data.actual
@@ -199,6 +218,8 @@ export function htmlSurface(
           frame.onload = null
           port?.close()
           port = undefined
+          watchingPointer = false
+          previewPoint = null
           frame.remove()
           frame = fresh
           ready = false
@@ -224,7 +245,8 @@ export function htmlSurface(
           reason,
           target: fps,
           actual: actual !== null && performance.now() - measuredAt < 1800 ? actual : null
-        })
+        }),
+        () => ({ frame, zoom, x: anchorX, y: anchorY })
       )
     },
     refreshApi() {
@@ -240,7 +262,7 @@ export function htmlSurface(
       port?.postMessage({ type: 'wallitor:layout', detail })
     },
     moveCursor(point: [number, number] | null) {
-      if (nativeInputs || !port || !trail || this.paused) return
+      if (nativeInputs || !port || !previewPointer || this.paused) return
       if (point && !point.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)) return
       // Undo scale() around transform-origin so the wallpaper can draw at
       // detail.x * innerWidth, detail.y * innerHeight even when zoomed.
@@ -248,20 +270,27 @@ export function htmlSurface(
         x: anchorX + (point[0] - anchorX) / zoom,
         y: anchorY + (point[1] - anchorY) / zoom
       }
-      port.postMessage({ type: 'wallitor:cursor', detail })
+      previewPoint = detail
+      if (watchingPointer) publishPreviewPoint()
+      if (trail) port.postMessage({ type: 'wallitor:cursor', detail })
     },
     setOptions(options: Required<Personalization>) {
-      api?.refresh()
       Object.assign(frame.style, wallpaperStyle(options))
       zoom = options.zoom
       anchorX = options.x / 100
       anchorY = options.y / 100
+      api?.refresh()
       // Snapshot the plain fields even if the Vue preview uses a reactive proxy.
-      const nextTrail =
-        options.trail.kind === 'custom' && options.trail.opacity > 0 ? { ...options.trail } : null
+      const nextTrail = drawsCustomTrail(options.trail) ? { ...options.trail } : null
       if (!nativeInputs && JSON.stringify(nextTrail) !== JSON.stringify(trail)) {
         trail = nextTrail
         sendTrail(trail)
+      }
+      const allowed = options.pointer || !!nextTrail
+      if (!nativeInputs && previewPointer !== allowed) {
+        previewPointer = allowed
+        previewPoint = null
+        if (watchingPointer || !allowed) publishPreviewPoint()
       }
       const next = normalizeParams(options.params)
       if (JSON.stringify(params) === JSON.stringify(next)) return
@@ -285,6 +314,8 @@ export function htmlSurface(
       reason = next
       actual = null
       this.paused = true
+      previewPoint = null
+      if (watchingPointer) publishPreviewPoint()
       api?.refresh(true)
       if (!wasPaused) sendPlayback('wallitor:pause')
       else port?.postMessage({ type: 'wallitor:metrics' })
@@ -292,6 +323,7 @@ export function htmlSurface(
     async play() {
       this.paused = false
       reason = 'playing'
+      if (watchingPointer) publishPreviewPoint()
       api?.refresh(false)
       sendPlayback('wallitor:resume')
     },

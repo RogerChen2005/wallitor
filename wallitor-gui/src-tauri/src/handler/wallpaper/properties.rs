@@ -133,7 +133,7 @@ pub(super) fn check_options(
                 matches!(value.as_str(), Some("off" | "dim"))
                     || (kind == "html" && value == "custom")
             }
-            "sync_displays" => value.as_bool().is_some_and(|on| !on || kind == "html"),
+            "sync_displays" | "pointer" => value.as_bool().is_some_and(|on| !on || kind == "html"),
             "trail" => value.as_object().is_some_and(|fields| {
                 fields.iter().all(|(name, v)| match name.as_str() {
                     "kind" => {
@@ -188,7 +188,7 @@ mod tests {
         for kind in ["html", "video"] {
             for mode in ["off", "dim"] {
                 assert!(accepts(
-                    json!({"mute":true,"icon_mode":mode,"sync_displays":false}),
+                    json!({"mute":true,"icon_mode":mode,"sync_displays":false,"pointer":false}),
                     kind
                 ));
             }
@@ -197,12 +197,15 @@ mod tests {
                 json!({"mute":true,"icon_mode":true}),
                 json!({"mute":true,"sync_displays":1}),
                 json!({"mute":true,"sync_displays":"true"}),
+                json!({"mute":true,"pointer":1}),
+                json!({"mute":true,"pointer":"true"}),
             ] {
                 assert!(!accepts(invalid, kind));
             }
             for sensitive in [
                 json!({"mute":true,"icon_mode":"custom"}),
                 json!({"mute":true,"sync_displays":true}),
+                json!({"mute":true,"pointer":true}),
             ] {
                 assert_eq!(accepts(sensitive, kind), kind == "html");
             }

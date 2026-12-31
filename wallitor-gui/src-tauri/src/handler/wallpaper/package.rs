@@ -368,7 +368,7 @@ mod tests {
         let index = br#"<link href="css/main.css" rel="stylesheet"><script src="js/main.js"></script>
             <script id="wallitor-properties" type="application/json">{"stars":{"label":"Stars","type":"toggle","default":false}}</script>"#;
         let options = json!({"mute":true,"params":{"stars":true},"trail":{"kind":"custom","color":"#82ceee"},
-            "icon_mode":"custom","sync_displays":true});
+            "icon_mode":"custom","sync_displays":true,"pointer":true});
         package(
             &input,
             2,
@@ -391,6 +391,7 @@ mod tests {
         assert_eq!(config.option.extra["trail"]["kind"], "off");
         assert!(!config.option.extra.contains_key("icon_mode"));
         assert!(!config.option.extra.contains_key("sync_displays"));
+        assert!(!config.option.extra.contains_key("pointer"));
         assert_eq!(config.option.extra["trail"]["color"], "#82ceee");
         // An Agent update may have switched the entry point. Export just that tree.
         let project = folder.join("res/project-42");
@@ -407,11 +408,13 @@ mod tests {
             serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
         assert!(!manifest.option.extra.contains_key("icon_mode"));
         assert!(!manifest.option.extra.contains_key("sync_displays"));
+        assert!(!manifest.option.extra.contains_key("pointer"));
         assert_eq!(manifest.option.extra["trail"]["kind"], "off");
         // Export must leave the local user's authorization in place.
         let (_, original) = open_entry(&root, &id).unwrap();
         assert_eq!(original.option.extra["icon_mode"], "custom");
         assert_eq!(original.option.extra["sync_displays"], true);
+        assert_eq!(original.option.extra["pointer"], true);
         assert_eq!(zip.len(), 7);
         assert!(zip.file_names().any(|name| name == "project/css/main.css"));
         let new_id = import(&root, &output).unwrap();
@@ -435,7 +438,7 @@ mod tests {
     fn format_one_stays_single_file_and_disables_html_custom_trails() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("page.wallitor");
-        let options = json!({"mute":true,"trail":{"kind":"custom"},"icon_mode":"custom","sync_displays":true});
+        let options = json!({"mute":true,"trail":{"kind":"custom"},"icon_mode":"custom","sync_displays":true,"pointer":true});
         package(
             &path,
             1,
@@ -448,6 +451,7 @@ mod tests {
         assert_eq!(config.option.extra["trail"]["kind"], "off");
         assert!(!config.option.extra.contains_key("icon_mode"));
         assert!(!config.option.extra.contains_key("sync_displays"));
+        assert!(!config.option.extra.contains_key("pointer"));
         let output = dir.path().join("out.wallitor");
         export(dir.path(), &id, &output).unwrap();
         assert!(open_archive(&output)

@@ -13,6 +13,7 @@
   let handle
   let paused = false
   let customTrail = false
+  let syncLegacyCursor
   function publishCursor(detail) {
     window.dispatchEvent(new CustomEvent('wallitor:cursor', { detail }))
   }
@@ -139,6 +140,7 @@
       } else if (type === 'wallitor:trail') {
         if (customTrail && !detail) publishCursor(null)
         customTrail = detail?.kind === 'custom'
+        syncLegacyCursor?.()
         window.dispatchEvent(new CustomEvent(type, { detail }))
       } else if (type === 'wallitor:layout') {
         if (!paused || detail === null) window.dispatchEvent(new CustomEvent(type, { detail }))
@@ -161,11 +163,20 @@
     const add = window.addEventListener
     const remove = window.removeEventListener
     const legacy = new Map([
-      ['wallitor:cursor', ['cursor', 'trail']],
+      ['wallitor:cursor', ['trail']],
       ['wallitor:layout', ['layout']],
       ['wallitor:trail', ['trail']]
     ])
     const tracked = new Set()
+    // A legacy trail listener alone must not start cursor sampling when a
+    // wallpaper has independent pointer permission but custom trails are off.
+    const cursorMarker = () => {}
+    syncLegacyCursor = () => {
+      if (customTrail && [...tracked].some((item) => item.type === 'wallitor:cursor'))
+        topics.cursor.listeners.add(cursorMarker)
+      else topics.cursor.listeners.delete(cursorMarker)
+      demand()
+    }
     const capture = (options) => (typeof options === 'boolean' ? options : !!options?.capture)
     function find(type, listener, options) {
       for (const item of tracked)
@@ -183,7 +194,7 @@
         remove.call(window, type, item.handle, item.capture)
         options?.signal?.removeEventListener('abort', item.clear)
         for (const key of keys) topics[key].listeners.delete(item.marker)
-        demand()
+        syncLegacyCursor()
       }
       item.handle = (event) => {
         if (options?.once) item.clear()
@@ -195,7 +206,7 @@
       tracked.add(item)
       options?.signal?.addEventListener('abort', item.clear, { once: true })
       for (const key of keys) topics[key].listeners.add(item.marker)
-      demand()
+      syncLegacyCursor()
     }
     window.removeEventListener = function (type, listener, options) {
       const item = legacy.has(type) && (!this || this === window) && find(type, listener, options)

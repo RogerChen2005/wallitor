@@ -43,9 +43,9 @@ md.renderer.rules.link_open = (tokens, i, options, env, self) => {
   const match = /^([a-z-]+)\.md(#.*)?$/.exec(href)
   if (match) {
     if (!env.links[match[1]]) throw Error('Unknown page ' + href)
-    token.attrSet('href', match[1] + '.html' + (match[2] ?? ''))
+    token.attrSet('href', env.root + env.links[match[1]].url + (match[2] ?? ''))
   } else if (href.endsWith('/examples/tide-clock.html')) {
-    token.attrSet('href', 'examples.html#tide-clock')
+    token.attrSet('href', env.root + env.links.examples.url + '#tide-clock')
   } else if (/^https:\/\//.test(href)) {
     token.attrSet('rel', 'noopener noreferrer')
     token.attrSet('target', '_blank')
@@ -67,7 +67,7 @@ export function article(id, site) {
     const nav = rest.findIndex((row) => row.includes('wallitor.d.ts'))
     if (nav !== -1) rest.splice(nav, 1)
   }
-  const env = { zh: site.zh, links: site.links }
+  const env = { zh: site.zh, links: site.links, root: site.root }
   const tokens = md.parse(rest.join('\n'), env)
   const title = line.slice(2)
   const toc = []

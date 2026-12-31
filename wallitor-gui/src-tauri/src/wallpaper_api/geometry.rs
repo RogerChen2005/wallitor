@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 use windows_sys::Win32::{
     Foundation::RECT,
     Graphics::Gdi::{GetMonitorInfoW, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONULL},
+    UI::HiDpi::GetDpiForWindow,
     UI::WindowsAndMessaging::{
         GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
         SM_YVIRTUALSCREEN,
@@ -17,6 +18,38 @@ use windows_sys::Win32::{
 };
 
 static ORIGIN: LazyLock<i64> = LazyLock::new(|| chrono::Utc::now().timestamp_millis());
+
+// A preview has no dedicated HWND. Its trusted parent measures the iframe
+// before the CSS transform. Never use these inputs for desktop playback.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PreviewBox {
+    width: u32,
+    height: u32,
+    scale_factor: f64,
+    zoom: f64,
+    x: f64,
+    y: f64,
+}
+impl PreviewBox {
+    pub fn snapshot(&self) -> Value {
+        if !(1..=32768).contains(&self.width)
+            || !(1..=32768).contains(&self.height)
+            || !(0.25..=10.).contains(&self.scale_factor)
+            || !(1.0..=3.0).contains(&self.zoom)
+            || !(0.0..=1.0).contains(&self.x)
+            || !(0.0..=1.0).contains(&self.y)
+        {
+            return status("unavailable");
+        }
+        Plane {
+            x: self.x,
+            y: self.y,
+            zoom: self.zoom,
+        }
+        .viewport(self.width, self.height, self.scale_factor)
+    }
+}
 
 pub(super) struct Plane {
     x: f64,
@@ -34,6 +67,32 @@ impl Plane {
     }
     fn axis(&self, v: f64, a: f64) -> f64 {
         a + (v - a) / self.zoom
+    }
+    fn viewport(&self, width: u32, height: u32, scale: f64) -> Value {
+        let visible = self.area(Area {
+            x: 0.,
+            y: 0.,
+            width: 1.,
+            height: 1.,
+        });
+        ready(json!({"width":width,"height":height,"scaleFactor":scale,
+                     "zoom":self.zoom,"visibleRect":visible}))
+    }
+    pub fn player_viewport(&self, hwnd: usize) -> Value {
+        let Some(view) = desktop_layout::viewport(hwnd) else {
+            return status("unavailable");
+        };
+        // SAFETY: viewport checks the owner and physical client bounds. A
+        // stale window reports zero DPI. No desktop origin leaves Rust.
+        let dpi = unsafe { GetDpiForWindow(hwnd as _) };
+        if dpi == 0 {
+            return status("unavailable");
+        }
+        self.viewport(
+            view.right.abs_diff(view.left),
+            view.bottom.abs_diff(view.top),
+            f64::from(dpi) / 96.,
+        )
     }
     fn area(&self, cell: Area) -> Area {
         Area {
@@ -161,6 +220,29 @@ fn virtual_screen() -> Option<RECT> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn viewport_uses_local_pixels_and_clips_zoom_around_the_anchor() {
+        let plane = Plane::new(&json!({"zoom":2,"x":25,"y":100}));
+        assert_eq!(
+            plane.viewport(3840, 2160, 1.5),
+            ready(json!({
+                "width":3840,"height":2160,"scaleFactor":1.5,"zoom":2.0,
+                "visibleRect":{"x":0.125,"y":0.5,"width":0.5,"height":0.5}
+            }))
+        );
+        let mut preview = PreviewBox {
+            width: 640,
+            height: 360,
+            scale_factor: 1.25,
+            zoom: 1.,
+            x: 0.5,
+            y: 0.5,
+        };
+        assert_eq!(preview.snapshot()["value"]["visibleRect"]["width"], 1.);
+        preview.width = 0;
+        assert_eq!(preview.snapshot(), status("unavailable"));
+        assert_eq!(plane.player_viewport(0), status("unavailable"));
+    }
     #[test]
     fn work_area_clips_to_the_local_player_before_zoom() {
         let view = RECT {

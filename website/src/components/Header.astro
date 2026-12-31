@@ -1,0 +1,73 @@
+---
+import Icon from './Icon.astro'
+import Search from './Search.astro'
+import { catalog, locationFor } from '../../lib/catalog.js'
+const { lang, id } = Astro.props
+const { zh, links, github } = catalog(lang)
+const base = '../'.repeat(links[id].url.split('/').length - 1)
+const other = base + locationFor(id, zh ? 'en' : 'zh')
+const home = id === 'home'
+const tabs = [
+  ['getting-started', zh ? '文档' : 'Docs'],
+  ['api', zh ? 'API 参考' : 'API'],
+  ['examples', zh ? '示例库' : 'Examples']
+]
+---
+<div class:list={['site-head', { home }]}>
+  <a class="brand" href={base + links.home.url}>
+    <img src={base + 'assets/logo.svg'} width="32" height="32" alt="" />Wallitor
+  </a>
+  <nav class="site-links" id="main-links" aria-label={zh ? '网站导航' : 'Main navigation'}>
+    {tabs.map(([key, label]) => <a class:list={{ active: (key === id || key === 'getting-started' && !['examples','api'].includes(id)) }} href={base + links[key].url}>{label}</a>)}
+  </nav>
+  <div class="options">
+    <Search lang={lang} base={base} />
+    <a class="locale" href={other} hreflang={zh ? 'en' : 'zh-CN'} aria-label={zh ? 'English' : '简体中文'} title={zh ? 'English' : '简体中文'}>
+      <Icon name="Languages" size={19} />
+      <span>{zh ? 'EN' : '中'}</span>
+    </a>
+    <button class="theme" aria-label={zh ? '切换明暗主题' : 'Switch theme'}><Icon name="Moon" size={18}/><Icon name="Sun" size={19}/></button>
+    <a class="repo" href={github} target="_blank" rel="noopener noreferrer" aria-label="GitHub"><Icon name="Github" size={20}/></a>
+    {home && <button class="menu" popovertarget="home-navigation" aria-label={zh ? '导航' : 'Menu'}><Icon name="Menu" /></button>}
+  </div>
+</div>
+<script is:inline>
+  (() => {
+    const html = document.documentElement
+    document.querySelector('.theme').onclick = () => {
+      const theme = html.dataset.theme === 'dark' ? 'light' : 'dark'
+      html.dataset.theme = theme
+      try { localStorage.setItem('starlight-theme', theme) } catch {}
+    }
+  })()
+</script>
+<style>
+  .site-head { display:flex; height:100%; align-items:center; gap:clamp(1.5rem,4vw,4rem); font-family:Manrope,'Segoe UI',system-ui,sans-serif; font-size:.94rem; line-height:1.4; color:var(--sl-color-white,#13213c) }
+  .site-head a { text-decoration:none; color:inherit }
+  .brand,.options,.site-links,.options > a,.options > button { display:flex; align-items:center }
+  .brand { font-size:1.24rem; letter-spacing:-.04em; font-weight:800; gap:.58rem; flex:none }
+  .site-links { gap:2rem; font-weight:550; height:100% }
+  .site-links a { position:relative; height:100%; display:flex; align-items:center; }
+  .site-links .active::after { content:""; position:absolute; bottom:-1px; left:0; right:0; height:3px; background:var(--blue); border-radius:3px 3px 0 0 }
+  .site-links a,.options { color:var(--sl-color-gray-2,#4b5871) }
+  .site-links a:hover,.site-links .active { color:var(--sl-color-text-accent,#1769d6) }
+  .options { margin-inline-start:auto; gap:.5rem }
+  .options > a,.options > button { min-width:35px; height:36px; justify-content:center; padding:0 .4rem; border-radius:.55rem; cursor:pointer; border:none; background:none; color:inherit; gap:.3rem; font:inherit }
+  .options > a:hover,.options > button:hover { background:var(--sl-color-gray-6,#eef2f8) }
+  .locale span { font-size:.77rem; font-weight:650 }
+  :global(html[data-theme="dark"]) .theme :global(svg:first-child),:global(html[data-theme="light"]) .theme :global(svg:last-child),.options .menu { display:none }
+  @media(min-width:800px){
+    .site-head {gap:0}
+    .brand {width:calc(var(--nav) + var(--page-pad) - var(--logo-pad));font-size:1.38rem}
+  }
+  @media(max-width:799px){
+    .site-head { gap:.35rem }
+    .site-links,.locale span { display:none }
+    .options .menu { display:flex }
+    .options { gap:.08rem }
+    .brand { font-size:1.06rem; gap:.4rem }
+    .brand img { width:27px;height:27px }
+  }
+  @media(max-width:510px){ .options .repo {display:none} }
+  @media(max-width:360px){ .options > a,.options > button {min-width:29px;padding:0 .27rem} }
+</style>

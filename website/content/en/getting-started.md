@@ -27,3 +27,9 @@ Closing the main window leaves Wallitor in the system tray. Click its icon to re
 ## Try Tide Clock
 
 In 1.4.0 or later, choose **Add wallpaper → Built-in samples → Tide Clock**. The [sample](examples.md#tide-clock) follows the Windows theme and moves the clock away from desktop icons. **Personalize → Data permissions** lists the six [optional keys](api.md) it declares. Choose **Revoke all** to keep the time without sharing optional data.
+
+Tide Clock in 1.4.1 also moves the glass in response to music. Download the HTML from the [gallery](examples.md#tide-clock), import it into Wallitor, enable **Audio spectrum**, and play music. The browser preview uses a simulated beat. With reduced motion enabled, this version stops subscribing to the spectrum.
+
+## Try pointer parallax
+
+In 1.4.1, add a fresh copy of [Harbor Breeze](examples.md#fishing-village). Enable **Personalize → Allow wallpaper to read pointer position**, set parallax above zero and apply the wallpaper. Move the pointer on the desktop to see the nearby leaves and pier shift more than the distant mountains. Try it with trails off or with a built-in trail. Previously imported copies stay unchanged.

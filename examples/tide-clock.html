@@ -132,6 +132,11 @@
         }
       }
     </style>
+    <script type="application/json" id="wallitor-properties">
+      {
+        "eco": { "type": "toggle", "label": "节能渲染 · Energy saver", "default": false }
+      }
+    </script>
     <script type="application/json" id="wallitor-api">
       {
         "apiVersion": 1,
@@ -154,17 +159,56 @@
         <time id="time"
           ><span id="hours">--</span><span id="colon">:</span><span id="minutes">--</span></time
         >
-        <canvas id="spectrum" width="1100" height="160" aria-hidden="true"></canvas>
+        <canvas id="spectrum" aria-hidden="true"></canvas>
         <div id="metrics"></div>
       </div>
     </main>
     <script>
       'use strict'
-      const renderTide = (() => {
+      ;(function tideClock() {
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+        // Reuse the spectrum already displayed under the clock. The positive
+        // difference from its smoothed low end gives a short attack on a kick.
+        // Sound drives geometry only. Keep the studio and glass lighting steady.
+        const bands = new Float32Array(32)
+        const sound = new Float32Array(4)
+        function followSound(signal, active, dt) {
+          if (!signal) {
+            bands.fill(0)
+            sound.fill(0)
+            return
+          }
+          let low = 0,
+            middle = 0,
+            high = 0,
+            attack = 0
+          const rise = 1 - Math.exp(-dt * 18)
+          const fall = 1 - Math.exp(-dt * 7)
+          for (let k = 0; k < bands.length; k++) {
+            const delta = (active ? signal.bands[k] : 0) - bands[k]
+            if (k < 3) attack += delta
+            bands[k] += delta * (delta > 0 ? rise : fall)
+            if (k < 6) low += bands[k]
+            else if (k < 20) middle += bands[k]
+            else high += bands[k]
+          }
+          sound[0] = low / 6
+          sound[1] = Math.min(1, (middle * 1.5) / 14)
+          sound[2] = Math.min(1, (high * 2) / 12)
+          const hit = Math.max(0, Math.min(1, attack * 1.6 - 0.07))
+          sound[3] += (hit - sound[3]) * (hit > sound[3] ? 1 - Math.exp(-dt * 32) : fall)
+          if (!active && !sound.some((v) => v > 0.003)) {
+            sound.fill(0)
+            bands.fill(0)
+          }
+        }
         // Stage units are film pixels. Anchor each group to its own corner
         // so portrait and ultrawide screens keep the center clear.
-        function pieces(w, h, t, bass, treble) {
+        function pieces(w, h, t) {
           const { sin, cos } = Math
+          const [low, middle, high, hit] = sound
+          const bass = 0.65 * low + 0.5 * hit
+          const treble = 0.8 * high + 0.2 * hit
           const a = t * 0.26
           const x = 107 + cos(a) * 27,
             y = 116 + sin(a) * 20
@@ -192,18 +236,18 @@
           return [
             [
               pane(
-                x + 64,
-                y - 65,
+                x + 64 + 28 * middle,
+                y - 65 + 14 * middle,
                 236,
                 35,
-                [0.4 + 0.18 * cos(0.93 * a), -0.5, 0.68 + 0.18 * cos(a)],
+                [0.4 + 0.18 * cos(0.93 * a), -0.5, 0.68 + 0.18 * cos(a) + 0.18 * middle],
                 '#5e39e7',
                 '#9576fa'
               ),
               orb(
                 w - 418 + 31 * sin(a + 1.5),
-                200 + 26 * cos(a),
-                97 + 8 * bass,
+                200 + 26 * cos(a) - 30 * bass,
+                97 + 16 * bass,
                 '#ffbc34',
                 '#ff5026'
               ),
@@ -231,25 +275,25 @@
               loop(
                 w - 139,
                 80 + 18 * sin(a * 0.9),
-                161 + 6 * bass,
-                48,
-                [-0.75 + 0.2 * sin(a), 0.39, 0.04 + 0.43 * cos(0.67 * a)],
+                161 + 21 * bass,
+                48 + 7 * hit,
+                [-0.75 + 0.2 * sin(a) + 0.2 * bass, 0.39, 0.04 + 0.43 * cos(0.67 * a)],
                 '#ff443f',
                 '#ffae16'
               ),
               loop(
                 85,
                 h - 62 - 28 * sin(a),
-                224 + 9 * bass,
-                70,
-                [0.73, 0.44 + 0.17 * cos(a), -0.54 + 0.45 * sin(0.65 * a)],
+                224 + 25 * bass,
+                70 + 9 * hit,
+                [0.73 - 0.19 * bass, 0.44 + 0.17 * cos(a), -0.54 + 0.45 * sin(0.65 * a)],
                 '#1aabff',
                 '#03e0be'
               ),
               orb(
                 w - 535 + 26 * cos(a),
-                h - 211 + 19 * sin(a),
-                32 + 5 * treble,
+                h - 211 + 19 * sin(a) - 28 * treble,
+                32 + 9 * treble,
                 '#ff8842',
                 '#ffca16'
               )
@@ -260,35 +304,54 @@
                 y + 53,
                 220,
                 34,
-                [0.56 + 0.13 * sin(a), -0.66, -0.24 + 0.2 * cos(a)],
+                [0.56 + 0.13 * sin(a), -0.66 - 0.16 * middle, -0.24 + 0.2 * cos(a) - 0.17 * middle],
                 '#19d4ff',
                 '#0068dc'
               ),
-              orb(454 + 30 * cos(a), 190 + 29 * sin(a), 37 + 6 * treble, '#0c91ff', '#23ffe3'),
+              orb(
+                454 + 30 * cos(a),
+                190 + 29 * sin(a) + 33 * treble,
+                37 + 9 * treble,
+                '#0c91ff',
+                '#23ffe3'
+              ),
               loop(
                 u - 25,
                 v + 4,
-                247 + 10 * bass,
-                81,
-                [0.49 + 0.29 * cos(0.97 * a), 0.48 + 0.19 * sin(a), 0.47 * a + 0.14 * bass],
+                247 + 25 * bass,
+                81 + 12 * hit,
+                [0.49 + 0.29 * cos(0.97 * a), 0.48 + 0.19 * sin(a), 0.47 * a + 0.28 * bass],
                 '#7120fc',
                 '#418bff',
                 -1
               ),
-              orb(u - 92, v - 97 - 14 * bass, 84 + 6 * bass, '#0080fb', '#14daef'),
-              orb(467 + 22 * sin(a), h - 252 + 17 * cos(a), 29 + 6 * treble, '#ff51c0', '#6033fe')
+              orb(u - 92, v - 97 - 36 * bass, 84 + 13 * bass, '#0080fb', '#14daef'),
+              orb(
+                467 + 22 * sin(a),
+                h - 252 + 17 * cos(a) - 30 * treble,
+                29 + 8 * treble,
+                '#ff51c0',
+                '#6033fe'
+              )
             ]
           ]
         }
 
+        // Project only the visible part of the film into each drawing surface.
+        function project(ctx, area) {
+          const sx = ctx.canvas.width / area.width
+          const sy = ctx.canvas.height / area.height
+          ctx.setTransform(sx, 0, 0, sy, -area.x * sx, -area.y * sy)
+        }
+
         // A reusable matte cyclorama with broad pools of light and contact shadows.
-        function plate(w, h, dark) {
+        function plate(w, h, area, dark) {
           const canvas = document.createElement('canvas')
-          const s = Math.min(1, 1152 / Math.max(w, h))
+          const s = Math.min(1, 1152 / Math.max(w, h), area.pixelsX / w, area.pixelsY / h)
           canvas.width = Math.max(1, Math.round(w * s))
           canvas.height = Math.max(1, Math.round(h * s))
           const c = canvas.getContext('2d')
-          c.scale(canvas.width / w, canvas.height / h)
+          project(c, area)
           const base = c.createLinearGradient(0, 0, 0, h)
           base.addColorStop(0, dark ? '#101735' : '#fbfdff')
           base.addColorStop(1, dark ? '#080f26' : '#e4efff')
@@ -513,12 +576,14 @@
               )
             return colors.get(color)
           }
+          let crop
           return {
-            prepare(background, w, h, dark) {
+            prepare(background, area, dark) {
+              crop = area
               const { width, height } = gl.canvas
               gl.viewport(0, 0, width, height)
               gl.useProgram(glass)
-              gl.uniform2f(uniform.stage, w, h)
+              gl.uniform2f(uniform.stage, crop.width, crop.height)
               gl.uniform2f(uniform.resolution, width, height)
               gl.uniform1f(uniform.night, dark ? 1 : 0)
               gl.bindTexture(target, image)
@@ -552,7 +617,7 @@
                 for (const [shape, x, y, dims, spin, ink, edge] of layers[i]) {
                   gl.uniform1f(uniform.shape, shape)
                   z -= 0.08
-                  gl.uniform3f(uniform.center, x, y, z)
+                  gl.uniform3f(uniform.center, x - crop.x, y - crop.y, z)
                   gl.uniform3fv(uniform.dims, dims)
                   gl.uniform3fv(uniform.spin, spin)
                   gl.uniform3fv(uniform.ink, rgb(ink))
@@ -565,19 +630,18 @@
         }
 
         // Offline preview and machines without WebGL use the same composition.
-        // Cache the painted studio and only animate the small spectrum on top.
+        // Cache the painted studio. Redraw the software fallback only for music.
         function flatRenderer(ctx) {
-          let backing, w, h, night
+          let backing, crop, night
           return {
-            prepare(plate, width, height, dark) {
+            prepare(plate, area, dark) {
               backing = plate
-              w = width
-              h = height
+              crop = area
               night = dark
-              ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0)
+              project(ctx, crop)
             },
             paint(layers) {
-              ctx.drawImage(backing, 0, 0, w, h)
+              ctx.drawImage(backing, crop.x, crop.y, crop.width, crop.height)
               for (const [shape, x, y, [r, b], spin, a, c] of layers.flat()) {
                 ctx.save()
                 ctx.translate(x, y)
@@ -635,13 +699,11 @@
           dial = el('dial'),
           wave = el('spectrum')
         const state = {}
-        const reduced = matchMedia('(prefers-reduced-motion: reduce)')
         let frozen = false,
           request = 0,
           previous = 0,
           phase = 0,
           lastSeconds = 0
-        const bands = new Float32Array(32)
         const iconPaths = [
           'M8 2v3m8-3v3M8 19v3m8-3v3M2 8h3m-3 8h3m14-8h3m-3 8h3M5 5h14v14H5zM9 9h6v6H9z',
           'M2 6h20v12H2zM6 10v4m4-4v4m4-4v4m4-4v4M6 18v2m12-2v2',
@@ -730,9 +792,17 @@
           dial.style.left = best.x * 100 + '%'
           dial.style.top = best.y * 100 + '%'
           dial.style.width = normal * best.s + 'px'
+          // Keep the DOM dial sharp without a large fixed audio canvas in previews.
+          const size = Math.min(4096, normal * best.s * (devicePixelRatio || 1) * zoom)
+          const width = Math.max(1, Math.round(size * 0.55))
+          const height = Math.max(1, Math.round(size * 0.08))
+          if (wave.width !== width || wave.height !== height) {
+            wave.width = width
+            wave.height = height
+            ink.setTransform(width / 550, 0, 0, height / 80, 0, 0)
+          }
         }
         const ink = wave.getContext('2d')
-        ink.scale(2, 2)
         function spectrum() {
           const dark = root.dataset.theme === 'dark'
           const signal = state['audio.spectrum']
@@ -769,6 +839,9 @@
         let canvas = el('studio'),
           renderer,
           gpu = false,
+          eco = false,
+          area,
+          zoom = 1,
           w = 0,
           h = 0
         function software() {
@@ -776,29 +849,60 @@
           canvas.replaceWith(next)
           canvas = next
           gpu = false
+          area = undefined
           renderer = flatRenderer(canvas.getContext('2d'))
           resize()
         }
         function buildStudio() {
-          if (!w || !h || !renderer) return
+          if (!area || !renderer) return
           const dark = root.dataset.theme === 'dark'
-          renderer.prepare(plate(w, h, dark), w, h, dark)
-          renderer.paint(pieces(w, h, phase, 0, 0))
+          renderer.prepare(plate(w, h, area, dark), area, dark)
+          renderer.paint(pieces(w, h, phase))
         }
+        const full = { x: 0, y: 0, width: 1, height: 1 }
         function resize() {
           if (!innerWidth || !innerHeight) return
           const scale = Math.min(innerWidth / 1250, innerHeight / 1080)
           w = innerWidth / scale
           h = innerHeight / scale
-          const ratio = Math.min(
-            devicePixelRatio || 1,
-            Math.sqrt((gpu ? 1680000 : 1200000) / (innerWidth * innerHeight))
-          )
-          canvas.width = Math.max(1, Math.round(innerWidth * ratio))
-          canvas.height = Math.max(1, Math.round(innerHeight * ratio))
-          buildStudio()
+          const dpr = devicePixelRatio || 1
+          let width = Math.round(innerWidth * dpr)
+          let height = Math.round(innerHeight * dpr)
+          let visible = full
+          const viewport = state['playback.viewport']
+          // Ignore stale monitor data and the fixed-size offline demo fixture.
+          if (
+            viewport?.visibleRect && viewport.width > 0 && viewport.height > 0 &&
+            Math.abs(viewport.width - width) <= 3 && Math.abs(viewport.height - height) <= 3
+          ) {
+            width = viewport.width
+            height = viewport.height
+            visible = viewport.visibleRect
+          }
+          const budget = !gpu ? 1200000 : eco ? 1680000 : 3840 * 2160
+          const ratio = Math.min(1, 5120 / Math.max(width, height), Math.sqrt(budget / (width * height)))
+          const next = {
+            x: w * visible.x, y: h * visible.y,
+            width: w * visible.width, height: h * visible.height,
+            pixelsX: Math.max(1, Math.round(width * ratio)),
+            pixelsY: Math.max(1, Math.round(height * ratio))
+          }
+          zoom = 1 / visible.width
           arrange()
           spectrum()
+          if (area && Object.keys(next).every(key => next[key] === area[key])) return
+          area = next
+          // The player still scales the iframe. Put the native-sized buffer
+          // inside its visible rectangle to avoid allocating zoom² pixels.
+          Object.assign(canvas.style, {
+            left: visible.x * 100 + '%',
+            top: visible.y * 100 + '%',
+            width: visible.width * 100 + '%',
+            height: visible.height * 100 + '%'
+          })
+          if (canvas.width !== next.pixelsX) canvas.width = next.pixelsX
+          if (canvas.height !== next.pixelsY) canvas.height = next.pixelsY
+          buildStudio()
         }
         function tick(now) {
           request = 0
@@ -806,31 +910,22 @@
           const signal = state['audio.spectrum']
           const moving = gpu && !reduced.matches && window.wallitor?.apiVersion === 1
           const active = signal?.level > 0.003
+          const reacting = active || sound.some((v) => v > 0)
+          const fps = gpu ? (active ? 31 : 25) : 16
           if (
-            reduced.matches ||
             !previous ||
-            now - previous >= 1000 / (active ? 31 : 25) ||
-            (!active && !moving)
+            now - previous >= 1000 / fps ||
+            (!signal && reacting) ||
+            (!reacting && !moving)
           ) {
             const dt = previous ? Math.min(0.1, (now - previous) / 1000) : 0.04
             previous = now
-            let bass = 0,
-              treble = 0
-            for (let k = 0; k < 32; k++) {
-              const v = active ? signal.bands[k] : 0
-              bands[k] = reduced.matches
-                ? v
-                : bands[k] + (v - bands[k]) * (1 - Math.exp(-dt * (v > bands[k] ? 18 : 7)))
-              if (k < 6) bass += bands[k] / 6
-              if (k >= 20) treble += bands[k] / 12
-            }
-            if (moving) {
-              phase += dt
-              renderer.paint(pieces(w, h, phase, bass, treble))
-            }
+            followSound(signal, active, dt)
+            if (moving) phase += dt
+            if (moving || reacting) renderer.paint(pieces(w, h, phase))
             spectrum()
           }
-          if (moving || (active && !reduced.matches)) request = requestAnimationFrame(tick)
+          if (moving || active || sound.some((v) => v > 0)) request = requestAnimationFrame(tick)
         }
         function redraw() {
           if (!frozen && !document.hidden && !request) request = requestAnimationFrame(tick)
@@ -850,6 +945,7 @@
           }
           if (snapshot.status === 'paused' || (key !== 'playback' && state[key] === value)) return
           state[key] = value
+          if (key === 'playback.viewport') resize()
           if (key === 'clock' || key === 'system.language') text()
           if (['system.load', 'system.language', 'system.power'].includes(key)) metrics()
           if (key === 'system.theme') {
@@ -860,7 +956,6 @@
             }
           }
           if (key === 'desktop.icons') arrange()
-          if (key === 'audio.spectrum' && !value?.level) bands.fill(0)
           redraw()
         }
         try {
@@ -884,13 +979,21 @@
           software()
         }
         addEventListener('resize', resize)
-        document.addEventListener('visibilitychange', () => (document.hidden ? stop() : redraw()))
-        reduced.addEventListener('change', redraw)
-        addEventListener('pagehide', stop, { once: true })
-        return render
-      })()
-      // System data comes exclusively from Rust. Without the API the artwork stays static.
-      if (window.wallitor?.apiVersion === 1) {
+        function watchDensity() {
+          window.matchMedia?.('(resolution: ' + devicePixelRatio + 'dppx)').addEventListener('change', () => {
+            watchDensity()
+            resize()
+          }, { once: true })
+        }
+        watchDensity()
+        // System data comes exclusively from Rust. Without the API the artwork stays static.
+        if (window.wallitor?.apiVersion !== 1) return
+        addEventListener('wallitor:params', ({ detail }) => {
+          const next = detail?.eco === true
+          if (eco === next) return
+          eco = next
+          resize()
+        })
         const channels = [
           'clock',
           'system.language',
@@ -898,14 +1001,43 @@
           'system.power',
           'system.load',
           'desktop.icons',
-          'audio.spectrum',
           'playback'
         ]
-        const stops = channels.map((key) =>
-          window.wallitor.subscribe(key, (state) => renderTide(key, state))
+        if (window.wallitor.get) channels.push('playback.viewport')
+        const listen = (key) => window.wallitor.subscribe(key, (snapshot) => render(key, snapshot))
+        let stops = []
+        let stopMusic
+        function release() {
+          stop()
+          stops.forEach((unsubscribe) => unsubscribe())
+          stops = []
+          stopMusic?.()
+          stopMusic = undefined
+          state['audio.spectrum'] = null
+        }
+        function syncSubscriptions() {
+          if (document.hidden) return release()
+          if (!stops.length) stops = channels.map(listen)
+          if (reduced.matches) {
+            stopMusic?.()
+            stopMusic = undefined
+            render('audio.spectrum', { status: 'unavailable' })
+          } else if (!stopMusic) stopMusic = listen('audio.spectrum')
+          redraw()
+        }
+        syncSubscriptions()
+        document.addEventListener('visibilitychange', syncSubscriptions)
+        reduced.addEventListener('change', syncSubscriptions)
+        addEventListener(
+          'pagehide',
+          () => {
+            document.removeEventListener('visibilitychange', syncSubscriptions)
+            reduced.removeEventListener('change', syncSubscriptions)
+            release()
+          },
+          { once: true }
         )
-        addEventListener('pagehide', () => stops.forEach((stop) => stop()), { once: true })
-      }
+      })()
     </script>
   </body>
 </html>

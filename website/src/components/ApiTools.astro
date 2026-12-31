@@ -1,0 +1,35 @@
+---
+import schema from '../../../skills/wallitor/schema.json'
+import Icon from './Icon.astro'
+const { lang, base, version } = Astro.props
+const zh = lang === 'zh'
+const scopes = zh ? { base:'基础', optional:'可选', effect:'特效' }
+                  : { base:'Basic', optional:'Optional', effect:'Effect' }
+---
+<div class="api-tools not-content">
+  <span>Wallitor {version} · API v{schema.apiVersion}</span>
+  {['wallitor.d.ts', 'schema.json', 'clock.html'].map(name =>
+    <a download={name} href={base + 'downloads/' + name + '.txt'}>
+      <Icon name="Download" size={15} />{name === 'wallitor.d.ts' ? 'TypeScript' : name}
+    </a>
+  )}
+</div>
+<details class="api-index">
+  <summary>{zh ? '接口类型速查' : 'Channel types'} · {schema.channels.length}</summary>
+  <div class="scroll-table" tabindex="0">
+    <table>
+      <thead><tr><th>{zh ? '键' : 'Key'}</th><th>{zh ? '类别' : 'Scope'}</th><th>{zh ? '值类型' : 'Value type'}</th></tr></thead>
+      <tbody>{schema.channels.map(channel =>
+        <tr><td><code>{channel.key}</code></td><td>{scopes[channel.scope]}</td><td><code>{channel.type}</code></td></tr>
+      )}</tbody>
+    </table>
+  </div>
+</details>
+<script is:inline defer src={base + 'assets/sources.js'}></script>
+<script is:inline defer src={base + 'assets/scenes.js'}></script>
+<style>
+  .api-tools, .api-tools a { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; font-size:.9rem; }
+  .api-tools span { margin-inline-end:auto; }
+  .api-tools a { text-decoration:none; padding:.25rem .55rem; border:1px solid var(--sl-color-gray-5); border-radius:.5rem; }
+  .api-tools a:hover { background:var(--sl-color-gray-6); }
+</style>

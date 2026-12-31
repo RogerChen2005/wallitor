@@ -245,9 +245,16 @@ export function createDesktop(
       [...active].map(async ([display, item]) => {
         if (wallpaperId(item.path) !== id) return
         const old = item.config.option
-        if (old.icon_mode !== 'custom' && !old.sync_displays && old.trail?.kind !== 'custom') return
+        if (
+          !old.pointer &&
+          old.icon_mode !== 'custom' &&
+          !old.sync_displays &&
+          old.trail?.kind !== 'custom'
+        )
+          return
         const option: Cell['config']['option'] = {
           ...old,
+          pointer: false,
           icon_mode: old.icon_mode === 'custom' ? 'off' : old.icon_mode,
           sync_displays: false,
           trail: old.trail?.kind === 'custom' ? { ...old.trail, kind: 'off' } : old.trail

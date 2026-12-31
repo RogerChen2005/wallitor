@@ -76,6 +76,12 @@
         "width": 0.065,
         "x": 0.33,
         "y": 0.55
+      },
+      {
+        "height": 0.1,
+        "width": 0.065,
+        "x": 0.47,
+        "y": 0.81
       }
     ]
   },
@@ -112,6 +118,21 @@
   "playback.reason": {
     "status": "ready",
     "value": "playing"
+  },
+  "playback.viewport": {
+    "status": "ready",
+    "value": {
+      "height": 720,
+      "scaleFactor": 1.0,
+      "visibleRect": {
+        "height": 1.0,
+        "width": 1.0,
+        "x": 0.0,
+        "y": 0.0
+      },
+      "width": 1280,
+      "zoom": 1.0
+    }
   },
   "system.accentColor": {
     "status": "ready",

@@ -45,6 +45,7 @@ channels! {
     Playback => ("playback", "base", 0, "Readonly<{ paused: boolean }>"),
     Reason => ("playback.reason", "base", 0, "'playing' | 'manual' | 'fullscreen' | 'maximized' | 'battery' | 'unknown'"),
     Fps => ("playback.fps", "base", 1000, "Readonly<{ target: number, actual: number | null }>"),
+    Viewport => ("playback.viewport", "base", 0, "Readonly<{ width: number, height: number, scaleFactor: number, zoom: number, visibleRect: Rect }>"),
     Layout => ("layout", "effect", 2000, "Readonly<{ viewport: Rect, timeOrigin: number, occupiedAreas: readonly Rect[] }>"),
     Cursor => ("cursor", "effect", 34, "Readonly<{ x: number, y: number }> | null"),
     Trail => ("trail", "effect", 0, "Readonly<{ kind: 'custom', color: string, duration: number, opacity: number, count: number }>") ;

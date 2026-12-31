@@ -5,7 +5,12 @@ import { Play, Square, Sparkles } from '@lucide/vue'
 import { t, errorMessage } from '@/i18n'
 import type { Cell } from '@/ts/types'
 import { wallpaperId } from '@/ts/playback'
-import { wallpaperStyle, videoUrl, type Personalization } from '@/ts/personalization'
+import {
+  drawsCustomTrail,
+  wallpaperStyle,
+  videoUrl,
+  type Personalization
+} from '@/ts/personalization'
 import { TrailRenderer } from '../../video/trail'
 import { htmlSurface } from '../../video/html'
 import { readHtml, type HtmlDocument } from '../../video/wallpaperApi'
@@ -85,7 +90,8 @@ async function start() {
   }
 }
 function move(x: number, y: number) {
-  if (props.options.trail.kind !== 'custom') return renderer?.move(x, y)
+  renderer?.move(x, y)
+  if (!props.options.pointer && !drawsCustomTrail(props.options.trail)) return
   // Preview input is local to this rectangle. Never subscribe the main
   // window to desktop sampling, even while testing an authored effect.
   const now = performance.now()
@@ -94,7 +100,7 @@ function move(x: number, y: number) {
   frame.moveCursor([x, y])
 }
 function pointer(e: PointerEvent) {
-  if (props.options.trail.kind === 'off') return
+  if (props.options.trail.kind === 'off' && !(frame && props.options.pointer)) return
   const parent = box.value!.getBoundingClientRect()
   move((e.clientX - parent.left) / parent.width, (e.clientY - parent.top) / parent.height)
 }

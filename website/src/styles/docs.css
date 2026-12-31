@@ -1,0 +1,136 @@
+@import './shared.css';
+html {
+  --sl-content-width: 51rem;
+  --sl-font: var(--font);
+  --sl-text-h1: clamp(1.85rem, 3vw, 2.6rem);
+  --sl-text-h2: 1.48rem;
+  --sl-text-h3: 1.15rem;
+  --sl-nav-height: var(--bar);
+  --sl-sidebar-width: var(--nav);
+  --sl-nav-pad-x: var(--logo-pad);
+  --sl-nav-pad-y: 0px;
+  --sl-color-bg-nav: var(--paper);
+  --sl-color-bg-sidebar: var(--paper);
+  --sl-color-hairline-shade: var(--line);
+}
+.sidebar-pane {
+  scrollbar-width: thin;
+  scrollbar-gutter: auto;
+  overscroll-behavior: contain;
+}
+.sidebar-content {
+  padding: 0;
+  gap: 0;
+}
+.right-sidebar-panel {
+  padding-block-start: 36px;
+}
+.right-sidebar-panel h2 {
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+.right-sidebar-panel a {
+  font-size: 13px;
+  padding-block: 6px;
+  border-left: 2px solid var(--line);
+  border-radius: 0;
+}
+.right-sidebar-panel a[aria-current],
+.right-sidebar-panel a:hover {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+:root[data-theme='light'] {
+  --sl-color-accent: #1566d2;
+  --sl-color-accent-high: #134eaa;
+  --sl-color-text-accent: #135ec1;
+  --sl-color-white: var(--ink);
+  --sl-color-text: var(--text);
+}
+:root[data-theme='dark'] {
+  --sl-color-accent: #8dbbff;
+  --sl-color-text-accent: #90bbff;
+}
+.sl-markdown-content .scroll-table {
+  max-width: 100%;
+  overflow: auto;
+}
+.sl-markdown-content .snippet {
+  background: #111d30;
+  color: #e0edff;
+  border-radius: 0.8rem;
+  overflow: hidden;
+}
+.sl-markdown-content .snippet pre {
+  margin: 0;
+  background: transparent;
+  overflow: auto;
+  max-height: 65vh;
+  padding: 1.1rem 1.2rem;
+  font-size: 0.89rem;
+  line-height: 1.75;
+  border: 0;
+}
+.sl-markdown-content .snippet code {
+  color: inherit;
+  background: none;
+}
+.sl-markdown-content .code-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 600 0.8rem var(--sl-font-mono);
+  color: #b1bfd8;
+  border-bottom: 1px solid #ffffff19;
+  padding: 0.5rem 1rem;
+}
+.sl-markdown-content .code-tools span {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.sl-markdown-content .copy {
+  border: 1px solid #ffffff18;
+  color: #e7f1ff;
+  font-family: var(--font);
+  cursor: pointer;
+  background: #ffffff0f;
+  margin: 0;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+}
+.sl-markdown-content .copy:hover {
+  background: #ffffff26;
+}
+.hljs-keyword,
+.hljs-tag,
+.hljs-name {
+  color: #89c5ff;
+}
+.hljs-title,
+.hljs-attr,
+.hljs-literal {
+  color: #edb2ff;
+}
+.hljs-string {
+  color: #92ead5;
+}
+.hljs-variable,
+.hljs-built_in,
+.hljs-number {
+  color: #ffca85;
+}
+.hljs-comment {
+  color: #94a6c2;
+}
+.sl-markdown-content code {
+  overflow-wrap: anywhere;
+}
+.sl-markdown-content pre code {
+  overflow-wrap: normal;
+}
+.sl-markdown-content .api-index {
+  margin-block: 1.5rem;
+}
+.sl-markdown-content .api-index summary {
+  color: var(--sl-color-text-accent);
+}

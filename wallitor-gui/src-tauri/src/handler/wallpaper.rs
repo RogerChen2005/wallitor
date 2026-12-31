@@ -69,6 +69,7 @@ impl Opt {
             self.extra.remove("icon_mode");
         }
         self.extra.remove("sync_displays");
+        self.extra.remove("pointer");
     }
 
     // Older readers reject unknown options. Do not write inactive fields.
@@ -76,8 +77,10 @@ impl Opt {
         if self.extra.get("icon_mode").is_some_and(|v| v == "off") {
             self.extra.remove("icon_mode");
         }
-        if self.extra.get("sync_displays") == Some(&Value::Bool(false)) {
-            self.extra.remove("sync_displays");
+        for key in ["sync_displays", "pointer"] {
+            if self.extra.get(key) == Some(&Value::Bool(false)) {
+                self.extra.remove(key);
+            }
         }
     }
 }
@@ -814,17 +817,21 @@ mod tests {
     }
 
     #[test]
-    fn bloom_sample_imports_color_and_range_controls() {
+    fn bloom_sample_imports_color_range_and_toggle_controls() {
         let root = tempfile::tempdir().unwrap();
         let mut info = add_info(Path::new("bloom.html"));
         info.sample = true;
         let id = import(root.path(), info).unwrap();
         let (_, config) = open_entry(root.path(), &id).unwrap();
-        assert_eq!(config.properties.len(), 3);
+        assert_eq!(config.properties.len(), 6);
         let props = serde_json::to_value(config.properties).unwrap();
         assert_eq!(props["tint"]["type"], "color");
         assert_eq!(props["speed"]["type"], "range");
         assert_eq!(props["brightness"]["type"], "range");
+        for key in ["followAccent", "music", "eco"] {
+            assert_eq!(props[key]["type"], "toggle");
+            assert_eq!(props[key]["default"], key != "eco");
+        }
     }
 
     #[test]
