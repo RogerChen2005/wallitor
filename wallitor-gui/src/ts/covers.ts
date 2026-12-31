@@ -98,7 +98,10 @@ export function loadCover(cell: Cell) {
   if (!pending.has(cell))
     pending.set(
       cell,
-      generate(cell).catch(() => {})
+      generate(cell).catch(() => {
+        // Retry only when a tile or preview requests this cover again.
+        pending.delete(cell)
+      })
     )
   return pending.get(cell)
 }
