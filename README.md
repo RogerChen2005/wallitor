@@ -25,6 +25,8 @@ Sizes follow the labels on the linked GitHub assets. Compare setup with setup an
 
 ### Recent changes
 
+**1.5.0 · Workshop** Browse daily picks, download rankings and new submissions in the app, or open a wallpaper from the [Workshop website](https://wallitor.cast1e.top/workshop/?lang=en). Download without signing in. Sign in to publish, update and rate wallpapers. New installations start with an empty library and seven examples available on demand. Upgrades preserve your library and local edits. Bulk deletion skips wallpapers currently playing.
+
 **1.4.1** · [`playback.viewport`](docs/html-api.md#render-the-visible-area) gives HTML wallpapers the player's physical pixel size and the visible region after zoom. Turn on pointer interaction with or without a cursor trail. The main window uses Mica on supported Windows systems.
 
 **1.4.0** · Try [Tide Clock](examples/tide-clock.html) or build a scene with the [read-only HTML API](docs/html-api.md). Match the Windows accent color and time format, respect accessibility settings, show uptime, avoid the taskbar or animate a pulse to the bass. Wallpapers can also read the pause reason and animation frame rate without learning which app is active.

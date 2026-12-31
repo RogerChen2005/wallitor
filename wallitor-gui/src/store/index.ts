@@ -1,6 +1,7 @@
 import { t, errorMessage, locale } from '@/i18n'
 import { computed, onScopeDispose, ref, shallowRef, toRaw } from 'vue'
 import { defineStore } from 'pinia'
+import { version } from '../../package.json'
 import { invoke } from '@tauri-apps/api/core'
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
 import { wallpaperId, type PausePolicy, type Display, type PowerStatus } from '@/ts/playback'
@@ -91,7 +92,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     fps_limit: 0,
     queues: {},
     language: 'zh-CN',
-    version: '1.4.1'
+    version
   })
 
   const paused = ref(false)
