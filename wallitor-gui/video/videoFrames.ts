@@ -14,7 +14,7 @@ export class VideoFrames {
   setLayout(options: Required<Personalization>) {
     this.layout = options
     if (this.video.style) Object.assign(this.video.style, wallpaperStyle(options))
-    this.styleCanvas()
+    this.resize()
   }
 
   private styleCanvas() {
@@ -62,21 +62,21 @@ export class VideoFrames {
     this.start()
   }
 
-  // Keep enough source pixels to cover the physical viewport without
-  // allocating a full 4K/8K backing store on smaller monitors.
   private resize = () => {
     if (!this.output) return
+    this.styleCanvas()
     const { videoWidth, videoHeight } = this.video
     if (!videoWidth || !videoHeight || !window.innerWidth || !window.innerHeight) return
-    const scale = Math.min(
-      1,
-      window.devicePixelRatio *
-        Math.max(window.innerWidth / videoWidth, window.innerHeight / videoHeight)
-    )
+    const sx = window.innerWidth / videoWidth
+    const sy = window.innerHeight / videoHeight
+    const cover = Math.max(sx, sy)
+    // Letterboxed video needs only its displayed pixels, up to the existing cover budget.
+    const fit =
+      this.layout?.fit === 'contain' ? Math.min(cover, Math.min(sx, sy) * this.layout.zoom) : cover
+    const scale = Math.min(1, window.devicePixelRatio * fit)
     const width = Math.ceil(videoWidth * scale)
     const height = Math.ceil(videoHeight * scale)
     const { canvas } = this.output
-    this.styleCanvas()
     if (this.fps && canvas.width === width && canvas.height === height) return
     canvas.width = width
     canvas.height = height

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { normalizePersonalization } from '@/ts/personalization'
 import { VideoFrames } from '../video/videoFrames'
 
 afterEach(() => {
@@ -95,6 +96,54 @@ it('fits the capped canvas to the physical display and releases it with the play
   video.dispatchEvent(new Event('resize'))
   expect(canvas.width * canvas.height).toBe(0)
   expect(draw).toHaveBeenCalledTimes(5)
+})
+
+it('sizes a contained portrait video to the visible frame on a landscape display', () => {
+  const { video, output, frame, canvas, draw, viewport } = setup()
+  video.videoWidth = 2160
+  video.videoHeight = 3840
+  output.setLayout(normalizePersonalization({ fit: 'contain' }))
+  output.setFps(30)
+  expect([canvas.width, canvas.height]).toEqual([608, 1080])
+  frame(40)
+  expect(draw).toHaveBeenLastCalledWith(video, 0, 0, 608, 1080)
+  viewport.devicePixelRatio = 1.5
+  viewport.dispatchEvent(new Event('resize'))
+  expect([canvas.width, canvas.height]).toEqual([912, 1620])
+  output.dispose()
+})
+
+it('tracks fit and zoom changes without restarting frame callbacks or redrawing for pan', () => {
+  const { video, output, canvas, draw, viewport, callbacks } = setup()
+  viewport.innerWidth = 1080
+  viewport.innerHeight = 1920
+  video.videoWidth = 3840
+  video.videoHeight = 2160
+  output.setFps(30)
+  expect([canvas.width, canvas.height]).toEqual([3414, 1920])
+  output.setLayout(normalizePersonalization({ fit: 'contain' }))
+  expect([canvas.width, canvas.height]).toEqual([1080, 608])
+  output.setLayout(normalizePersonalization({ fit: 'contain', zoom: 2 }))
+  expect([canvas.width, canvas.height]).toEqual([2160, 1215])
+  output.setLayout(normalizePersonalization({ fit: 'contain', zoom: 2, x: 0 }))
+  expect(draw).toHaveBeenCalledTimes(3)
+  output.setLayout(normalizePersonalization({ fit: 'cover' }))
+  expect([canvas.width, canvas.height]).toEqual([3414, 1920])
+  expect(callbacks.size).toBe(1)
+  output.dispose()
+})
+
+it('bounds a zoomed contain canvas by both the cover size and the source resolution', () => {
+  const { video, output, canvas, viewport } = setup()
+  video.videoWidth = 3840
+  video.videoHeight = 2160
+  output.setLayout(normalizePersonalization({ fit: 'contain', zoom: 3 }))
+  output.setFps(30)
+  expect([canvas.width, canvas.height]).toEqual([1920, 1080])
+  viewport.devicePixelRatio = 2.5
+  viewport.dispatchEvent(new Event('resize'))
+  expect([canvas.width, canvas.height]).toEqual([3840, 2160])
+  output.dispose()
 })
 
 it('keeps native playback uncapped and stops all drawing on pause, disable and disposal', () => {
