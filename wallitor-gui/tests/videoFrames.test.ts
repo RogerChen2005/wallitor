@@ -172,6 +172,56 @@ it('tracks DPI-only changes and releases resolution listeners', () => {
   expect(remove).toHaveBeenCalledWith('change', expect.any(Function))
 })
 
+it('sizes a contained portrait video to the visible frame on a landscape display', () => {
+  const { video, output, frame, canvas, draw, viewport } = setup()
+  video.videoWidth = 2160
+  video.videoHeight = 3840
+  output.setLayout(normalizePersonalization({ fit: 'contain' }))
+  output.setFps(30)
+  expect([canvas.width, canvas.height]).toEqual([608, 1080])
+  frame(40)
+  expect(draw).toHaveBeenLastCalledWith(video, 0, 0, 2160, 3840, 0, 0, 608, 1080)
+  viewport.devicePixelRatio = 1.5
+  viewport.dispatchEvent(new Event('resize'))
+  // Round once after applying DPI to the exact 607.5 CSS pixels.
+  expect([canvas.width, canvas.height]).toEqual([911, 1620])
+  output.dispose()
+})
+
+it('tracks fit, zoom and pan on a portrait display without restarting frame callbacks', () => {
+  const { video, output, canvas, draw, viewport, callbacks } = setup()
+  viewport.innerWidth = 1080
+  viewport.innerHeight = 1920
+  video.videoWidth = 3840
+  video.videoHeight = 2160
+  output.setFps(30)
+  expect([canvas.width, canvas.height]).toEqual([1080, 1920])
+  output.setLayout(normalizePersonalization({ fit: 'contain' }))
+  expect([canvas.width, canvas.height]).toEqual([1080, 608])
+  output.setLayout(normalizePersonalization({ fit: 'contain', zoom: 2 }))
+  expect(draw).toHaveBeenLastCalledWith(video, 960, 0, 1920, 2160, 0, 0, 1080, 1215)
+  output.setLayout(normalizePersonalization({ fit: 'contain', zoom: 2, x: 0 }))
+  expect(draw).toHaveBeenLastCalledWith(video, 0, 0, 1920, 2160, 0, 0, 1080, 1215)
+  expect(draw).toHaveBeenCalledTimes(4)
+  output.setLayout(normalizePersonalization({ fit: 'cover' }))
+  expect([canvas.width, canvas.height]).toEqual([1080, 1920])
+  expect(callbacks.size).toBe(1)
+  output.dispose()
+})
+
+it('bounds a zoomed contain canvas by the visible source resolution even at high DPI', () => {
+  const { video, output, canvas, viewport } = setup()
+  video.videoWidth = 3840
+  video.videoHeight = 2160
+  output.setLayout(normalizePersonalization({ fit: 'contain', zoom: 3 }))
+  output.setFps(30)
+  expect([canvas.width, canvas.height]).toEqual([1280, 720])
+  viewport.devicePixelRatio = 2.5
+  viewport.dispatchEvent(new Event('resize'))
+  expect([canvas.width, canvas.height]).toEqual([1280, 720])
+  output.dispose()
+})
+
 it('keeps native playback uncapped and stops all drawing on pause, disable and disposal', () => {
   const { video, output, frame, canvas, draw, callbacks, append } = setup()
   output.setFps(0)
