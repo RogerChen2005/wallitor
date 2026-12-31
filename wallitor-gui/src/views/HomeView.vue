@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { t, errorMessage, wallpaperCount } from '@/i18n'
-import { computed, defineAsyncComponent, onActivated, onDeactivated, ref, watch, toRefs } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  h,
+  onActivated,
+  onDeactivated,
+  ref,
+  watch,
+  toRefs
+} from 'vue'
 import { useLibraryView, type LibraryScope } from '@/store/libraryView'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { ElButton, ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
@@ -16,6 +25,9 @@ import { save } from '@tauri-apps/plugin-dialog'
 import ItemCard from '@/components/ItemCard.vue'
 import {
   ArrowLeft,
+  Compass,
+  Images,
+  FolderOpen,
   ChevronDown,
   Star,
   CircleStop,
@@ -25,6 +37,7 @@ import {
   ArrowUpDown,
   Tags,
   FolderInput,
+  Trash2,
   Repeat2,
   X
 } from '@lucide/vue'
@@ -32,9 +45,8 @@ import { usePageRefresh } from './usePageRefresh'
 import { useWallpaperStore } from '@/store'
 import { wallpaperId } from '@/ts/playback'
 import { noFolder } from '@/ts/library'
-import type { Cell, WallpaperSample } from '@/ts/types'
+import type { Cell } from '@/ts/types'
 
-const WallpaperSamples = defineAsyncComponent(() => import('@/components/WallpaperSamples.vue'))
 const FolderDialog = defineAsyncComponent(() => import('@/components/FolderDialog.vue'))
 const WallpaperDetails = defineAsyncComponent(() => import('@/components/WallpaperDetails.vue'))
 const ApplyBar = defineAsyncComponent(() => import('@/components/ApplyBar.vue'))
@@ -65,7 +77,6 @@ watch(
   { deep: true }
 )
 const minimize = ref(true)
-const initialSample = ref<WallpaperSample>()
 const media = ref('')
 const savingFavorite = ref(false)
 const types = ['all', 'video', 'html'] as const
@@ -290,10 +301,9 @@ function openMenu(item: Cell, x: number, y: number) {
   if (!selecting.value) menu.value = { x, y, cell: item }
 }
 
-async function openEditor(item?: Cell, sample?: WallpaperSample, path = '') {
+async function openEditor(item?: Cell, path = '') {
   if (!(await confirmLeave())) return
   media.value = path
-  initialSample.value = sample
   menu.value = undefined
   applying.value = false
   selected.value = item
@@ -323,6 +333,61 @@ async function stop() {
   }
 }
 
+async function removeSelected() {
+  if (busy.value || !picked.value.length) return
+  // Snapshot the actual selection, including items outside the current filters.
+  const candidates = picked.value.filter((cell) => !store.isPlaying(cell))
+  const playing = picked.value.length - candidates.length
+  if (!candidates.length) {
+    ElMessage.warning(t('stopFirst'))
+    return
+  }
+  const visible = new Set(items.value.map((cell) => cell.path))
+  const hidden = candidates.filter((cell) => !visible.has(cell.path)).length
+  const prompt = h('div', [
+    h('p', t('bulkDeletePrompt', { count: wallpaperCount(candidates.length) })),
+    playing ? h('p', t('bulkPlaying', { count: playing })) : null,
+    hidden ? h('p', t('bulkHidden', { count: hidden })) : null,
+    h(
+      'ul',
+      { class: 'delete-list' },
+      candidates.map((cell) => h('li', cell.config.name))
+    )
+  ])
+  const confirmed = await ElMessageBox.confirm(prompt, t('bulkDelete'), {
+    confirmButtonText: t('delete'),
+    cancelButtonText: t('cancel'),
+    confirmButtonType: 'danger',
+    autofocus: false,
+    closeIcon: X,
+    type: 'warning'
+  }).catch(() => false)
+  if (!confirmed || !active || busy.value) return
+  if (candidates.some((cell) => cell.path === inspected.value?.path) && !(await confirmLeave()))
+    return
+  deleting.value = true
+  try {
+    const result = await whileBusy(() => store.deleteWallpapers(candidates))
+    const { deleted, failed, skipped } = result
+    if (failed.length) {
+      selection.clear()
+      for (const cell of failed) selection.add(cell.path)
+      if (failed.some((cell) => !visible.has(cell.path))) resetFilters()
+    } else endSelection()
+    const kept = playing + skipped.length
+    if (kept || failed.length) {
+      ElMessage.warning(
+        t('bulkResult', { deleted: deleted.length, skipped: kept, failed: failed.length })
+      )
+    } else ElMessage.success(t('bulkDeleted', { count: wallpaperCount(deleted.length) }))
+    if (result.warning) ElMessage.warning(result.warning)
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    deleting.value = false
+  }
+}
+
 async function remove(item?: Cell) {
   menu.value = undefined
   if (!item || busy.value) return
@@ -335,7 +400,7 @@ async function remove(item?: Cell) {
     await ElMessageBox.confirm(t('deletePrompt', { name: item.config.name }), t('deleteTitle'), {
       confirmButtonText: t('delete'),
       cancelButtonText: t('cancel'),
-      confirmButtonClass: 'el-button--danger',
+      confirmButtonType: 'danger',
       closeIcon: X,
       type: 'warning'
     })
@@ -458,7 +523,7 @@ async function remove(item?: Cell) {
       </div>
       <div v-if="selecting" class="selection">
         <span>{{ t('selectedCount', { count: picked.length }) }}</span>
-        <button @click="selectMatches">
+        <button :disabled="busy" @click="selectMatches">
           {{ items.every((c) => selection.has(c.path)) ? t('clearSelection') : t('selectAll') }}
         </button>
         <button :disabled="!picked.length || busy" @click="folderCells = picked">
@@ -469,6 +534,13 @@ async function remove(item?: Cell) {
         </button>
         <button :disabled="!picked.length || !store.targetId || busy" @click="batch('queue')">
           {{ t('bulkQueue') }}
+        </button>
+        <button
+          class="bulk-delete"
+          :disabled="!picked.length || busy || !store.settingsReady || !!store.loadError"
+          @click="removeSelected"
+        >
+          <Trash2 />{{ t('bulkDelete') }}
         </button>
       </div>
       <div v-if="store.layoutSaveFailed" class="warning" role="alert">
@@ -519,10 +591,18 @@ async function remove(item?: Cell) {
           t(scope.favorites ? 'back' : 'backFolders')
         }}</ElButton>
       </div>
-      <section v-else-if="!store.wpList.length" class="welcome">
-        <h2>{{ t('samples') }}</h2>
-        <p>{{ t('sampleHint') }}</p>
-        <WallpaperSamples @select="openEditor(undefined, $event)" />
+      <section v-else-if="!store.wpList.length" class="notice welcome">
+        <div class="library-art" aria-hidden="true"><Images :size="44" :stroke-width="1.5" /></div>
+        <h2>{{ t('emptyLibrary') }}</h2>
+        <p>{{ t('emptyLibraryHint') }}</p>
+        <div class="start-actions">
+          <ElButton type="primary" :icon="Compass" @click="router.push({ name: 'workshop' })">
+            {{ t('openWorkshop') }}
+          </ElButton>
+          <ElButton :icon="FolderOpen" :disabled="busy" @click="openEditor()">
+            {{ t('localImport') }}
+          </ElButton>
+        </div>
       </section>
       <div v-else-if="!items.length" class="notice">
         <h2>{{ t('noResults') }}</h2>
@@ -641,12 +721,11 @@ async function remove(item?: Cell) {
     <LibraryDrop
       v-if="isLibrary"
       :disabled="busy || editing || applying || showQueue || !!menu"
-      @open="openEditor(undefined, undefined, $event)"
+      @open="openEditor(undefined, $event)"
       @saved="resetFilters"
     />
     <WallpaperEditor
       v-if="editing"
-      :initial-sample="initialSample"
       :initial-media="media"
       :cell="selected"
       @close="editing = false"
@@ -700,6 +779,22 @@ async function remove(item?: Cell) {
   gap: 6px;
   align-items: center;
   color: var(--accent);
+}
+.selection .bulk-delete {
+  margin-left: auto;
+  color: var(--danger);
+  border-radius: 8px;
+}
+.selection .bulk-delete:enabled:hover {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+:global(.el-message-box .delete-list) {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  max-height: min(190px, 30vh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--muted);
 }
 .selection button:disabled {
   color: var(--muted);
@@ -881,18 +976,45 @@ async function remove(item?: Cell) {
   margin-top: 8px;
 }
 
-.welcome {
-  overflow: auto;
-  min-height: 140px;
-  padding: 6px 5px 20px;
-  margin: 0 -5px;
+.library-art {
+  width: 92px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  margin: 20px 0 12px;
+  isolation: isolate;
+  position: relative;
+}
+.library-art::before,
+.library-art::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.library-art::before {
+  transform: rotate(-12deg) translate(-13px, -8px);
+  background: color-mix(in srgb, var(--accent) 21%, transparent);
+}
+.library-art::after {
+  background: linear-gradient(135deg, var(--panel), var(--accent-fill));
+  box-shadow: var(--shadow);
 }
 .welcome p {
-  color: var(--muted);
-  margin: 3px 0 13px;
+  max-width: 450px;
 }
-.welcome :deep(.samples) {
-  max-width: 960px;
+.start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.start-actions .el-button {
+  margin-left: 0;
+  height: 37px;
 }
 
 .danger {

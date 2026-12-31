@@ -1,6 +1,6 @@
 [package]
 name = "wallitor-gui"
-version = "1.4.1"
+version = "1.5.0"
 description = "Dynamic video and HTML wallpapers for Windows"
 edition = "2021"
 rust-version = "1.101"
@@ -19,13 +19,15 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 tauri = { version = "2.13.1", features = ["tray-icon"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-semver = "1.0.28"
+semver = { version = "1.0.28", features = ["serde"] }
 tauri-plugin-dialog = "2.9.0"
 chrono = "0.4.46"
 tempfile = "3.27.0"
 sha2 = "0.11"
 hex = "0.4.3"
-uuid = { version = "1", default-features = false }
+uuid = { version = "1", default-features = false, features = ["serde"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 rustfft = { version = "6.4", default-features = false }
 dom_query = { version = "0.30.1", default-features = false }
 

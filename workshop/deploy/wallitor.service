@@ -1,0 +1,29 @@
+[Unit]
+Description=Wallitor Workshop API
+After=postgresql.service network.target
+Requires=postgresql.service
+
+[Service]
+User=wallitor
+Group=wallitor
+WorkingDirectory=/srv/wallitor/current
+Environment=DATABASE_URL=postgres://wallitor@localhost/wallitor?host=/var/run/postgresql
+Environment=WALLITOR_COVERS_DIR=/srv/wallitor/current/public/covers
+Environment=WALLITOR_SMTP_KEY_FILE=/etc/wallitor/smtp.key
+ExecStart=/srv/wallitor/current/wallitor-workshop serve
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=650M
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,87 @@
+:root {
+  --paper:#fff; --surface:#f6f8fb; --soft:#f0f4f9; --ink:#151f32; --text:#334057; --muted:#596a83;
+  --line:#e2e7ef; --blue:#1161d8; --tint:#eaf2ff; --page-pad:clamp(16px,4vw,64px);
+  color-scheme: light;
+  font: 16px/1.58 'Manrope Variable', 'Source Han Sans SC', 'Noto Sans SC', 'Microsoft YaHei UI', sans-serif;
+  background:var(--paper); color:var(--ink); -webkit-font-smoothing: antialiased;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper:#10151e; --surface:#161e2b; --soft:#1c283b; --ink:#edf4ff; --text:#c9d5e6;
+  --muted:#9baec6; --line:#2b3547; --blue:#83b5ff; --tint:#192e4e;
+}
+* {box-sizing:border-box;margin:0}
+button, a, input, textarea, select {color:inherit; font:inherit}
+button, a {text-decoration:none; cursor:pointer}
+button {border:0;background:none;padding:0}
+
+.workshop-header {border-bottom:1px solid var(--line); background:var(--paper)}
+.site-head,.brand,.options,.locale,.theme,.page-nav,.page-nav a,.header-search,.header-search button {display:flex;align-items:center}
+.site-head {width:min(100% - 2 * var(--page-pad),1240px); min-height:76px; margin:auto; gap:clamp(14px,2.3vw,36px)}
+.site-head a,.site-head button {flex-shrink:0; white-space:nowrap}
+.brand {font-size:1.28rem;font-weight:800;gap:10px;letter-spacing:-.045em}
+.page-nav {gap:clamp(10px,1.6vw,26px);font-size:.93rem;font-weight:660;color:var(--text)}
+.page-nav a {gap:4px;position:relative;padding:10px 0;transition:color .2s}
+.page-nav a:hover,.page-nav .router-link-active {color:var(--blue)}
+.page-nav .router-link-active::after {content:'';position:absolute;inset:auto 12% 0;height:3px;border-radius:5px;background:currentColor}
+.options {gap:10px}
+.locale,.theme {color:var(--text);padding:7px;gap:5px;font-size:.86rem;border-radius:8px}
+.locale:hover,.theme:hover {background:var(--soft)}
+.header-search {margin-left:auto;flex:0 1 325px;min-width:145px;gap:9px;background:var(--surface);border:1px solid var(--line);padding:0 12px;border-radius:12px;color:var(--muted);transition:border-color .18s,box-shadow .18s}
+.header-search:focus-within {border-color:var(--blue);box-shadow:0 0 0 3px var(--tint)}
+.header-search input {min-width:0;flex:1;height:39px;border:none;outline:none;background:transparent;color:var(--ink);font-size:.88rem}
+.header-search input::placeholder {color:var(--muted)}
+.header-search input::-webkit-search-cancel-button {display:none}
+.header-search kbd {white-space:nowrap;font:600 .72rem/1.6 'Manrope Variable',sans-serif;background:var(--paper);border:1px solid var(--line);border-radius:5px;padding:0 5px}
+.header-search button {padding:5px}
+.header-search :is(button:hover,button:focus-visible){color:var(--ink)}
+@media(max-width:1180px){
+  .site-head {gap:14px}
+  .options {gap:5px}
+  .header-search kbd,.locale span {display:none}
+}
+@media(max-width:1080px){
+  .site-head {display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:'brand search options' 'nav nav nav';gap:4px 20px;padding-top:14px}
+  .brand {grid-area:brand}
+  .options {grid-area:options}
+  .page-nav {grid-area:nav;gap:25px}
+  .header-search {grid-area:search;width:min(100%,350px)}
+}
+@media(max-width:720px){
+  .site-head {grid-template-columns:auto 1fr;grid-template-areas:'brand options' 'search search' 'nav nav';padding-top:10px;gap:6px}
+  .brand {font-size:1.07rem;gap:6px}
+  .options {justify-content:flex-end;gap:3px}
+  .header-search {width:100%;margin-top:5px}
+  .header-search input {font-size:16px;height:36px}
+  .page-nav {font-size:.87rem;gap:16px}
+  .locale,.theme {padding:5px}
+}
+@media(max-width:560px){
+  .brand {font-size:0;gap:0}
+  .brand img {width:29px;height:29px}
+  .options {flex-wrap:wrap}
+}
+@media(max-width:360px){
+  .page-nav {gap:10px}
+  .page-nav svg {display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  .page-enter-active {transition:opacity .24s ease,transform .32s cubic-bezier(.16,1,.3,1)}
+  .page-leave-active {transition:opacity .1s ease}
+  .page-enter-from {opacity:0;transform:translateY(9px)}
+  .page-leave-to {opacity:0}
+  dialog[open] {animation:dialog-in .22s cubic-bezier(.16,1,.3,1)}
+  @keyframes dialog-in {from {opacity:0;scale:.97}}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::after,*::before {animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+.open-help {font-size:.88rem;color:var(--muted);line-height:1.7}
+@media(max-width:1280px){
+  .site-head:has(.nav-mine) .header-search kbd {display:none}
+  .site-head:has(.nav-mine) {gap:14px}
+}
+@media(max-width:720px){
+  .page-nav:has(.nav-mine) {gap:12px;flex-wrap:wrap}
+  .page-nav:has(.nav-admin) .docs {display:none}
+}

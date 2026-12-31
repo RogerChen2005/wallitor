@@ -7,6 +7,7 @@ const { zh, links, github } = catalog(lang)
 const base = '../'.repeat(links[id].url.split('/').length - 1)
 const other = base + locationFor(id, zh ? 'en' : 'zh')
 const home = id === 'home'
+const workshop = 'https://wallitor.cast1e.top/workshop/' + (zh ? '' : '?lang=en')
 const tabs = [
   ['getting-started', zh ? '文档' : 'Docs'],
   ['api', zh ? 'API 参考' : 'API'],
@@ -19,6 +20,9 @@ const tabs = [
   </a>
   <nav class="site-links" id="main-links" aria-label={zh ? '网站导航' : 'Main navigation'}>
     {tabs.map(([key, label]) => <a class:list={{ active: (key === id || key === 'getting-started' && !['examples','api'].includes(id)) }} href={base + links[key].url}>{label}</a>)}
+    <a class="workshop-link" href={workshop} aria-label={zh ? '创意工坊' : 'Workshop'}>
+      <Icon name="Store" size={19} /><span>{zh ? '创意工坊' : 'Workshop'}</span>
+    </a>
   </nav>
   <div class="options">
     <Search lang={lang} base={base} />
@@ -47,6 +51,8 @@ const tabs = [
   .brand,.options,.site-links,.options > a,.options > button { display:flex; align-items:center }
   .brand { font-size:1.24rem; letter-spacing:-.04em; font-weight:800; gap:.58rem; flex:none }
   .site-links { gap:2rem; font-weight:550; height:100% }
+  .workshop-link :global(svg) { display:none }
+  @media(max-width:1150px) { .site-links { gap:1rem } }
   .site-links a { position:relative; height:100%; display:flex; align-items:center; }
   .site-links .active::after { content:""; position:absolute; bottom:-1px; left:0; right:0; height:3px; background:var(--blue); border-radius:3px 3px 0 0 }
   .site-links a,.options { color:var(--sl-color-gray-2,#4b5871) }
@@ -62,12 +68,16 @@ const tabs = [
   }
   @media(max-width:799px){
     .site-head { gap:.35rem }
-    .site-links,.locale span { display:none }
+    .locale span,.site-links a:not(.workshop-link) { display:none }
+    .workshop-link { padding-inline:.35rem }
     .options .menu { display:flex }
     .options { gap:.08rem }
     .brand { font-size:1.06rem; gap:.4rem }
     .brand img { width:27px;height:27px }
   }
-  @media(max-width:510px){ .options .repo {display:none} }
+  @media(max-width:510px){
+    .options .repo,.workshop-link span {display:none}
+    .workshop-link :global(svg) {display:block}
+  }
   @media(max-width:360px){ .options > a,.options > button {min-width:29px;padding:0 .27rem} }
 </style>

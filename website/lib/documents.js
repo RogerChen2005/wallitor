@@ -48,8 +48,8 @@ export function generate() {
       } else if (id === 'examples') {
         data.title = zh ? '壁纸示例' : 'Wallpaper examples'
         data.description = zh
-          ? '预览内置壁纸，下载 HTML 源文件，在本地修改并导入 Wallitor。'
-          : 'Preview the built-in wallpapers. Download the HTML, edit it locally and import it into Wallitor.'
+          ? '预览示例壁纸，下载 HTML 源文件，在本地修改并导入 Wallitor。'
+          : 'Preview the example wallpapers. Download the HTML, edit it locally and import it into Wallitor.'
       } else {
         Object.assign(data, article(id, data))
       }

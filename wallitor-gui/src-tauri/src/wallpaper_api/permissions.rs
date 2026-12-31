@@ -22,7 +22,7 @@ struct Manifest {
     uses: Vec<Permission>,
 }
 
-pub(super) fn declaration(input: &[u8]) -> Result<Option<BTreeSet<Permission>>, &'static str> {
+pub(crate) fn declaration(input: &[u8]) -> Result<Option<BTreeSet<Permission>>, &'static str> {
     let html = std::str::from_utf8(input).map_err(|_| INVALID)?;
     if !html.contains("wallitor-api") {
         return Ok(None);

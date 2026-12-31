@@ -14,6 +14,7 @@ mod package;
 mod project;
 mod project_bundle;
 mod properties;
+pub(crate) mod workshop;
 use properties::Properties;
 
 // The GUI and local agent share a single writer for config changes and ID allocation.
@@ -26,14 +27,13 @@ pub(crate) fn writer() -> std::sync::MutexGuard<'static, ()> {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AddInfo {
     #[serde(default)]
     tags: Vec<String>,
     name: String,
     preview: String,
     media: String,
-    #[serde(default)]
-    sample: bool,
     description: String,
 }
 
@@ -87,6 +87,8 @@ impl Opt {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Config {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workshop: Option<workshop::Source>,
     #[serde(default)]
     favorite: bool,
     #[serde(default)]
@@ -409,42 +411,23 @@ pub async fn get_media(
     .map(Response::new)
 }
 
-// Keep the portable executable self-contained. Only these built-in names
-// can resolve to embedded bytes, never to arbitrary paths supplied by the UI.
-fn sample_files(filename: &str) -> io::Result<(&'static [u8], &'static [u8])> {
-    macro_rules! sample {
-        ($name:literal) => {
-            Ok((
-                include_bytes!(concat!("../../../../examples/", $name, ".html")),
-                include_bytes!(concat!("../../../src/assets/examples/", $name, ".jpg")),
-            ))
-        };
-    }
-    match filename {
-        "tide-clock.html" => sample!("tide-clock"),
-        "bloom.html" => sample!("bloom"),
-        "gargantua.html" => sample!("gargantua"),
-        "fishing-village.html" => sample!("fishing-village"),
-        "spring-creek.html" => sample!("spring-creek"),
-        "aurora.html" => sample!("aurora"),
-        "autumn-canal.html" => sample!("autumn-canal"),
-        _ => Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "wallitor:unknownSample",
-        )),
-    }
+fn import(root: &Path, info: AddInfo) -> io::Result<String> {
+    import_with_source(root, info, None)
 }
 
-fn import(root: &Path, info: AddInfo) -> io::Result<String> {
+fn import_with_source(
+    root: &Path,
+    info: AddInfo,
+    remote: Option<workshop::Source>,
+) -> io::Result<String> {
     if info.name.trim().is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "wallitor:badName",
         ));
     }
-    let sample = info.sample.then(|| sample_files(&info.media)).transpose()?;
     let media = Path::new(&info.media);
-    let directory = sample.is_none() && local_metadata(media)?.is_dir();
+    let directory = local_metadata(media)?.is_dir();
     let (kind, filename) = if directory {
         ("html", "project/index.html")
     } else {
@@ -463,8 +446,6 @@ fn import(root: &Path, info: AddInfo) -> io::Result<String> {
     let folder = staging.path();
     if !info.preview.is_empty() {
         stage_preview(Path::new(&info.preview), folder)?;
-    } else if let Some((_, cover)) = sample {
-        fs::write(folder.join("preview.jpg"), cover)?;
     }
     fs::create_dir(folder.join("res"))?;
     let destination = folder.join("res").join(filename);
@@ -476,10 +457,7 @@ fn import(root: &Path, info: AddInfo) -> io::Result<String> {
         project_files = Some(paths);
         props
     } else if kind == "html" {
-        let page = match sample {
-            Some((page, _)) => page.to_vec(),
-            None => read_html(media)?,
-        };
+        let page = read_html(media)?;
         let props = properties::from_html(&page)?;
         fs::write(destination, page)?;
         props
@@ -489,6 +467,7 @@ fn import(root: &Path, info: AddInfo) -> io::Result<String> {
     };
     let now = Local::now();
     let config = Config {
+        workshop: remote,
         favorite: false,
         folder: String::new(),
         properties,
@@ -515,7 +494,11 @@ fn publish_folder(root: &Path, folder: &Path, config: Config) -> io::Result<Stri
     // Build it outside the writer lock, including for imported packages.
     let defaults = if config.info.media_type == "html" {
         let entry = config.info.entry_point.clone();
+        let source = config.workshop.clone();
         let doc = html_document_in(folder, config).map_err(io::Error::other)?;
+        if let Some(source) = source {
+            source.verify(&doc.bytes).map_err(io::Error::other)?;
+        }
         Some(
             crate::wallpaper_api::Permissions::for_document(&entry, &doc)
                 .map_err(io::Error::other)?,
@@ -731,7 +714,6 @@ mod tests {
             tags: Vec::new(),
             name: "新壁纸".into(),
             preview: String::new(),
-            sample: false,
             media: media.to_str().unwrap().into(),
             description: String::new(),
         }
@@ -763,7 +745,24 @@ mod tests {
     }
 
     #[test]
-    fn samples_import_as_independent_local_copies() {
+    fn obsolete_sample_requests_do_not_resolve_to_a_bundled_or_local_file() {
+        let request = json!({
+            "media": "bloom.html", "name": "Bloom", "preview": "",
+            "description": "", "sample": true
+        });
+        assert!(serde_json::from_value::<AddInfo>(request).is_err());
+    }
+
+    // Keep these examples as test fixtures. They are available via the workshop
+    // and the repository, but must not be linked into the desktop executable.
+    fn example_path(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples")
+            .join(name)
+    }
+
+    #[test]
+    fn example_files_import_as_independent_local_copies() {
         for slug in [
             "tide-clock",
             "bloom",
@@ -775,15 +774,22 @@ mod tests {
         ] {
             let root = tempfile::tempdir().unwrap();
             let name = format!("{slug}.html");
-            let mut info = add_info(Path::new(&name));
-            info.sample = true;
-            import(root.path(), info).unwrap();
-            let entry = fs::read_dir(root.path()).unwrap().next().unwrap().unwrap();
-            let id = entry.file_name();
-            let id = id.to_str().unwrap();
-            let (page, cover) = sample_files(&name).unwrap();
-            assert_eq!(read_media(root.path(), id).unwrap(), page);
-            assert_eq!(fs::read(entry.path().join("preview.jpg")).unwrap(), cover);
+            let page = example_path(&name);
+            let cover = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../src/assets/examples")
+                .join(format!("{slug}.jpg"));
+            let mut info = add_info(&page);
+            info.preview = cover.to_str().unwrap().into();
+            let id = import(root.path(), info).unwrap();
+            let id = id.as_str();
+            assert_eq!(
+                read_media(root.path(), id).unwrap(),
+                fs::read(page).unwrap()
+            );
+            assert_eq!(
+                library::thumbnail(&root.path().join(id)).unwrap(),
+                fs::read(cover).unwrap()
+            );
             {
                 let _guard = writer();
                 let doc = html_document(root.path(), id, &name).unwrap();
@@ -797,14 +803,12 @@ mod tests {
             }
             delete(root.path(), id).unwrap();
         }
-        assert!(sample_files("unknown.html").is_err());
     }
 
     #[test]
     fn harbor_sample_imports_depth_and_parallax_sliders() {
         let root = tempfile::tempdir().unwrap();
-        let mut info = add_info(Path::new("fishing-village.html"));
-        info.sample = true;
+        let info = add_info(&example_path("fishing-village.html"));
         let id = import(root.path(), info).unwrap();
         let (_, config) = open_entry(root.path(), &id).unwrap();
         let props = serde_json::to_value(config.properties).unwrap();
@@ -819,8 +823,7 @@ mod tests {
     #[test]
     fn bloom_sample_imports_color_range_and_toggle_controls() {
         let root = tempfile::tempdir().unwrap();
-        let mut info = add_info(Path::new("bloom.html"));
-        info.sample = true;
+        let info = add_info(&example_path("bloom.html"));
         let id = import(root.path(), info).unwrap();
         let (_, config) = open_entry(root.path(), &id).unwrap();
         assert_eq!(config.properties.len(), 6);
@@ -979,7 +982,6 @@ mod tests {
                 tags: Vec::new(),
                 name: "missing".into(),
                 preview: String::new(),
-                sample: false,
                 media: root.path().join("missing.mp4").to_str().unwrap().into(),
                 description: String::new(),
             },

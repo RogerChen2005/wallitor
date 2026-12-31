@@ -49,7 +49,7 @@ Save this as `clock.html` and import it with **Add wallpaper**. The clock needs 
 </script>
 ```
 
-For the complete sample, choose **Add wallpaper → Built-in samples → Tide Clock → Add to library**. [Tide Clock](https://github.com/r3turNO/wallitor/blob/main/examples/tide-clock.html) declares six of the twelve optional keys. A new copy enables those six. The frosted glass follows the Windows theme. The clock formats the date in the display language, shows CPU, memory and battery usage, moves away from icons and turns the second marks into a spectrum. Choose **Revoke all** and the clock still shows the time.
+In **Workshop**, search for **Tide Clock**, review the requested permissions and choose **Download to library**. [Tide Clock](https://github.com/r3turNO/wallitor/blob/main/examples/tide-clock.html) declares six of the twelve optional keys. A new copy enables those six. The frosted glass follows the Windows theme. The clock formats the date in the display language, shows CPU, memory and battery usage, moves away from icons and turns the second marks into a spectrum. Choose **Revoke all** and the clock still shows the time.
 
 ## Declare only the data you use
 
@@ -211,7 +211,7 @@ The older `wallitor:cursor` event remains reserved for custom trails. To stop sh
 
 ## Permissions and privacy
 
-1. A new import enables the optional keys declared in the HTML entry file. This applies to files and projects added in the app, built-in samples, CLI `import` and `.wallitor` packages. Packages carry the declaration without the author’s permission choices.
+1. A new import enables the optional keys declared in the HTML entry file. This applies to files and projects added in the app, Workshop downloads, CLI `import` and `.wallitor` packages. Packages carry the declaration without the author’s permission choices.
 2. Select the wallpaper and open **Personalize → Data permissions**. Turn off individual items or choose **Revoke all**. Wallitor immediately clears the affected snapshots and stops delivering new values. Scripts may retain values they already copied. Use the separate effect controls to stop sharing pointer or layout data. Re-enabling `audio.spectrum`, `audio.beat` or `desktop.icons` requires confirmation.
 3. Rust stores grants in `%LOCALAPPDATA%\Wallitor\permissions-v1.json`. They are scoped to the library, wallpaper ID, entry path and SHA-256 digest of the delivered content, including bundled CSS, JavaScript and other project files. Wallitor keeps your choices for existing entries, even if you turned everything off. If the record is missing or damaged, all optional data stays off. This also applies to older entries without a record. `config.json` cannot grant them.
 4. A CLI `update` clears the old grants. Wallitor checks manual file edits the next time it reads the document or inspects permissions. If it detects changes, the old grants no longer apply. Neither case restores the import defaults. Review the new code, then turn the keys you want back on in the app.

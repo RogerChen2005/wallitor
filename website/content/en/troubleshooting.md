@@ -1,6 +1,6 @@
 # Troubleshoot playback
 
-Try a built-in sample on the affected display. If Bloom plays, check the original wallpaper and its settings. If the screen stays blank with every wallpaper, check playback status and the desktop host first.
+Try a different trusted wallpaper on the affected display, such as Bloom from the **Workshop**. If it plays, check the original wallpaper and its settings. If the screen stays blank with every wallpaper, check playback status and the desktop host first.
 
 ## The picture is frozen
 

@@ -7,11 +7,13 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { DESKTOP_STATUS, PAUSE_STATUS, type DesktopUpdate, type PauseUpdate } from '@/ts/playback'
 import { setLucideProps, X } from '@lucide/vue'
-import { RouterView } from 'vue-router'
+import { RouterView, useRouter } from 'vue-router'
 import { ElButton, ElConfigProvider, ElMessage, ElMessageBox } from 'element-plus'
 import LibrarySidebar from '@/components/LibrarySidebar.vue'
 import TitleBar from '@/components/TitleBar.vue'
 import { useUpdateLifecycle } from '@/ts/useUpdateLifecycle'
+import { checkWorkshopUpdates } from '@/ts/workshop'
+import { listenForWorkshopLinks } from '@/ts/workshopLinks'
 import { useWallpaperStore } from '@/store'
 import { useTray } from '@/ts/tray'
 import { uiFontStack } from '@/ts/uiFont'
@@ -25,6 +27,7 @@ import { startAgent } from '@/ts/agent'
 useTray()
 useUpdateLifecycle(store)
 onUnmounted(startAgent())
+onUnmounted(listenForWorkshopLinks(useRouter()))
 const displayListener = listen('wallitor:display-change', () => store.displayChanged(), {
   target: 'main'
 })
@@ -80,10 +83,12 @@ onBeforeMount(() => {
   updateTheme()
   theme.addEventListener('change', updateTheme)
   void store.refreshDisplays()
-  void store.loadWallpapers()
+  void Promise.all([store.loadWallpapers(), loadSettings()]).then(([loaded]) => {
+    if (loaded && store.settingsReady && store.settings.check_updates)
+      void checkWorkshopUpdates(store.wpList)
+  })
   window.addEventListener('focus', store.refreshDisplays)
   refreshTimer = window.setInterval(store.refreshDisplays, 10000)
-  void loadSettings()
 })
 onUnmounted(() => {
   void statusListener.then((unlisten) => unlisten())

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Folder, Images, Monitor, Settings, Star } from '@lucide/vue'
+import { Compass, Folder, Images, Monitor, Settings, Star } from '@lucide/vue'
 import { t } from '@/i18n'
 
 const route = useRoute()
@@ -11,6 +11,7 @@ const pages = [
   { name: 'home', label: 'library', icon: Images },
   { name: 'favorites', label: 'favorites', icon: Star },
   { name: 'folders', label: 'folderNav', icon: Folder },
+  { name: 'workshop', label: 'workshop', icon: Compass },
   { name: 'displays', label: 'screenMap', icon: Monitor },
   { name: 'settings', label: 'settings', icon: Settings }
 ] as const

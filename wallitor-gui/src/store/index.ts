@@ -1,6 +1,7 @@
 import { t, errorMessage, locale } from '@/i18n'
 import { computed, onScopeDispose, ref, shallowRef, toRaw } from 'vue'
 import { defineStore } from 'pinia'
+import { version } from '../../package.json'
 import { invoke } from '@tauri-apps/api/core'
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
 import { wallpaperId, type PausePolicy, type Display, type PowerStatus } from '@/ts/playback'
@@ -91,7 +92,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     fps_limit: 0,
     queues: {},
     language: 'zh-CN',
-    version: '1.4.1'
+    version
   })
 
   const paused = ref(false)
@@ -128,6 +129,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   const shortcutError = ref(false)
   const updating = ref(false)
   const busy = ref(false)
+  let deleting = false
 
   async function refreshPower() {
     power.value = await invoke<PowerStatus>('power_status')
@@ -149,12 +151,16 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   // Playback has already succeeded when we get here. A settings write failure
   // should warn the user without rolling back a working player or queue.
   async function rememberLayout() {
-    if (!settingsReady.value || !settings.value.restore_wallpapers) return
-    const last_playback = desktop.snapshot()
-    if (JSON.stringify(last_playback) === JSON.stringify(settings.value.last_playback)) {
-      layoutSaveFailed.value = false
+    if (!settingsReady.value || (!settings.value.restore_wallpapers && !layoutSaveFailed.value))
       return
-    }
+    const last_playback = settings.value.restore_wallpapers ? desktop.snapshot() : {}
+    // After a deletion the in-memory settings already exclude the removed
+    // IDs. A failed write still needs retrying even when the snapshot matches.
+    if (
+      !layoutSaveFailed.value &&
+      JSON.stringify(last_playback) === JSON.stringify(settings.value.last_playback)
+    )
+      return
     try {
       await persist({ ...settings.value, last_playback })
       layoutSaveFailed.value = false
@@ -376,6 +382,10 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     if (current && current !== cell) applyMetadata(current, change)
   }
   async function loadWallpapers() {
+    if (deleting) return false
+    return scanWallpapers()
+  }
+  async function scanWallpapers() {
     const current = ++generation
     changesDuringScan.clear()
     loading.value = true
@@ -417,23 +427,83 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     }
   }
 
-  async function deleteWallpaper(cell: Cell) {
+  async function reconcileDeletion(deleted: Cell[]) {
+    const paths = new Set(deleted.map((cell) => cell.path))
+    const ids = new Set(Array.from(paths, wallpaperId))
+    for (const path of paths) desktop.forget(path)
+    // Retire any in-flight thumbnails up front. Even a failed rescan cannot
+    // put deleted cards back into the library or restore them on hotplug.
+    releaseCovers(wpList.value.filter((cell) => paths.has(cell.path)))
+    wpList.value = wpList.value.filter((cell) => !paths.has(cell.path))
+    desktop.syncLibrary(wpList.value)
+    const queuesChanged = rotation.forget(ids)
+    const saved = Object.entries(settings.value.last_playback)
+    const remaining = saved.filter(([, item]) => !ids.has(item.id))
+    const warnings: string[] = []
+    if (queuesChanged || remaining.length !== saved.length) {
+      const last_playback = Object.fromEntries(remaining)
+      settings.value.last_playback = last_playback
+      try {
+        await persist({ ...settings.value, last_playback })
+      } catch (error) {
+        layoutSaveFailed.value = true
+        recordDiagnostic('settings', 'failed')
+        warnings.push(errorMessage(error) || t('writeSettings'))
+      }
+    }
+    if (!(await scanWallpapers())) warnings.push(loadError.value || t('readLibrary'))
+    return warnings.join(' ')
+  }
+
+  async function removeWallpapers(cells: Cell[], single: boolean) {
     checkIdle()
-    if (desktop.isPlaying(cell)) throw new Error(t('stopFirst'))
-    const id = wallpaperId(cell.path)
+    if (loading.value) throw new Error(t('busy'))
+    if (failure.value) throw new Error(loadError.value)
+    requireSettings()
+    const deleted: Cell[] = []
+    const skipped: Cell[] = []
+    const failed: Cell[] = []
+    const current = new Map(wpList.value.map((cell) => [cell.path, cell]))
+    const candidates = new Map(cells.map((cell) => [cell.path, cell]))
+    deleting = true
     busy.value = true
     try {
-      if (!(await invoke<boolean>('del_folder', { id }))) throw new Error(t('deleteFailed'))
-      desktop.forget(cell.path)
-      try {
-        await rotation.forget(id)
-        await rememberLayout()
-      } finally {
-        await loadWallpapers()
+      for (const [path, cell] of candidates) {
+        const item = current.get(path)
+        // A confirmation can outlive a rescan or a content replacement.
+        const stale = item
+          ? item.config.info.entry_point !== cell.config.info.entry_point ||
+            item.config.info.created !== cell.config.info.created
+          : !single || libraryReady
+        const playing = desktop.isPlaying(cell)
+        if (playing || stale) {
+          if (single) throw new Error(t(playing ? 'stopFirst' : 'missingWallpaper'))
+          skipped.push(cell)
+          continue
+        }
+        try {
+          const id = wallpaperId(path)
+          if (!(await invoke<boolean>('del_folder', { id }))) throw new Error(t('deleteFailed'))
+          deleted.push(cell)
+        } catch (error) {
+          if (single) throw error
+          failed.push(cell)
+        }
       }
+      const warning = deleted.length ? await reconcileDeletion(deleted) : ''
+      return { deleted, skipped, failed, ...(warning && { warning }) }
     } finally {
+      deleting = false
       busy.value = false
     }
+  }
+
+  async function deleteWallpaper(cell: Cell) {
+    await removeWallpapers([cell], true)
+  }
+
+  function deleteWallpapers(cells: Cell[]) {
+    return removeWallpapers(cells, false)
   }
 
   async function toggleFavorite(cell: Cell) {
@@ -526,6 +596,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   }
 
   async function loadSettings() {
+    if (deleting) throw new Error(t('busy'))
     settingsReady.value = false
     const {
       supports_pause_exceptions,
@@ -673,6 +744,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     advanceQueue: rotation.advanceQueue,
     loadWallpapers,
     deleteWallpaper,
+    deleteWallpapers,
     applyWallpaper,
     stopWallpaper,
     loadSettings,

@@ -70,6 +70,7 @@ body,
 
 body {
   font: 14px/1.5 var(--ui-font);
+  user-select: none;
   --el-font-family: var(--ui-font);
   color: var(--text-color);
   background: var(--bg-color);
@@ -80,6 +81,13 @@ body {
   --el-fill-color-blank: var(--surface);
   --el-bg-color-overlay: var(--panel);
   --el-border-color: var(--bd-color);
+}
+
+/* Keep editing shortcuts and drag selection available inside form controls. */
+input:not([readonly]),
+textarea:not([readonly]),
+[contenteditable]:not([contenteditable='false']) {
+  user-select: text;
 }
 
 #app {

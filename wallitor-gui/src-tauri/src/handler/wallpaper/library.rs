@@ -96,16 +96,17 @@ pub(super) fn thumbnail(dir: &Path) -> Result<Vec<u8>, String> {
     Ok(fs::read(cache).unwrap_or_default())
 }
 
+pub(super) fn has_jpeg_markers(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xff, 0xd8, 0xff]) && bytes.ends_with(&[0xff, 0xd9])
+}
+
 pub(super) fn save_cover(
     root: &Path,
     id: &str,
     entry_point: &str,
     bytes: &[u8],
 ) -> Result<(), String> {
-    if bytes.len() > MAX_COVER as usize
-        || !bytes.starts_with(&[0xff, 0xd8, 0xff])
-        || !bytes.ends_with(&[0xff, 0xd9])
-    {
+    if bytes.len() > MAX_COVER as usize || !has_jpeg_markers(bytes) {
         return Err("wallitor:badCover".into());
     }
     let _write = writer();
@@ -225,7 +226,6 @@ pub(crate) fn add(
         AddInfo {
             media: path.to_string_lossy().into_owned(),
             name,
-            sample: false,
             description,
             tags,
             preview: preview.unwrap_or_default(),
@@ -284,6 +284,15 @@ fn stage_file(res: &Path, path: &Path, kind: &str) -> Result<(Replacement, Prope
 // Switch the entry point with a single config replacement. The old files remain
 // readable until validation, copying, and the metadata commit have all succeeded.
 fn update_in(root: &Path, id: &str, path: &Path) -> Result<(), String> {
+    replace(root, id, path, None)
+}
+
+pub(super) fn replace(
+    root: &Path,
+    id: &str,
+    path: &Path,
+    remote: Option<workshop::Source>,
+) -> Result<(), String> {
     let directory = check_source(path)?.is_dir();
     let kind = if directory {
         "html"
@@ -310,9 +319,22 @@ fn update_in(root: &Path, id: &str, path: &Path) -> Result<(), String> {
     } else {
         stage_file(&res, path, kind)?
     };
+    if let Some(source) = &remote {
+        let bytes = match &staged {
+            Replacement::File(file) => read_html(file.path()),
+            Replacement::Project(dir) => project_bundle::snapshot(dir.path()).map(|s| s.bytes),
+        }
+        .map_err(|e| e.to_string())?;
+        source.verify(&bytes)?;
+    }
     let _write = writer();
     let (dir, mut config) = open_generation(root, id, &original.info.entry_point)?;
     let previous = deletion::generation(&res, &config)?;
+    if let Some(source) = &remote {
+        source.check_previous(&dir, &config)?;
+    }
+    // An explicit local/agent replacement detaches the workshop origin.
+    config.workshop = remote;
     // Invalidate before publishing the new entry point. On a failed metadata
     // commit the old video is still intact and can regenerate its thumbnail.
     if kind == "video" {

@@ -1,12 +1,15 @@
 {
   "extends": "@vue/tsconfig/tsconfig.dom.json",
-  "include": ["env.d.ts", "src/**/*", "video/**/*.ts", "tests/**/*.ts"],
+  "include": ["env.d.ts", "src/**/*", "video/**/*.ts", "tests/**/*.ts", "../workshop/shared/**/*"],
   "compilerOptions": {
     "composite": true,
-    "rootDir": ".",
+    "rootDir": "..",
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "vue": ["./node_modules/vue"],
+      "vue-router": ["./node_modules/vue-router"],
+      "@lucide/vue": ["./node_modules/@lucide/vue"]
     }
   }
 }

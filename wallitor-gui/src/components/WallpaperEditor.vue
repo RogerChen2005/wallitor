@@ -14,13 +14,12 @@ import {
   ElOption
 } from 'element-plus'
 import { cleanTags, mediaName } from '@/ts/library'
+import { installFromWorkshop } from '@/ts/workshop'
 import { useWallpaperStore } from '@/store'
-import type { AddInfo, Cell, EditInfo, WallpaperSample } from '@/ts/types'
-import { ImagePlus, X } from '@lucide/vue'
-import WallpaperSamples from './WallpaperSamples.vue'
+import type { AddInfo, Cell, EditInfo } from '@/ts/types'
+import { ImagePlus, Store, X } from '@lucide/vue'
 
-const sample = ref<WallpaperSample>()
-const props = defineProps<{ cell?: Cell; initialSample?: WallpaperSample; initialMedia?: string }>()
+const props = defineProps<{ cell?: Cell; initialMedia?: string }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const store = useWallpaperStore()
 const visible = ref(true)
@@ -30,6 +29,8 @@ const tags = ref([...(props.cell?.config.tags ?? [])])
 const description = ref(props.cell?.config.info.description ?? '')
 const mute = ref(props.cell?.config.option.mute ?? true)
 const media = ref(props.initialMedia ?? '')
+const workshopInput = ref('')
+const importing = ref(false)
 const project = ref(false)
 const filename = computed(() => media.value.split(/[\\/]/).pop() ?? '')
 const isHtml = computed(() =>
@@ -44,10 +45,10 @@ const title = computed(() => {
 })
 const preview = ref('')
 const previewUrl = ref('')
-const cover = computed(() => previewUrl.value || sample.value?.cover || props.cell?.img)
+const cover = computed(() => previewUrl.value || props.cell?.img)
 const submitting = ref(false)
 const choosing = ref(false)
-const busy = computed(() => choosing.value || submitting.value)
+const busy = computed(() => choosing.value || submitting.value || importing.value)
 const videoFilter = { name: t('video'), extensions: ['mp4', 'webm', 'mkv', 'flv', 'ts'] }
 const htmlFilter = { name: t('htmlFile'), extensions: ['html', 'htm'] }
 const imageFilter = { name: t('coverFiles'), extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp'] }
@@ -64,7 +65,15 @@ onUnmounted(() => {
   clearPreview()
 })
 
-if (props.initialSample) chooseSample(props.initialSample)
+async function importWorkshop() {
+  if (busy.value || !workshopInput.value.trim()) return
+  importing.value = true
+  try {
+    if (await installFromWorkshop(store, workshopInput.value, () => !disposed)) emit('saved')
+  } finally {
+    importing.value = false
+  }
+}
 
 async function importPackage() {
   if (busy.value) return
@@ -93,13 +102,12 @@ async function importPackage() {
   }
 }
 
-function chooseSample(item?: WallpaperSample) {
+function resetMedia() {
   clearPreview()
   project.value = false
-  sample.value = item
-  name.value = item?.title ?? ''
-  media.value = item?.file ?? ''
-  description.value = item?.description ?? ''
+  name.value = ''
+  media.value = ''
+  description.value = ''
 }
 
 async function choose(kind: 'video' | 'html' | 'cover' | 'project') {
@@ -122,7 +130,6 @@ async function choose(kind: 'video' | 'html' | 'cover' | 'project') {
       throw new Error(t('badFormat'))
     }
     if (kind !== 'cover') {
-      if (sample.value) chooseSample()
       const useFileName =
         !name.value.trim() ||
         name.value === (project.value ? filename.value : mediaName(media.value))
@@ -164,7 +171,7 @@ async function save() {
       const saved = await invoke<boolean>('edit_wallpaper', { info })
       if (!saved) throw new Error(t('saveFailed'))
     } else {
-      const info: AddInfo = { ...fields, media: media.value, sample: !!sample.value }
+      const info: AddInfo = { ...fields, media: media.value }
       const result = await invoke<string>('new_wallpaper', { info })
       if (result !== 'Success') throw new Error(t('addFailed', { reason: errorMessage(result) }))
     }
@@ -199,16 +206,31 @@ async function save() {
         <ElButton :disabled="busy" @click="choose('project')">{{ t('chooseProject') }}</ElButton>
         <ElButton :disabled="busy" @click="importPackage">{{ t('importWallpaper') }}</ElButton>
         <span :title="media">{{ filename || t('importHint') }}</span>
-        <ElButton v-if="media" text :disabled="busy" @click="chooseSample()">{{
+        <ElButton v-if="media" text :disabled="busy" @click="resetMedia()">{{
           t('reselect')
         }}</ElButton>
       </div>
       <section v-if="!cell && !media">
-        <h3>{{ t('samples') }}</h3>
-        <WallpaperSamples :disabled="busy" @select="chooseSample" />
+        <div class="workshop-import">
+          <ElInput
+            v-model="workshopInput"
+            :prefix-icon="Store"
+            :placeholder="t('workshopInput')"
+            :aria-label="t('workshopInput')"
+            :disabled="busy"
+            clearable
+            @keydown.enter.prevent="importWorkshop"
+          />
+          <ElButton
+            :disabled="busy || !workshopInput.trim()"
+            :loading="importing"
+            @click="importWorkshop"
+            >{{ t('workshopImport') }}</ElButton
+          >
+        </div>
       </section>
       <p v-if="isHtml && !cell" class="html-tip" role="note">
-        <template v-if="!sample">{{ t(project ? 'projectHint' : 'htmlHint') }}</template>
+        {{ t(project ? 'projectHint' : 'htmlHint') }}
         {{ t('permissionsImport') }}
       </p>
       <div v-if="cell || media" class="fields">
@@ -286,16 +308,18 @@ async function save() {
 </template>
 
 <style scoped>
-h3 {
-  margin: 0 0 10px;
-  font-size: 14px;
-}
-
 .media,
+.workshop-import,
 .mute {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+.workshop-import {
+  margin-bottom: 18px;
+}
+.workshop-import .el-input {
+  min-width: 0;
 }
 
 .media {

@@ -10,6 +10,7 @@ export interface WallpaperProperty {
   options?: string[]
 }
 export interface wpConfig {
+  workshop?: { id: string; version: string; sha256: string; base_url?: string }
   project_files?: string[]
   folder?: string
   properties?: Record<string, WallpaperProperty>
@@ -49,19 +50,11 @@ export interface ResourceDir {
   }
 }
 
-export interface WallpaperSample {
-  file: string
-  title: string
-  description: string
-  cover: string
-}
-
 export interface AddInfo {
   tags?: string[]
   name: string
   preview: string
   media: string
-  sample?: boolean
   description: string
 }
 

@@ -318,7 +318,6 @@ article.selected {
   justify-content: space-between;
   border-top: 1px solid var(--bd-color);
   padding: 10px 0 4px;
-  user-select: text;
 }
 @media (min-width: 1060px) {
   .layout:has(.assignments) {

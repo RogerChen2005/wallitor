@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onActivated, onDeactivated, ref } from 'vue'
+import { onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
 import { ElButton, ElInput } from 'element-plus'
 import { Plus, RefreshCw, Search } from '@lucide/vue'
 import { t } from '@/i18n'
@@ -11,6 +11,8 @@ defineProps<{
   matches?: number
   searchLabel: string
   searchHint?: string
+  searchLimit?: number
+  refreshHint?: string
   addLabel?: string
   busy: boolean
   refreshing: boolean
@@ -31,8 +33,16 @@ function focusSearch(event: KeyboardEvent) {
   event.preventDefault()
   search.value.select()
 }
-onActivated(() => window.addEventListener('keydown', focusSearch))
-onDeactivated(() => window.removeEventListener('keydown', focusSearch))
+function bindShortcut() {
+  window.addEventListener('keydown', focusSearch)
+}
+function unbindShortcut() {
+  window.removeEventListener('keydown', focusSearch)
+}
+onMounted(bindShortcut)
+onActivated(bindShortcut)
+onDeactivated(unbindShortcut)
+onUnmounted(unbindShortcut)
 </script>
 
 <template>
@@ -46,6 +56,7 @@ onDeactivated(() => window.removeEventListener('keydown', focusSearch))
       v-if="searchLabel"
       ref="search"
       v-model="query"
+      :maxlength="searchLimit"
       aria-keyshortcuts="Control+f"
       @keydown.esc="query = ''"
       clearable
@@ -58,13 +69,14 @@ onDeactivated(() => window.removeEventListener('keydown', focusSearch))
     </ElInput>
     <button
       class="icon-button"
-      :title="t('refreshAll')"
+      :title="refreshHint ?? t('refreshAll')"
       :aria-label="t('refresh')"
       :disabled="busy"
       @click="$emit('refresh')"
     >
       <RefreshCw :class="{ spinning: refreshing }" />
     </button>
+    <slot name="actions" />
     <ElButton v-if="addLabel" class="add" :disabled="busy" @click="$emit('add')">
       <Plus :size="18" />{{ addLabel }}
     </ElButton>
@@ -107,6 +119,9 @@ onDeactivated(() => window.removeEventListener('keydown', focusSearch))
   color: var(--muted);
 }
 .count {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin-right: auto;
   font-size: 13px;
   color: var(--muted);

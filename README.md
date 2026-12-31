@@ -7,9 +7,9 @@
 
 Wallitor plays local videos and HTML wallpapers behind the desktop icons on Windows. Give each display its own wallpaper, mirror one across several screens or span the entire desktop. Playback can pause when a game or maximized window covers a screen.
 
-[简体中文](README-cn.md) · [Download for Windows x64](https://github.com/r3turNO/wallitor/releases/latest) · [HTML wallpaper API](docs/html-api.md) · [Build from source](#build-on-windows-x64)
+[简体中文](README-cn.md) · [Download for Windows x64](https://github.com/r3turNO/wallitor/releases/latest) · [Docs](https://wallitor.cast1e.top/en/docs/) · [Workshop](https://wallitor.cast1e.top/workshop/?lang=en) · [HTML wallpaper API](docs/html-api.md) · [Build from source](#build-on-windows-x64)
 
-![Wallitor library centered over the built-in Spring Creek wallpaper](.github/images/wallitor-en.png)
+![Wallitor library centered over the Spring Creek wallpaper](.github/images/wallitor-en.png)
 
 ## How Wallitor compares
 
@@ -24,6 +24,8 @@ The [Wallitor 1.3.2 installer](https://github.com/r3turNO/wallitor/releases/tag/
 Sizes follow the labels on the linked GitHub assets. Compare setup with setup and ZIP with ZIP. Bundled engines, runtimes and sample content vary. These figures exclude separately installed prerequisites and do not measure installed size, RAM or GPU use.
 
 ### Recent changes
+
+**1.5.0 · Workshop** Browse daily picks, download rankings and new submissions in the app, or open a wallpaper from the [Workshop website](https://wallitor.cast1e.top/workshop/?lang=en). Download without signing in. Sign in to publish, update and rate wallpapers. New installations start with an empty library and seven examples available on demand. Upgrades preserve your library and local edits. Bulk deletion skips wallpapers currently playing.
 
 **1.4.1** · [`playback.viewport`](docs/html-api.md#render-the-visible-area) gives HTML wallpapers the player's physical pixel size and the visible region after zoom. Turn on pointer interaction with or without a cursor trail. The main window uses Mica on supported Windows systems.
 
@@ -49,12 +51,15 @@ Open **Assets** on the [release page](https://github.com/r3turNO/wallitor/releas
 | Portable · `Wallitor_*_amd64.zip` | Extract the whole archive to a writable folder. Keep `wallitor-core.dll` next to `wallitor-gui.exe` and run the EXE. |
 
 1. **Switch to English** using the gear at the bottom of the sidebar, then **设置 → 常规 → 语言 / Language → English**. Wallitor defaults to Simplified Chinese independently of the installer language. Changes under **Settings → General** apply immediately to the window and tray, preserving wallpaper names, descriptions and queues.
-2. Choose **Add wallpaper** and pick a sample, video or trusted single-file HTML page. Click its cover, select a display and choose **Apply wallpaper**. The play button on a card keeps the window open. The details view also offers a mute override and a minimize-after-apply option.
-3. Close the window to keep Wallitor running in the tray. Left-click the tray icon to reopen it. Right-click to pause, resume, mute, skip, refit displays, open Settings or quit.
+2. Wallitor opens in **Library**. Follow the empty library prompt or choose **Workshop** in the sidebar. Open a wallpaper, review its permissions and choose **Download to library**. Downloads require no account. To work offline, open **Library → Add wallpaper** and import a local video, trusted HTML file or project folder.
+3. In **Library**, click the cover, select a display and choose **Apply wallpaper**. The play button on a card keeps the window open. The details view also offers a mute override and a minimize-after-apply option.
+4. Close the window to keep Wallitor running in the tray. Left-click the tray icon to reopen it. Right-click to pause, resume, mute, skip, refit displays, open Settings or quit.
 
-### Built-in wallpapers
+### Wallpaper examples
 
-Choose **Add to library** to copy a sample and its cover. [Tide Clock](examples/tide-clock.html) follows the Windows theme and can show CPU and memory usage. With audio spectrum enabled, the updated glass rings pulse to the bass and the second marks display the spectrum. **Live preview** uses simulated data. A standalone browser can open the [example files](examples) but has no Wallitor API.
+The seven examples are available in the **Workshop**. New installations start with an empty library. Upgrading keeps your existing wallpapers and local edits. The [example sources](examples) and [agent templates](skills/wallitor/templates) remain available to creators.
+
+[Tide Clock](examples/tide-clock.html) follows the Windows theme and can show CPU and memory usage. With audio spectrum enabled, the updated glass rings pulse to the bass and the second marks display the spectrum. **Live preview** uses simulated data. A standalone browser can open the [example files](examples) but has no Wallitor API.
 
 The updated [Harbor Breeze](examples/fishing-village.html) renders in-focus objects at the display's physical resolution up to 4K UHD. Turn on **Personalize → Allow wallpaper to read pointer position** and set parallax above zero. You can keep trails off or add a built-in trail. The scene drifts automatically when the pointer leaves the desktop.
 
@@ -68,7 +73,7 @@ The updated [Harbor Breeze](examples/fishing-village.html) renders in-focus obje
 | [Autumn canal · A town at dusk](examples/autumn-canal.html) | [Bloom · Flowing 3D ribbons](examples/bloom.html) |
 | ![A lantern boat on an autumn canal](wallitor-gui/src/assets/examples/autumn-canal.jpg) | ![Light flowing along undulating ribbons](wallitor-gui/src/assets/examples/bloom.jpg) |
 
-Existing library copies stay unchanged. Add a fresh copy of a sample to try the 1.4.1 controls under **Personalize → Wallpaper parameters**. Six samples now target the player's physical size up to a 4K UHD pixel budget. **Energy saver** lowers the rendering budget per wallpaper. Software rendering can use a smaller buffer. Spring Fishing keeps its pixel-art grid.
+Download the latest version of an example to try the 1.4.1 controls under **Personalize → Wallpaper parameters**. Six samples now target the player's physical size up to a 4K UHD pixel budget. **Energy saver** lowers the rendering budget per wallpaper. Software rendering can use a smaller buffer. Spring Fishing keeps its pixel-art grid.
 
 - **Bloom** and **Gargantua** respond to the beat and support both WebGL 2 and Canvas 2D. In Bloom, adjust speed and brightness or disable System accent to pick a tint. To steer Gargantua, enable pointer access and **Follow pointer**.
 - **Aurora Lake** adjusts the stars to local time while the aurora keeps its original rhythm. In **Autumn Canal** the lanterns light up at dusk. Local time and system theme have separate switches.
@@ -145,6 +150,16 @@ Unreadable settings disable saving and queue startup. Repair the file and choose
 - If Windows reports no displays or repeated enumeration failures, Wallitor suspends playback and rotation. Reconnecting a display preserves manual pause and mute. Desktop checks repair a lost Explorer attachment without competing with other wallpaper apps for the foreground.
 - In **Settings → Version and diagnostics**, select **GitHub repository** to open the project in the default browser.
 
+## Workshop
+
+In the app and on the [Workshop website](https://wallitor.cast1e.top/workshop/?lang=en), **Home** shows daily picks, today's download rankings and recent submissions. [Browse all wallpapers](https://wallitor.cast1e.top/workshop/all/?lang=en) to combine a keyword with a tag. On the website, choose **Open in Wallitor** to review permissions and confirm the download in the app. Both current and previous versions are available without signing in.
+
+[Registration](https://wallitor.cast1e.top/workshop/register/?lang=en) requires an email verification code. You can use your verified address to [reset your password](https://wallitor.cast1e.top/workshop/reset/?lang=en). Sign in to rate a wallpaper from 1 to 5 stars, leave an optional comment, publish a work with up to five tags or upload new versions. Updating your rating replaces your previous vote. [My works](https://wallitor.cast1e.top/workshop/mine/?lang=en) appears after sign-in and lists your published wallpapers. Open one to post an update.
+
+For a project with multiple files, build the site locally using relative paths (for Vite, run `vite build --base ./`). Zip the static output, select the HTML entry and publish. Put scripts, styles, images and fonts under the entry directory. The server packages supported files as a [version 2 .wallitor project](docs/wallpaper-package.md). Review the archive for private files before publishing.
+
+The Workshop-enabled Windows installer registers the browser link. Portable users can browse the **Workshop** tab or paste a copied Workshop link into **Add wallpaper**. To use a trusted mirror, enter its HTTPS base URL in the Workshop source dialog. Leave the field blank to restore the official service. Startup checks cover linked wallpapers from the active source only. Wallitor asks before installing updates. See the [implementation and Axum walkthrough](workshop/README.md) for the API and tests.
+
 ## Wallpaper projects and customization
 
 ### Preview and personalize
@@ -154,7 +169,7 @@ Enlarge the window to keep the display map and wallpaper details on the right. S
 - Adjust zoom, position and HTML controls. Videos also support volume, playback speed and fit.
 - For HTML wallpapers, **Data permissions** lists the optional data the page requests. Each switch takes effect immediately. Wallitor asks for confirmation when you turn **Audio spectrum**, **Audio beat** or **Individual icon positions** back on. See [privacy and revocation](docs/html-api.md#permissions-and-privacy) and the [TypeScript declarations](skills/wallitor/wallitor.d.ts).
 - Pointer access and cursor trails default to off. Light, Stardust and Fireflies work with HTML or video and never grant the page access on their own. HTML receives coordinates only with explicit pointer access or a visible **Drawn by wallpaper** trail. The player shares up to 30 desktop samples per second and stops sampling for a paused wallpaper. Shared packages require a fresh opt-in. See [personalization and HTML events](docs/personalization.md).
-- Select multiple items to favorite, move into logical folders or add to a queue. Choose sequential, shuffle or daily schedules in local time. Global shortcuts can show Wallitor, pause or resume, mute or skip.
+- Select multiple items to favorite, move into logical folders, add to a queue or delete. Review the list before deleting. Wallitor skips wallpapers currently playing. Choose sequential, shuffle or daily schedules in local time. Global shortcuts can show Wallitor, pause or resume, mute or skip.
 
 ### HTML projects
 

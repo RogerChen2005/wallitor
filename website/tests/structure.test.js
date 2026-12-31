@@ -13,7 +13,7 @@ const files = new Set(
   readdirSync(dist, { recursive: true }).map((file) => file.split(sep).join('/'))
 )
 const locales = { zh: 'zh-CN', en: 'en' }
-const publicBase = 'https://app.cast1e.top/wallitor/'
+const publicBase = (process.env.WALLITOR_PUBLIC_URL || 'https://wallitor.cast1e.top/').replace(/\/?$/, '/')
 const sampleIds = examples.map(([id]) => id)
 const schema = JSON.parse(readFileSync(join(root, '../skills/wallitor/schema.json'), 'utf8'))
 const articles = pages.map(([id]) => id).filter((id) => !['home', 'examples', 'api'].includes(id))
@@ -94,6 +94,12 @@ test('every guide has a matching translation, navigation entry and alternate URL
       }
       const switcher = doc.tags.find((t) => t.tag === 'a' && t.attrs.hreflang === locales[other])
       assert.equal(resolveLink(file, switcher?.attrs.href), locationFor(id, other))
+      const workshop = doc.tags.filter((t) => t.tag === 'a' && t.attrs.class?.split(' ').includes('workshop-link'))
+      assert.deepEqual(
+        workshop.map((t) => t.attrs.href),
+        ['https://wallitor.cast1e.top/workshop/' + (lang === 'en' ? '?lang=en' : '')],
+        file + ' workshop link'
+      )
       const current = doc.tags.filter((t) => t.attrs['aria-current'] === 'page')
       const side = doc.tags.find((t) => t.attrs.id === 'side')
       const sideTags = [...elements(side.node)]

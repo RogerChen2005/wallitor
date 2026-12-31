@@ -6,9 +6,13 @@ const path = (name: string) => fileURLToPath(new URL(name, import.meta.url))
 
 export default defineConfig({
   clearScreen: false,
-  server: { port: 5173, strictPort: true },
+  server: {
+    port: 5173,
+    strictPort: true,
+    fs: { allow: [path('.'), path('../workshop/shared'), path('../skills/wallitor')] }
+  },
   plugins: [vue()],
-  resolve: { alias: { '@': path('./src') } },
+  resolve: { alias: { '@': path('./src') }, dedupe: ['vue', '@lucide/vue'] },
   build: {
     target: 'chrome105',
     sourcemap: !!process.env.TAURI_DEBUG,

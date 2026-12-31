@@ -1,0 +1,30 @@
+{
+  "name": "wallitor-workshop-web",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "generate": "openapi-ts -i ../openapi.json -o src/api/generated",
+    "dev": "pnpm generate && vite",
+    "check": "pnpm generate && vue-tsc --noEmit",
+    "build": "pnpm check && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@lucide/vue": "1.96.0",
+    "@zip.js/zip.js": "^2.31.0",
+    "vue": "3.5.48",
+    "vue-router": "5.7.7"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "typescript": "~6.0.3",
+    "vite": "8.4.6",
+    "vue-tsc": "^3.4.5"
+  }
+}

@@ -4437,7 +4437,7 @@ dependencies = [
 
 [[package]]
 name = "wallitor-gui"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "chrono",
  "clap",
@@ -4445,7 +4445,9 @@ dependencies = [
  "hex",
  "libloading 0.9.1",
  "regex",
+ "reqwest",
  "rustfft",
+ "rustls",
  "semver",
  "serde",
  "serde_json",

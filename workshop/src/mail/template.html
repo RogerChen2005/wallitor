@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{subject}</title>
+  <style>
+    @media only screen and (max-width:520px) {{
+      .outer {{ padding:16px 10px !important }}
+      .inset {{ padding-left:22px !important; padding-right:22px !important }}
+      .value {{ font-size:30px !important; letter-spacing:4px !important }}
+    }}
+  </style>
+</head>
+<body style="margin:0;padding:0;background:#f1f5fb;color:#172339;font:15px/1.65 'Segoe UI','Microsoft YaHei',Arial,sans-serif">
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all">{description}</div>
+  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" bgcolor="#f1f5fb">
+    <tr><td class="outer" align="center" style="padding:40px 14px">
+      <!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="#ffffff" style="max-width:560px;border:1px solid #e0e7f1;border-radius:20px;overflow:hidden;box-shadow:0 8px 24px #dfe8f4">
+        <tr><td bgcolor="#2384ec" style="height:5px;font-size:1px;line-height:5px;background-image:linear-gradient(105deg,#19d7c1,#148df2 47%,#7557f7)">&nbsp;</td></tr>
+        <tr><td class="inset" style="padding:26px 36px 22px">
+          <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+            <tr>
+              <td width="46" valign="middle"><img src="cid:{cid}" width="36" height="36" alt="" style="display:block;border:0"></td>
+              <td align="left" valign="middle" style="font:700 23px/36px 'Segoe UI',Arial,sans-serif;color:#16233b;letter-spacing:-.6px">Wallitor</td>
+              <td align="right" valign="middle" style="font-size:13px;font-weight:600;color:#65758f">创意工坊</td>
+            </tr>
+          </table>
+        </td></tr>
+        <tr><td class="inset" align="left" style="padding:0 36px 26px">
+          <h1 style="border-top:1px solid #e8edf5;margin:0 0 12px;padding-top:26px;font-size:24px;line-height:1.4;color:#172339">{title}</h1>
+          <p style="margin:0 0 22px;font-size:15px;line-height:1.75;color:#41516b">{description}</p>
+          <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#eef5ff" style="border:1px solid #d9e8ff;border-radius:13px">
+            <tr><td align="center" style="padding:19px 4px 18px">
+              <div style="font-size:13px;line-height:20px;font-weight:600;color:#435f8d">{hint}</div>
+              <div class="value" dir="ltr" style="padding:6px 0 0 6px;font-family:Consolas,'Courier New',monospace;font-size:38px;letter-spacing:6px;line-height:48px;color:#115dcc;font-weight:700;white-space:nowrap">{highlight}</div>
+            </td></tr>
+          </table>
+          <p style="margin:20px 0 12px;color:#44546c;font-size:14px;line-height:1.75">{warning}</p>
+          <p lang="en" style="margin:0;font:13px/1.6 'Segoe UI',Arial,sans-serif;color:#60718b">{english} {english_hint}</p>
+        </td></tr>
+        <tr><td class="inset" align="left" bgcolor="#f8faff" style="padding:18px 36px;border-top:1px solid #e6edf6;color:#63738d;font-size:12px;line-height:1.75">
+          此邮件由 Wallitor 自动发送，请勿回复。<br>
+          <span lang="en">Automated email from Wallitor Workshop. Please do not reply.</span>
+        </td></tr>
+      </table>
+      <!--[if mso]></td></tr></table><![endif]-->
+    </td></tr>
+  </table>
+</body>
+</html>
