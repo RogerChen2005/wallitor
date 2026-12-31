@@ -15,3 +15,9 @@ Let `clap` generate help and usage. Keep the desktop entry point independent of 
 ## Packaging resources
 
 Use the `bundle.resources` map in [installer.conf.json](wallitor-gui/src-tauri/installer.conf.json) for both NSIS and the portable ZIP. Map whole resource directories to preserve nested files. Keep drafts and private files outside those directories. In `skills/wallitor/templates/`, each top-level HTML file or project folder is a runnable example.
+
+## Read-only HTML channels
+
+Register names, scopes, polling periods and value types in [catalog.rs](wallitor-gui/src-tauri/src/wallpaper_api/catalog.rs). Implement the Rust reader and its synthetic preview, add localized labels and hints for optional permissions, and document behavior in both API guides. A declaration or a grant alone must never start a sampler. Test idle, single-read, subscription, pause, revocation and final unsubscribe paths.
+
+Run `pnpm api:generate` from `wallitor-gui/` on Windows and commit the generated SDK schema, TypeScript declarations, permission labels and demo snapshots. Rust tests compare generated artifacts against the catalog. Also run `pnpm test` in `website/` to check the standalone docs.

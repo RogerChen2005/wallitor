@@ -21,15 +21,14 @@ import {
   type WindowCoverage
 } from '@/ts/playback'
 import { WallpaperPlayer } from './player'
+import { readHtml } from './wallpaperApi'
 
 const current = getCurrentWindow()
 const target = current.label
 let cursorSync = Promise.resolve()
 const player = new WallpaperPlayer(
   (id, kind, expectedEntry) =>
-    kind === 'video'
-      ? Promise.resolve(videoUrl(id))
-      : invoke<ArrayBuffer>('get_media', { id, expectedEntry }),
+    kind === 'video' ? Promise.resolve(videoUrl(id)) : readHtml(id, expectedEntry),
   ({ maximized, fullscreen }) =>
     invoke<WindowCoverage>('wallpaper_coverage', { maximized, fullscreen }),
   () => invoke<PowerStatus>('power_status'),

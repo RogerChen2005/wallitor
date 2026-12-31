@@ -19,10 +19,28 @@ def check(exe, root):
     project = root / "scene"
     project.mkdir()
     (project / "index.html").write_text(
+        '<script type="application/json" id="wallitor-api">'
+        '{"apiVersion":1,"uses":["audio.spectrum"]}</script>'
         '<link rel="stylesheet" href="./style.css"><script type="module" src="./main.js"></script>'
     )
     (project / "main.js").write_text('import "./module.js"')
-    (project / "module.js").write_text('document.body.dataset.loaded = "yes"')
+    # Only color the page after the actual private port receives Rust's
+    # fixture. Both capture colors would otherwise be the same default.
+    (project / "module.js").write_text("""
+        const api = window.wallitor
+        if (api?.apiVersion !== 1 || !Object.isFrozen(api) || window.__TAURI_INTERNALS__) {
+            throw new Error("Unexpected API surface")
+        }
+        api.subscribe('clock', ({status, value}) => {
+            if (status !== 'ready') return
+            const bands = api.get('audio.spectrum')?.value?.bands
+            if (!Number.isFinite(value?.unixMs) || bands?.length !== 32 || !Object.isFrozen(bands)) {
+                console.error("Invalid read-only preview data")
+                return
+            }
+            document.body.dataset.loaded = "yes"
+        })
+    """)
     style = project / "style.css"
     style.write_text("body[data-loaded] { background: red }")
     args = argparse.Namespace(

@@ -12,6 +12,7 @@ mod shortcuts;
 mod tray;
 mod updates;
 mod video_stream;
+mod wallpaper_api;
 
 use std::{ffi::OsString, process::ExitCode};
 
@@ -47,6 +48,10 @@ pub fn run() -> ExitCode {
         handler::fonts::list_font_families,
         handler::file::get_file,
         handler::wallpaper::get_media,
+        wallpaper_api::wallpaper_permissions,
+        wallpaper_api::set_wallpaper_permissions,
+        wallpaper_api::wallpaper_api_snapshot,
+        wallpaper_api::wallpaper_api_close,
         handler::wallpaper::get_thumbnail,
         handler::wallpaper::set_wallpaper_options,
         handler::wallpaper::move_wallpapers,
@@ -81,6 +86,11 @@ pub fn run() -> ExitCode {
         updates::silent_update_available,
     ];
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                wallpaper_api::close_window(window.label());
+            }
+        })
         .manage(handler::apply::PauseExceptions::default())
         .manage(cursor::CursorSampler::default())
         .register_asynchronous_uri_scheme_protocol("wallitor-video", video_stream::serve)
@@ -128,6 +138,45 @@ pub fn run() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wallpaper_api_acl_matches_window_roles() {
+        use tauri::ipc::Origin;
+
+        // Exercise the generated capabilities that Tauri checks before dispatch.
+        // A registered Rust handler alone does not make the command callable.
+        let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        let acl = context.runtime_authority_mut();
+        let remote = Origin::Remote {
+            url: "https://example.invalid/".parse().unwrap(),
+        };
+        for (command, player_allowed) in [
+            ("wallpaper_permissions", false),
+            ("set_wallpaper_permissions", false),
+            ("get_media", true),
+            ("wallpaper_api_snapshot", true),
+            ("wallpaper_api_close", true),
+        ] {
+            // The main window also hosts the live preview.
+            for (label, allowed) in [
+                ("main", true),
+                ("wallitor_video_playback-1", player_allowed),
+                ("wallitor_video_playback-span", player_allowed),
+                ("unrelated", false),
+            ] {
+                assert_eq!(
+                    acl.resolve_access(command, label, label, &Origin::Local)
+                        .is_some(),
+                    allowed,
+                    "{command} for local {label}"
+                );
+                assert!(
+                    acl.resolve_access(command, label, label, &remote).is_none(),
+                    "{command} for remote {label}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn only_desktop_launches_start_tauri() {

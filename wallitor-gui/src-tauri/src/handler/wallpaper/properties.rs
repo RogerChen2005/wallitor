@@ -11,7 +11,7 @@ pub(super) struct Property {
     #[serde(rename = "type")]
     kind: String,
     label: String,
-    default: Value,
+    pub(super) default: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     min: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,6 +75,7 @@ impl Property {
 // Metadata is inert. Never evaluate author JavaScript or request an external resource.
 // The payload is deliberately small so controls can be enumerated without rendering.
 pub(super) fn from_html(bytes: &[u8]) -> io::Result<Properties> {
+    crate::wallpaper_api::validate_manifest(bytes)?;
     static SCRIPT: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)<script\s+([^>]{1,2048})>").unwrap());
     static ID: LazyLock<Regex> = LazyLock::new(|| {

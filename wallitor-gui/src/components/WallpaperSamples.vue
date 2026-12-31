@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { Plus } from '@lucide/vue'
 import { t } from '@/i18n'
 import type { WallpaperSample } from '@/ts/types'
+import tide from '@/assets/examples/tide-clock.jpg'
 import bloom from '@/assets/examples/bloom.jpg'
 import blackHole from '@/assets/examples/gargantua.jpg'
 import village from '@/assets/examples/fishing-village.jpg'
@@ -11,6 +12,12 @@ import aurora from '@/assets/examples/aurora.jpg'
 import canal from '@/assets/examples/autumn-canal.jpg'
 
 const examples = computed(() => [
+  {
+    file: 'tide-clock.html',
+    title: t('tideClock'),
+    cover: tide,
+    description: t('tideClockHint')
+  },
   {
     file: 'bloom.html',
     title: t('bloom'),
@@ -86,9 +93,9 @@ button {
   box-shadow: var(--shadow);
 }
 
-/* Use two wide previews first so the remaining rows fill three columns. */
-button:first-child:nth-last-child(3n + 2),
-button:first-child:nth-last-child(3n + 2) + button {
+/* Fill complete rows with two wide previews or three regular ones. */
+.samples:has(> button:first-child:nth-last-child(3n + 2)) > button:nth-child(-n + 2),
+.samples:has(> button:first-child:nth-last-child(3n + 4)) > button:nth-child(-n + 4) {
   grid-column: span 3;
   aspect-ratio: 2.1;
 }

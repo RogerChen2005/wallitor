@@ -207,8 +207,9 @@ async function save() {
         <h3>{{ t('samples') }}</h3>
         <WallpaperSamples :disabled="busy" @select="chooseSample" />
       </section>
-      <p v-if="isHtml && !cell && !sample" class="html-tip" role="note">
-        {{ t(project ? 'projectHint' : 'htmlHint') }}
+      <p v-if="isHtml && !cell" class="html-tip" role="note">
+        <template v-if="!sample">{{ t(project ? 'projectHint' : 'htmlHint') }}</template>
+        {{ t('permissionsImport') }}
       </p>
       <div v-if="cell || media" class="fields">
         <div>

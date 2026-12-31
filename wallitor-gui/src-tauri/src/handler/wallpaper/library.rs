@@ -21,8 +21,20 @@ pub(super) fn set_options(
     let (dir, mut config) = open_generation(root, id, expected_entry)?;
     properties::check_options(&option, &config.properties, &config.info.media_type)?;
     option.omit_defaults();
-    config.option = option;
-    save_json(&config_path(&dir), &config).map_err(|e| e.to_string())
+    let before = std::mem::replace(&mut config.option, option);
+    let commit = || save_json(&config_path(&dir), &config).map_err(|e| e.to_string());
+    if config.info.media_type == "html" {
+        crate::wallpaper_api::save_legacy(
+            root,
+            id,
+            expected_entry,
+            &before.extra,
+            &config.option.extra,
+            commit,
+        )
+    } else {
+        commit()
+    }
 }
 
 pub(super) fn move_entries(root: &Path, ids: &[String], folder: &str) -> Result<(), String> {
@@ -325,6 +337,7 @@ fn update_in(root: &Path, id: &str, path: &Path) -> Result<(), String> {
         }
         return Err(err.to_string());
     }
+    crate::wallpaper_api::invalidate(root, id);
     let _ = previous.remove();
     Ok(())
 }
@@ -350,6 +363,83 @@ fn list_in(root: &Path) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_new_imports_enable_declared_data_and_never_restore_revocations() {
+        use crate::wallpaper_api::Permissions;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("library");
+        fs::create_dir(&root).unwrap();
+        let source = tmp.path().join("clock.html");
+        fs::write(
+            &source,
+            include_bytes!("../../../../../skills/wallitor/templates/clock.html"),
+        )
+        .unwrap();
+        let id = import(&root, super::super::tests::add_info(&source)).unwrap();
+        let review = |id: &str| {
+            let _guard = writer();
+            let (_, config) = open_entry(&root, id).unwrap();
+            let entry = config.info.entry_point;
+            let doc = html_document(&root, id, &entry).unwrap();
+            Permissions::inspect(&root, id, &entry, &doc).unwrap()
+        };
+        let mut initial = review(&id);
+        assert_eq!(initial.granted.len(), 1);
+        assert_eq!(initial.granted, initial.requested);
+        {
+            let _guard = writer();
+            let digest = initial.digest.clone();
+            initial
+                .persist(&root, &id, &digest, Default::default())
+                .unwrap();
+        }
+        assert!(review(&id).granted.is_empty());
+        let path = tmp.path().join("clock.wallitor");
+        package::export(&root, &id, &path).unwrap();
+        let copy = package::import(&root, &path).unwrap();
+        assert_eq!(review(&copy).granted, initial.requested);
+        assert!(review(&id).granted.is_empty());
+        update_in(&root, &id, &source).unwrap();
+        assert!(review(&id).granted.is_empty());
+        update_in(&root, &copy, &source).unwrap();
+        assert!(review(&copy).granted.is_empty());
+    }
+
+    #[test]
+    fn project_defaults_bind_to_assets_and_respect_partial_revocation() {
+        use crate::wallpaper_api::Permissions;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("library");
+        let source = tmp.path().join("project");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&source).unwrap();
+        fs::write(
+            source.join("index.html"),
+            r#"<script type="application/json" id="wallitor-api">{"apiVersion":1,"uses":["desktop.icons","audio.spectrum"]}</script>
+            <script src="main.js"></script>"#,
+        ).unwrap();
+        fs::write(source.join("main.js"), "v1").unwrap();
+        let id = import(&root, super::super::tests::add_info(&source)).unwrap();
+        let _guard = writer();
+        let entry = "project/index.html";
+        let review = || {
+            let doc = html_document(&root, &id, entry).unwrap();
+            Permissions::inspect(&root, &id, entry, &doc).unwrap()
+        };
+        let mut initial = review();
+        assert_eq!(initial.granted.len(), 2);
+        let one = initial.granted.iter().take(1).copied().collect();
+        let digest = initial.digest.clone();
+        initial.persist(&root, &id, &digest, one).unwrap();
+        assert_eq!(review().granted, initial.granted);
+        assert_eq!(review().granted.len(), 1);
+        let script = root.join(&id).join("res/project/main.js");
+        fs::write(&script, "v2").unwrap();
+        assert!(review().granted.is_empty());
+        fs::write(&script, "v1").unwrap();
+        assert!(review().granted.is_empty());
+    }
 
     #[test]
     fn scans_validate_metadata_and_entry_points_without_decoding_media() {

@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    background: #edf7ff;
+    color: #08182b;
+    font: bold 18vmin system-ui;
+  }
+  body.dark { background: #08182b; color: #edf7ff }
+</style>
+<script type="application/json" id="wallitor-api">
+  {"apiVersion":1,"uses":["system.theme"]}
+</script>
+<time>--:--:--</time>
+<script>
+  const api = window.wallitor
+  if (api?.apiVersion === 1) {
+    const clock = document.querySelector('time')
+    const two = n => String(n).padStart(2, '0')
+    const stopClock = api.subscribe('clock', ({ status, value }) => {
+      if (status !== 'ready') return
+      const d = new Date(value.unixMs)
+      clock.textContent = [d.getHours(), d.getMinutes(), d.getSeconds()].map(two).join(':')
+    })
+    const stopTheme = api.subscribe('system.theme', ({ status, value }) => {
+      if (status === 'paused') return
+      document.body.classList.toggle('dark', status === 'ready' && value === 'dark')
+    })
+    window.addEventListener('pagehide', () => {
+      stopClock()
+      stopTheme()
+    }, { once: true })
+  }
+</script>

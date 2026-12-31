@@ -15,6 +15,7 @@ function setup(entry = '', data?: ArrayBuffer) {
     sandbox: { add: vi.fn() },
     allow: '',
     srcdoc: '',
+    onload: () => {},
     remove: vi.fn(),
     style: { opacity: '' }
   }
@@ -108,6 +109,37 @@ describe('HTML wallpaper', () => {
     message('wallitor:failed')
     await expect(ready).rejects.toThrow('wallitor:scriptFailed')
     expect(frame.style.opacity).toBe('0')
+    surface.dispose()
+  })
+
+  it('binds the original port once and drops it when the document navigates', async () => {
+    const { surface, frame, message } = setup()
+    const ready = surface.prepare()
+    const original = { postMessage: vi.fn(), close: vi.fn() }
+    const other = { postMessage: vi.fn(), close: vi.fn() }
+    const hello = (port: typeof original, source: object) =>
+      window.dispatchEvent(
+        Object.assign(new Event('message'), {
+          source,
+          origin: 'null',
+          data: 'wallitor:port',
+          ports: [port]
+        })
+      )
+    frame.onload()
+    hello(other, {})
+    hello(original, frame.contentWindow)
+    hello(other, frame.contentWindow)
+    message('wallitor:ready')
+    await ready
+    surface.deliver({ clock: { status: 'ready', value: { unixMs: 42 } } })
+    expect(original.postMessage).toHaveBeenCalledOnce()
+    frame.onload()
+    hello(other, frame.contentWindow)
+    surface.deliver({ clock: { status: 'ready', value: { unixMs: 60 } } })
+    expect(original.close).toHaveBeenCalledOnce()
+    expect(original.postMessage).toHaveBeenCalledOnce()
+    expect(other.postMessage).not.toHaveBeenCalled()
     surface.dispose()
   })
 })

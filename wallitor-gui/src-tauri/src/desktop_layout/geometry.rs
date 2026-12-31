@@ -1,11 +1,11 @@
 use windows_sys::Win32::Foundation::RECT;
 
-#[derive(Debug, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct Area {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
 }
 
 // Coalesce adjoining cells without filling holes in sparse icon layouts.
@@ -31,12 +31,16 @@ fn transpose(rect: &mut RECT) {
 }
 
 pub(super) fn occupied_areas(cells: &[RECT], player: RECT) -> Vec<Area> {
+    project(cells, player, true)
+}
+
+pub(super) fn project(cells: &[RECT], player: RECT, merge: bool) -> Vec<Area> {
     let width = f64::from(player.right) - f64::from(player.left);
     let height = f64::from(player.bottom) - f64::from(player.top);
     if width <= 0.0 || height <= 0.0 {
         return Vec::new();
     }
-    let visible = cells
+    let mut visible: Vec<_> = cells
         .iter()
         .map(|cell| RECT {
             left: cell.left.max(player.left),
@@ -46,12 +50,17 @@ pub(super) fn occupied_areas(cells: &[RECT], player: RECT) -> Vec<Area> {
         })
         .filter(|r| r.left < r.right && r.top < r.bottom)
         .collect();
-    let mut rows = merge_rows(visible);
-    rows.iter_mut().for_each(transpose);
-    merge_rows(rows)
+    if merge {
+        let mut rows = merge_rows(visible);
+        rows.iter_mut().for_each(transpose);
+        visible = merge_rows(rows);
+        visible.iter_mut().for_each(transpose);
+    } else {
+        visible.sort_unstable_by_key(|r| (r.top, r.left, r.bottom, r.right));
+    }
+    visible
         .into_iter()
-        .map(|mut rect| {
-            transpose(&mut rect);
+        .map(|rect| {
             let x = (f64::from(rect.left) - f64::from(player.left)) / width;
             let y = (f64::from(rect.top) - f64::from(player.top)) / height;
             Area {
@@ -67,6 +76,27 @@ pub(super) fn occupied_areas(cells: &[RECT], player: RECT) -> Vec<Area> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn per_icon_does_not_reuse_the_coarse_map_or_shell_order() {
+        let cells = [
+            rect(50, 0, 130, 50),
+            rect(-10, 0, 50, 50),
+            rect(150, 0, 210, 50),
+        ];
+        let screen = rect(0, 0, 100, 100);
+        assert_eq!(occupied_areas(&cells, screen), [area(0., 0., 1., 0.5)]);
+        let items = project(&cells, screen, false);
+        assert_eq!(items, [area(0., 0., 0.5, 0.5), area(0.5, 0., 0.5, 0.5)]);
+        assert_eq!(
+            serde_json::to_value(items[0])
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .len(),
+            4
+        );
+    }
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT {

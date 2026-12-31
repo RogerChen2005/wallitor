@@ -1,0 +1,163 @@
+{
+  "audio.beat": {
+    "status": "ready",
+    "value": {
+      "bass": 0.65,
+      "strength": 0.4
+    }
+  },
+  "audio.spectrum": {
+    "status": "ready",
+    "value": {
+      "bands": [
+        0.68,
+        0.782,
+        0.838,
+        0.823,
+        0.738,
+        0.604,
+        0.459,
+        0.34,
+        0.275,
+        0.274,
+        0.325,
+        0.399,
+        0.462,
+        0.485,
+        0.455,
+        0.379,
+        0.279,
+        0.187,
+        0.133,
+        0.133,
+        0.186,
+        0.275,
+        0.372,
+        0.449,
+        0.484,
+        0.471,
+        0.42,
+        0.352,
+        0.294,
+        0.265,
+        0.274,
+        0.316
+      ],
+      "level": 0.41
+    }
+  },
+  "clock": {
+    "status": "ready",
+    "value": {
+      "unixMs": 1798610400000
+    }
+  },
+  "cursor": {
+    "status": "denied",
+    "value": null
+  },
+  "desktop.icons": {
+    "status": "ready",
+    "value": [
+      {
+        "height": 0.1,
+        "width": 0.065,
+        "x": 0.33,
+        "y": 0.31
+      },
+      {
+        "height": 0.1,
+        "width": 0.065,
+        "x": 0.33,
+        "y": 0.43
+      },
+      {
+        "height": 0.1,
+        "width": 0.065,
+        "x": 0.33,
+        "y": 0.55
+      }
+    ]
+  },
+  "display.workArea": {
+    "status": "ready",
+    "value": {
+      "height": 0.95,
+      "width": 1,
+      "x": 0,
+      "y": 0
+    }
+  },
+  "layout": {
+    "status": "denied",
+    "value": null
+  },
+  "params": {
+    "status": "ready",
+    "value": {}
+  },
+  "playback": {
+    "status": "ready",
+    "value": {
+      "paused": false
+    }
+  },
+  "playback.fps": {
+    "status": "ready",
+    "value": {
+      "actual": 30,
+      "target": 30
+    }
+  },
+  "playback.reason": {
+    "status": "ready",
+    "value": "playing"
+  },
+  "system.accentColor": {
+    "status": "ready",
+    "value": "#397FE8"
+  },
+  "system.accessibility": {
+    "status": "ready",
+    "value": {
+      "highContrast": false,
+      "reducedMotion": false
+    }
+  },
+  "system.language": {
+    "status": "ready",
+    "value": "zh-CN"
+  },
+  "system.load": {
+    "status": "ready",
+    "value": {
+      "cpu": 0.29,
+      "memory": 0.53
+    }
+  },
+  "system.power": {
+    "status": "ready",
+    "value": {
+      "battery": 0.76,
+      "source": "battery"
+    }
+  },
+  "system.theme": {
+    "status": "ready",
+    "value": "dark"
+  },
+  "system.timeFormat": {
+    "status": "ready",
+    "value": "24h"
+  },
+  "system.uptime": {
+    "status": "ready",
+    "value": {
+      "seconds": 7200
+    }
+  },
+  "trail": {
+    "status": "denied",
+    "value": null
+  }
+}

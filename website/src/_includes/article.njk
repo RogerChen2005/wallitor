@@ -1,0 +1,47 @@
+<div class="article-grid">
+  <article class="guide">
+    <nav class="crumbs" aria-label="{{ '当前位置' if zh else 'Breadcrumb' }}">
+      <a href="{{ link('home') }}">{{ '文档' if zh else 'Docs' }}</a>{{ ico('chevron-right') }}{{ d.section }}
+    </nav>
+    <h1>{{ d.title | escape }}</h1>
+    {% if d.id=='api' %}
+    <div class="api-tools">
+      <span>Wallitor {{ d.version }} · API v{{ apiSchema.apiVersion }}</span>
+      <a download="wallitor.d.ts" href="{{ r }}downloads/wallitor.d.ts.txt">{{ ico('download') }} TypeScript</a>
+      <a download="schema.json" href="{{ r }}downloads/schema.json.txt">{{ ico('download') }} schema.json</a>
+      <a download="clock.html" href="{{ r }}downloads/clock.html.txt">{{ ico('download') }} clock.html</a>
+    </div>
+    {% set scopes = {base: '基础', optional: '可选', effect: '特效'} if zh else {base: 'Basic', optional: 'Optional', effect: 'Effect'} %}
+    <details class="api-index">
+      <summary>{{ '接口类型速查' if zh else 'Channel types' }} · {{ apiSchema.channels.length }}</summary>
+      <div class="scroll-table prose" tabindex="0">
+        <table>
+          <thead><tr><th>{{ '键' if zh else 'Key' }}</th><th>{{ '类别' if zh else 'Scope' }}</th><th>{{ '值类型' if zh else 'Value type' }}</th></tr></thead>
+          <tbody>
+            {% for channel in apiSchema.channels %}
+            <tr>
+              <td><code>{{ channel.key | escape }}</code></td>
+              <td>{{ scopes[channel.scope] }}</td>
+              <td><code>{{ channel.type | escape }}</code></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+    {% endif %}
+    <details class="mobile-toc">
+      <summary>{{ '本页目录' if zh else 'On this page' }}</summary>
+      {% for item in d.toc %}<a href="#{{ item.hash }}" class="{{ 'sub' if item.sub }}">{{ item.headline | escape }}</a>{% endfor %}
+    </details>
+    <div class="prose">{{ d.body | safe }}</div>
+    <nav class="pagination" aria-label="{{ '上下篇' if zh else 'More pages' }}">
+      {% if d.previous %}<a href="{{ r }}{{ d.previous.url }}">{{ ico('arrow-left') }}<span><small>{{ '上一篇' if zh else 'Previous' }}</small>{{ d.previous.label }}</span></a>{% endif %}
+      {% if d.next %}<a class="next" href="{{ r }}{{ d.next.url }}"><span><small>{{ '下一篇' if zh else 'Next' }}</small>{{ d.next.label }}</span>{{ ico('arrow-right') }}</a>{% endif %}
+    </nav>
+  </article>
+  <aside class="toc">
+    <strong>{{ ico('list') }} {{ '本页目录' if zh else 'On this page' }}</strong>
+    {% for item in d.toc %}<a href="#{{ item.hash }}" class="{{ 'sub' if item.sub }}">{{ item.headline | escape }}</a>{% endfor %}
+  </aside>
+</div>

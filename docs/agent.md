@@ -1,10 +1,28 @@
 # 本地 Agent 与壁纸创作 / Local agents and wallpaper authoring
 
-Wallitor 1.3 的图形界面和命令行共用 `wallitor-gui.exe`。无参数时打开主窗口，`--tray` 启动到托盘。要调用命令行，直接在程序名后加子命令。
+Wallitor 的图形界面和命令行共用 `wallitor-gui.exe`。无参数时打开主窗口，`--tray` 启动到托盘。要调用命令行，直接在程序名后加子命令。
 
 将 [SKILL.md](../skills/wallitor/SKILL.md) 提供给本地 Agent，或让它直接阅读这个文件。安装版和便携版均将技能放在应用目录的 `skills/wallitor/SKILL.md`，同目录下的 [templates/wallpaper.html](../skills/wallitor/templates/wallpaper.html) 是可独立运行的示例。若把技能复制到其他位置，请保留模板目录，并告知 Agent 所用安装目录。
 
 > 在我的项目里写一份蓝调月夜的单页 HTML 壁纸，支持调节月光颜色、波速和星光。使用 Wallitor CLI 校验并添加到壁纸库，告诉我 ID，保留当前桌面。
+
+## 只读 HTML 壁纸 API / Read-only HTML API
+
+1.4.0 的 [API 文档](html-api-cn.md)提供完整时钟示例、数据键表和状态说明。[接口清单](../skills/wallitor/schema.json)列出键名、类型和采样间隔。`clock`、`params`、`playback`、`playback.reason` 和 `playback.fps` 无需声明。只把实际需要的可选键写进入口 HTML 的 `wallitor-api`。例如，跟随系统主题只需声明一项。
+
+```html
+<script type="application/json" id="wallitor-api">
+  {"apiVersion":1,"uses":["system.theme"]}
+</script>
+```
+
+- 先检查 `window.wallitor?.apiVersion === 1`。`get` 同步读取快照，首次读取可能返回 `pending` 并触发一次刷新。要持续更新请用 `subscribe`，只在 `ready` 时使用数据。最后一个订阅者退订后停止该项的定期采样。
+- `preview.py` 使用 Rust 生成的固定样本，可能含未声明的键。应用内动态预览按声明提供模拟数据。只有实际桌面播放能验证真实采样与授权。
+- 导入前向用户说明每项数据的用途。新导入的 HTML 壁纸默认开启入口声明的可选项，`.wallitor` 包遵循相同规则。用户可在 **个性化 → 数据权限** 中逐项关闭或全部撤销。CLI `update` 清除旧授权，需由用户核对代码后重新开启。请勿修改本地权限记录。
+
+See the [v1 API guide](html-api.md), [channel list](../skills/wallitor/schema.json) and [TypeScript declarations](../skills/wallitor/wallitor.d.ts). Use `get` for a snapshot, which may initially be `pending`. Use `subscribe` for updates and unsubscribe when the effect ends. Rust samples optional keys only on demand. Agent and in-app previews use simulated values.
+
+Explain each optional key before importing. New HTML imports, including packages, enable declared keys by default. Users can turn them off under **Personalize → Data permissions**. CLI `update` clears grants. Leave re-enabling to the user after code review.
 
 ## 在 PowerShell 中查看命令
 
@@ -146,7 +164,7 @@ A zero exit code and `ok: true` indicate success. Failures return a nonzero code
 | `list` | Library `items` with IDs, names, types, folders, tags and favorite flags, plus an unreadable count |
 | `displays` | Native display geometry, available `targets` and the selected ID |
 | `import <path>` | New library ID. For video, single HTML or an HTML directory add `--name`, `--description`, `--cover` and repeatable `--tag` as needed |
-| `update <id> <path>` | Replaces video with video or HTML with HTML, including switching between one file and a project directory. Keeps the ID and compatible parameters. Resets HTML access to cursor, icon and display data in 1.3.4+ |
+| `update <id> <path>` | Replaces video with video or HTML with HTML, including switching between one file and a project directory. Keeps the ID and compatible parameters. Resets HTML access to cursor, icon and display data in 1.3.4+ and optional API grants in 1.4.0+. |
 | `apply <id> [--display <target-id>]` | Returns the library ID and target after the player acknowledges playback. Stops conflicting rotations |
 | `export <id> <new-file.wallitor>` | Writes a new shareable package to a previously unused path |
 
@@ -193,6 +211,6 @@ if ($LASTEXITCODE -ne 0 -or !$saved.ok) { throw $saved.error }
 & $exe validate $bundle | ConvertFrom-Json
 ```
 
-`.wallitor` 打包一份媒体或整个 HTML 项目、可选自定义封面、名称、描述、标签和个性化选项。导出和导入都不会传递 HTML 的鼠标、图标和跨屏授权。导入会创建新 ID。自动生成的视频封面、个人收藏、文件夹、队列、屏幕布局和本地路径不写入包。视频上限为 2 GiB，单文件 HTML 和封面各 20 MiB。发布前请检查媒体、目录资源、封面和文字本身是否含敏感信息。
+`.wallitor` 打包一份媒体或整个 HTML 项目、可选自定义封面、名称、描述、标签和个性化选项。包不含本机授权记录。导入会创建新 ID，默认开启 HTML 入口声明的 v1 可选数据。自绘拖尾、由壁纸避让和跨屏联动仍需手动开启。自动生成的视频封面、个人收藏、文件夹、队列、屏幕布局和本地路径不写入包。视频上限为 2 GiB，单文件 HTML 和封面各 20 MiB。发布前请检查媒体、目录资源、封面和文字本身是否含敏感信息。
 
 The [package format](wallpaper-package.md) uses version 1 for single HTML files and videos, version 2 for directories with `project/index.html` and relative assets. The importer checks media and options before publishing a new library entry. The supported video extensions are MP4, WebM, MKV, TS and FLV. Playback depends on local codec support. Import only trusted HTML because it runs JavaScript when displayed.

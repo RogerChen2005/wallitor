@@ -1,0 +1,36 @@
+//! Synthetic only. No Windows or audio access from previews.
+use super::registry::{ready, status};
+use serde_json::{json, Value};
+use std::f64::consts::TAU;
+
+pub(super) fn demo(name: &str, frame: u64) -> Value {
+    let t = frame as f64 / 20.;
+    match name {
+        "system.accentColor" => ready("#397FE8"),
+        "system.timeFormat" => ready("24h"),
+        "system.accessibility" => ready(json!({"highContrast":false,"reducedMotion":false})),
+        "system.uptime" => ready(json!({"seconds":7200+frame/20})),
+        "display.workArea" => ready(json!({"x":0,"y":0,"width":1,"height":0.95})),
+        "audio.beat" => ready(json!({"strength":0.4,"bass":0.65})),
+        "playback.fps" => ready(json!({"target":30,"actual":30})),
+        "system.theme" => ready("dark"),
+        "system.language" => ready("zh-CN"),
+        "system.power" => ready(json!({"source":"battery","battery":0.76})),
+        "system.load" => ready(json!({"cpu":0.29+0.1*(t*0.6).sin(),"memory":0.53})),
+        "desktop.icons" => {
+            ready([0.31, 0.43, 0.55].map(|y| json!({"x":0.33,"y":y,"width":0.065,"height":0.10})))
+        }
+        "audio.spectrum" => {
+            let bands: [f64; 32] = std::array::from_fn(|i| {
+                let x = i as f64 / 32.;
+                let ripple = (x * TAU * 3. + t * 5.).sin() * 0.21 + (x * TAU + t * 2.).cos() * 0.16;
+                ((0.52 + ripple) * (1. - x * 0.45) * 1000.).round() / 1000.
+            });
+            ready(json!({"bands":bands,"level":0.41}))
+        }
+        "clock" => ready(json!({"unixMs":1_798_610_400_000_u64+(frame/20)*1000})),
+        "playback" => ready(json!({"paused":false})),
+        "params" => ready(json!({})),
+        _ => status("denied"),
+    }
+}

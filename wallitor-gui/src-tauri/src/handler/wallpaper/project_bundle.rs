@@ -14,10 +14,6 @@ pub(super) struct Snapshot {
     pub source_bytes: u64,
 }
 
-pub(super) fn encode(base: &Path) -> io::Result<Vec<u8>> {
-    snapshot(base).map(|data| data.bytes)
-}
-
 /// WLP1, then repeated (name length u32 LE, content length u32 LE,
 /// UTF-8 relative name, content). All lengths are in bytes.
 pub(super) fn snapshot(base: &Path) -> io::Result<Snapshot> {

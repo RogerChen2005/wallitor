@@ -3,7 +3,8 @@ mod geometry;
 mod shell;
 
 use crate::handler::apply::{player_suffix, PhysicalPixels};
-use geometry::{occupied_areas, Area};
+use geometry::occupied_areas;
+pub(crate) use geometry::Area;
 use std::{
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
@@ -60,6 +61,10 @@ static SNAPSHOT: Mutex<Snapshot> = Mutex::new(Snapshot {
 static READY: Condvar = Condvar::new();
 
 fn sample() -> Result<Arc<[RECT]>, &'static str> {
+    read_snapshot(true)
+}
+
+fn read_snapshot(wait: bool) -> Result<Arc<[RECT]>, &'static str> {
     let mut snapshot = SNAPSHOT.lock().map_err(|_| UNAVAILABLE)?;
     if snapshot.begin(Instant::now()) {
         let deadline = Instant::now() + MAX_WAIT;
@@ -79,12 +84,32 @@ fn sample() -> Result<Arc<[RECT]>, &'static str> {
     }
     if snapshot.reading {
         let elapsed = snapshot.started.ok_or(UNAVAILABLE)?.elapsed();
-        let wait = MAX_WAIT.checked_sub(elapsed).ok_or(UNAVAILABLE)?;
+        let remaining = MAX_WAIT.checked_sub(elapsed).ok_or(UNAVAILABLE)?;
+        if !wait {
+            return Err("pending");
+        }
         (snapshot, _) = READY
-            .wait_timeout_while(snapshot, wait, |s| s.reading)
+            .wait_timeout_while(snapshot, remaining, |s| s.reading)
             .map_err(|_| UNAVAILABLE)?;
     }
     snapshot.cells.clone().ok_or(UNAVAILABLE)
+}
+
+// API sampling must not hold up the clock or spectrum while Explorer responds.
+pub(crate) fn areas(viewport: RECT, merge: bool) -> Result<Vec<Area>, &'static str> {
+    read_snapshot(false).map(|cells| geometry::project(&cells, viewport, merge))
+}
+
+pub(crate) fn viewport(handle: usize) -> Option<RECT> {
+    let _dpi = PhysicalPixels::enter().ok()?;
+    let mut owner = 0;
+    let hwnd = handle as HWND;
+    // SAFETY: validate ownership before reading coordinates from the player.
+    unsafe { GetWindowThreadProcessId(hwnd, &mut owner) };
+    if owner != std::process::id() {
+        return None;
+    }
+    shell::client_bounds(hwnd)
 }
 
 #[tauri::command]

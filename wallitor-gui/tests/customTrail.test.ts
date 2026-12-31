@@ -2,9 +2,11 @@
 import { runInNewContext } from 'node:vm'
 import { afterEach, expect, it, vi } from 'vitest'
 import { normalizePersonalization } from '@/ts/personalization'
+import samples from '../video/demoSnapshots.json'
 import runtime from '../video/frame.js?raw'
 import { htmlSurface } from '../video/html'
 import { WallpaperPlayer } from '../video/player'
+import { channelList, type HtmlDocument, type Snapshots } from '../video/wallpaperApi'
 
 const policy = { maximized: false, fullscreen: false, battery: false, fps: 24 }
 const custom = { ...normalizePersonalization().trail, kind: 'custom' as const }
@@ -12,11 +14,18 @@ const source = new TextEncoder().encode('<p>Sandbox</p>').buffer
 
 afterEach(() => vi.unstubAllGlobals())
 
+interface ReadOnlyApi {
+  apiVersion: number
+  get(name: string): { status: string; value: unknown }
+  subscribe(name: string, listener: (value: unknown) => void): () => void
+}
+
 function sandbox() {
+  const requests = vi.fn()
   const points: unknown[] = []
   const styles: unknown[] = []
   const channel = {
-    port1: { onmessage: vi.fn<(event: { data: unknown }) => void>() },
+    port1: { onmessage: vi.fn<(event: { data: unknown }) => void>(), postMessage: requests },
     port2: {
       postMessage: vi.fn((data: unknown) => channel.port1.onmessage({ data })),
       close: vi.fn()
@@ -57,17 +66,222 @@ function sandbox() {
   vi.stubGlobal('window', parent)
   vi.stubGlobal('document', {
     createElement,
-    body: { append: () => child.dispatchEvent(new Event('load')) }
+    body: {
+      append: () => {
+        runInNewContext(runtime, {
+          window: child,
+          document: {
+            currentScript: { dataset: { fps: 24, channels: channelList } },
+            getAnimations: () => []
+          },
+          parent,
+          Event,
+          CustomEvent
+        })
+        child.dispatchEvent(new Event('load'))
+      }
+    }
   })
-  runInNewContext(runtime, {
-    window: child,
-    document: { currentScript: { dataset: { fps: 24 } }, getAnimations: () => [] },
-    parent,
-    Event,
-    CustomEvent
-  })
-  return { points, styles, createElement, frame, port: channel.port2, child }
+  return { points, styles, createElement, frame, port: channel.port2, child, requests }
 }
+
+it('coalesces watches, one-shot get and legacy interests without starting idle readers', async () => {
+  const { child, requests } = sandbox()
+  const preview = htmlSurface(source)
+  await preview.prepare()
+  const api = (child as typeof child & { wallitor: ReadOnlyApi }).wallitor
+  await Promise.resolve()
+  expect(requests).not.toHaveBeenCalled()
+  api.get('unsupported')
+  api.get('system.language')
+  api.get('system.language')
+  const a = api.subscribe('audio.beat', vi.fn())
+  const b = api.subscribe('audio.beat', vi.fn())
+  await Promise.resolve()
+  expect(requests).toHaveBeenCalledExactlyOnceWith({
+    type: 'wallitor:demand',
+    watch: ['audio.beat'],
+    once: ['system.language']
+  })
+  a()
+  await Promise.resolve()
+  expect(requests).toHaveBeenCalledOnce()
+  b()
+  b()
+  await Promise.resolve()
+  expect(requests).toHaveBeenLastCalledWith({ type: 'wallitor:demand', watch: [], once: [] })
+  const cb = vi.fn()
+  child.addEventListener('wallitor:layout', cb)
+  await Promise.resolve()
+  expect(requests).toHaveBeenLastCalledWith({
+    type: 'wallitor:demand',
+    watch: ['layout'],
+    once: []
+  })
+  child.removeEventListener('wallitor:layout', cb)
+  await Promise.resolve()
+  expect(requests).toHaveBeenLastCalledWith({ type: 'wallitor:demand', watch: [], once: [] })
+  preview.dispose()
+})
+
+it('keeps paused and denied one-shot readers idle until the state changes', async () => {
+  const { child, requests } = sandbox()
+  const preview = htmlSurface(source)
+  await preview.prepare()
+  const api = (child as typeof child & { wallitor: ReadOnlyApi }).wallitor
+  preview.deliver({ 'audio.beat': { status: 'denied', value: null } })
+  api.get('audio.beat')
+  await Promise.resolve()
+  expect(requests).not.toHaveBeenCalled()
+  preview.pause()
+  api.get('clock')
+  await Promise.resolve()
+  api.get('clock')
+  await Promise.resolve()
+  expect(requests).toHaveBeenCalledOnce()
+  await preview.play()
+  api.get('clock')
+  await Promise.resolve()
+  expect(requests).toHaveBeenCalledTimes(2)
+  preview.dispose()
+})
+
+it('delivers every Rust snapshot through the frame registry, including denied channels', async () => {
+  const { child } = sandbox()
+  const preview = htmlSurface(source)
+  await preview.prepare()
+  try {
+    const api = (child as typeof child & { wallitor: ReadOnlyApi }).wallitor
+    const seen = new Map<string, unknown>()
+    for (const key of Object.keys(samples)) {
+      api.subscribe(key, (snapshot) => seen.set(key, snapshot))
+      expect(api.get(key).status, key).toBe('pending')
+    }
+    preview.deliver(structuredClone(samples))
+    for (const [key, snapshot] of Object.entries(samples)) {
+      expect(api.get(key), key).toEqual(snapshot)
+      expect(seen.get(key), key).toEqual(snapshot)
+    }
+  } finally {
+    preview.dispose()
+  }
+})
+
+it('installs a read-only local cache and accepts real values only on the document port', async () => {
+  const { child, frame, port } = sandbox()
+  const preview = htmlSurface(source)
+  await preview.prepare()
+  const api = (child as typeof child & { wallitor: ReadOnlyApi }).wallitor
+  expect(api.apiVersion).toBe(1)
+  expect(Object.keys(api).sort()).toEqual(['apiVersion', 'get', 'subscribe'])
+  expect(Object.isFrozen(api)).toBe(true)
+  expect(Reflect.set(child, 'wallitor', {})).toBe(false)
+  expect(Reflect.deleteProperty(child, 'wallitor')).toBe(false)
+  expect(api.get('__proto__')).toEqual({ status: 'unsupported', value: null })
+  const pending = { status: 'pending', value: null }
+  const seen: unknown[] = []
+  const broken = api.subscribe('desktop.icons', () => {
+    throw new Error('ignored')
+  })
+  const off = api.subscribe('desktop.icons', (state) => seen.push([state, api.get('clock')]))
+  expect(seen).toEqual([[pending, pending]])
+  expect(port.postMessage).not.toHaveBeenCalled()
+  const forged = { 'desktop.icons': { status: 'ready', value: ['fake'] } }
+  child.dispatchEvent(
+    Object.assign(new Event('message'), {
+      source: window,
+      data: { type: 'wallitor:api', detail: forged }
+    })
+  )
+  child.dispatchEvent(new CustomEvent('wallitor:layout', { detail: forged }))
+  expect(api.get('desktop.icons')).toEqual(pending)
+
+  const clock = { status: 'ready', value: { unixMs: 1234 } }
+  const boxes = { status: 'ready', value: [{ x: 0, y: 0, width: 0.2, height: 0.1 }] }
+  preview.deliver({ 'desktop.icons': boxes, clock })
+  expect(seen.at(-1)).toEqual([boxes, clock])
+  const snapshot = api.get('desktop.icons')
+  const rects = snapshot.value as { x: number }[]
+  expect([snapshot, rects, rects[0]].every(Object.isFrozen)).toBe(true)
+  expect(Reflect.set(rects[0]!, 'x', -1)).toBe(false)
+  expect(frame.contentWindow.postMessage).not.toHaveBeenCalled()
+  off()
+  off()
+  broken()
+  preview.deliver(null)
+  expect(api.get('clock')).toEqual(pending)
+  expect(api.get('desktop.icons')).toEqual(pending)
+  const denied = { status: 'denied', value: null }
+  preview.deliver({ 'desktop.icons': denied })
+  expect(api.get('desktop.icons')).toEqual(denied)
+  expect(seen).toHaveLength(2)
+  preview.dispose()
+})
+
+it('routes desktop legacy events through the Rust grant without parallel cursor or layout scans', async () => {
+  const { child, points, styles } = sandbox()
+  const layouts: unknown[] = []
+  child.addEventListener('wallitor:layout', (e) => layouts.push((e as CustomEvent).detail))
+  let publish!: (data: Snapshots | null) => void
+  const api: HtmlDocument['api'] = {
+    desktop: true,
+    start: async (deliver) => {
+      publish = deliver
+    },
+    refresh: vi.fn(),
+    close: vi.fn()
+  }
+  const sample = vi.fn()
+  const geometry = vi.fn(async () => [])
+  const player = new WallpaperPlayer(
+    async () => ({ data: source, api }),
+    async () => policy,
+    async () => ({ onBattery: false, percent: 90 }),
+    undefined,
+    sample,
+    geometry
+  )
+  await player.switchTo({
+    id: '1',
+    kind: 'html',
+    filename: 'scene.html',
+    displayId: 'main',
+    autoPause: policy,
+    deadline: Date.now() + 10000,
+    reply: 'test',
+    mute: true,
+    option: { trail: custom, icon_mode: 'custom', sync_displays: true }
+  })
+  try {
+    player.moveCursor([0.5, 0.1])
+    expect(sample).not.toHaveBeenCalled()
+    expect(geometry).not.toHaveBeenCalled()
+    expect(points).toEqual([])
+    expect(styles).toEqual([])
+    expect(layouts).toEqual([])
+    const ready = (value: unknown) => ({ status: 'ready', value })
+    const point = { x: 0.3, y: 0.8 }
+    const layout = { occupiedAreas: [{ x: 0, y: 0, width: 0.2, height: 0.1 }] }
+    publish({ cursor: ready(point), layout: ready(layout), trail: ready(custom) })
+    expect(styles).toEqual([custom])
+    expect(points).toEqual([point])
+    expect(layouts).toEqual([layout])
+    const paused = { status: 'paused', value: null }
+    publish({ cursor: paused, trail: paused, layout: paused })
+    expect(points.at(-1)).toBeNull()
+    expect(styles.at(-1)).toEqual(custom)
+    expect(layouts).toHaveLength(1)
+    const denied = { status: 'denied', value: null }
+    publish({ cursor: denied, trail: denied, layout: { status: 'unavailable', value: null } })
+    expect(styles.at(-1)).toBeNull()
+    expect(layouts.at(-1)).toBeNull()
+    player.setOptions('1', { icon_mode: 'dim' }, 'scene.html')
+    expect(geometry).toHaveBeenCalledOnce()
+  } finally {
+    player.dispose()
+  }
+  expect(api.close).toHaveBeenCalledOnce()
+})
 
 it('confines layout grants to the original source and revokes even while paused', async () => {
   const { child, port } = sandbox()

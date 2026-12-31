@@ -5,7 +5,7 @@ description: Create, validate, preview, import, update, apply and export local W
 
 # Wallitor
 
-Wallitor 1.3 integrates the CLI into `wallitor-gui.exe`. In an installed or portable copy, resolve `..\..\wallitor-gui.exe` relative to the directory containing this `SKILL.md`. If the skill was copied elsewhere, use the known installation path. When Wallitor is running, use the exact executable from that installation.
+Wallitor integrates the CLI into `wallitor-gui.exe`. In an installed or portable copy, resolve `..\..\wallitor-gui.exe` relative to the directory containing this `SKILL.md`. If the skill was copied elsewhere, use the known installation path. When Wallitor is running, use the exact executable from that installation.
 
 ## Run a command
 
@@ -46,11 +46,24 @@ $reply.items
 ## Author a page
 
 1. Copy [the standalone template](templates/wallpaper.html) for one UTF-8 HTML file with inline CSS, scripts and data URLs. To split code and assets, copy the entire [comet directory](templates/comet/) with [index.html](templates/comet/index.html), [style.css](templates/comet/style.css) and [comet.js](templates/comet/comet.js). Preserve existing source files and keep the templates unchanged.
-2. Use one `requestAnimationFrame` loop, cache static layers, bound canvas pixel count, and resize to the viewport. Use elapsed time and clamp the first delta after resuming. Stop custom timers on `wallitor:pause` and restart them on `wallitor:resume`. Avoid network requests, `fetch`, XHR, app APIs, cookies and storage.
+2. Use one `requestAnimationFrame` loop, cache static layers, bound canvas pixel count, and resize to the viewport. Use elapsed time and clamp the first delta after resuming. Stop custom timers on `wallitor:pause` and restart them on `wallitor:resume`. Avoid network requests, `fetch`, XHR, native IPC, cookies and storage.
 3. For editable controls, use a single `<script type="application/json" id="wallitor-properties">` declaration like the template. Supported types are `range`, `toggle`, `color` and `select`. Initialize defaults in the page. On the window's `wallitor:params` event, merge `event.detail` onto defaults, never into an old draft. Keep keys stable across revisions.
 4. For a custom cursor trail, listen on `window` for `wallitor:trail` (settings) and `wallitor:cursor` (normalized `x` and `y` from the top left). Clear the effect on null detail. Only the user can opt in to a page receiving cursor positions. Keep the wallpaper usable without a pointer.
 5. On 1.3.4+, handle optional [`wallitor:layout` snapshots](../../docs/personalization.md#layout-events). **Adapt scene** supplies normalized local `occupiedAreas`. **Sync displays** supplies a zoom-adjusted scene `viewport` and a shared Unix `timeOrigin` in milliseconds. Use a local clock when it is zero. Keep the last frame on pause. Render a full scene with no regions before any event or on null detail. **Dim behind icons** needs no script.
 6. Run `validate <path>`. For a project, pass the **directory**, including for import and update. Passing `index.html` alone omits all siblings. Check `project: true` and the file count. Validation checks content and parameters offline. Inspect the rendered wallpaper when possible to catch broken references and script errors.
+
+## Use the read-only wallpaper API
+
+For Wallitor 1.4.0+, see the API guide in [English](../../docs/html-api.md) or [Chinese](../../docs/html-api-cn.md). The [machine-readable channel list](schema.json) and [TypeScript types](wallitor.d.ts) describe the available keys. Copy [clock.html](templates/clock.html) for a clock with optional theme support. **Tide Clock** uses six of the twelve optional keys.
+
+- Check `window.wallitor?.apiVersion === 1`. Render a fallback until `status === 'ready'`, handle `paused` and clear revoked data. Keep a static fallback for other runtimes.
+- Use `get(key)` for a synchronous snapshot. It may return `pending` while requesting one refresh. Repeated reads cannot exceed the native sampling rate. Use `subscribe(key, callback)` for updates. The first listener starts updates. Call the returned function on cleanup so sampling stops when the last listener leaves.
+- `clock`, `params`, `playback`, `playback.reason` and `playback.fps` need no declaration. The reason omits window titles and app names. Frame rate measures sandbox animation callbacks. Existing `layout`, `cursor` and `trail` effects retain their own controls. Use `wallitor:params` for unsaved preview values.
+- Declare only required optional keys in one entry-point script, e.g. `<script type="application/json" id="wallitor-api">{"apiVersion":1,"uses":["system.theme"]}</script>`. Declaring a key alone does not start sampling.
+- For appearance and formatting, use `system.language`, `system.accentColor`, `system.timeFormat` and `system.accessibility`. Honor reduced motion when available. For system status use `system.load`, `system.power` and `system.uptime`.
+- Use `display.workArea` to avoid the taskbar. Prefer merged layout regions when individual `desktop.icons` rectangles are unnecessary. Individual rectangles may reveal layout habits. Use `audio.beat` for a bass pulse or `audio.spectrum` for frequency bands. Both can reflect calls and alerts.
+- Explain each request before importing. New imports enable the optional keys declared in the HTML entry file. Users can turn off individual items or revoke them all under **Personalize → Data permissions**. Re-enabling `audio.spectrum`, `audio.beat` or `desktop.icons` requires confirmation. CLI `update` or a detected source change invalidates old grants. Leave re-enabling to the user.
+- Agent preview uses a fixed Rust sample set that can include undeclared keys. In-app live preview simulates declared keys. Neither verifies real device access or desktop permissions.
 
 ## Test the rendered page
 
@@ -76,7 +89,7 @@ Start with a dedicated directory containing `index.html` at its root. Place cont
 
 ## Use the library
 
-Use the built-in commands for all library changes. Never edit `resource`, `settings.json`, or internal IDs directly.
+Use the built-in commands for all library changes. Never edit `resource`, `settings.json`, `permissions-v1.json` or internal IDs directly.
 
 An agent sandbox can restrict local named pipes even for the same user. Keep authoring and validation local. For a requested library operation that cannot access the pipe, use the agent's normal approval flow for that specific CLI call. Keep the Windows user and the app's permissions unchanged.
 
@@ -86,6 +99,6 @@ An agent sandbox can restrict local named pipes even for the same user. Keep aut
 - Updating a video in use on any display is refused, including paused players. Do not silently stop or switch a user's wallpaper to make an update succeed. Wait for a pending switch or restore to finish. Import a separate copy only when requested.
 - On 1.3.4+, an HTML update resets access to cursor positions, icon regions and display sync. The new page loads on the next application. Report any warning about stopped players or unconfirmed revocation, including the suggested action. Only the user should re-enable sharing after reviewing the new code.
 - Apply only when the user wants to change the desktop. Run `displays` first, then `apply <id> --display <target-id>`. Use an exact target ID. Applying stops conflicting rotations. Importing and updating alone do not issue an apply command.
-- Export with `export <id> <new-file.wallitor>`. The command refuses to overwrite an existing file. Export and import strip script permissions in 1.3.4+, preserving built-in effects. Validate the exported package before sharing it.
+- Export with `export <id> <new-file.wallitor>`. The command refuses to overwrite an existing file. Packages omit local grants. A fresh import enables declared v1 data by default. Custom trails, icon avoidance and display sync still require opt-in on 1.3.4+. Validate the exported package before sharing it.
 
 Report the source file, library ID, validation result, and whether playback was changed. Never claim that an offline validation or a successful import verified playback.

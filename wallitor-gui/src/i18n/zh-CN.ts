@@ -1,5 +1,7 @@
 import { updaterZh } from './updater'
+import { permissionsZh } from './permissions'
 export default {
+  ...permissionsZh,
   iconsMode: '桌面图标',
   dimIcons: '压暗图标背景',
   dimHint: '仅由播放器压暗图标下方的画面。预览使用模拟位置。',
@@ -88,7 +90,8 @@ export default {
   startsAt: '{name} 的开始时间',
   selectPrompt: '选择一张壁纸查看效果',
   viewMore: '更多操作',
-  packageTrust: '仅导入来自可信来源的壁纸包。HTML 壁纸可能运行脚本。',
+  packageTrust:
+    '仅导入可信的壁纸包。HTML 壁纸可运行脚本，默认允许读取它声明的数据，可能包括播放音频的频谱、节拍和桌面图标位置。应用前可在「个性化 → 数据权限」中关闭。',
   saveChangesHint: '应用时一并保存效果',
   screenMap: '屏幕布局',
   readOnlyPreview: '预览失败，请检查壁纸文件',
@@ -318,6 +321,8 @@ export default {
   pauseRotation: '暂停轮换',
   startRotation: '开始轮换',
   bloom: '流光',
+  tideClock: '潮汐时钟',
+  tideClockHint: '彩色磨砂玻璃环绕时钟缓缓漂浮。开启音频频谱后，秒刻度会随声音起伏。',
   bloomHint: '光影沿着起伏的立体丝带流动，可调节色彩、流动速度和亮度。',
   gargantua: '卡冈图雅',
   gargantuaHint: '黑洞的引力弯曲了星光，金色吸积盘在视界边缘流动。',

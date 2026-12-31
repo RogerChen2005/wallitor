@@ -91,7 +91,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     fps_limit: 0,
     queues: {},
     language: 'zh-CN',
-    version: '1.3.4'
+    version: '1.4.0'
   })
 
   const paused = ref(false)

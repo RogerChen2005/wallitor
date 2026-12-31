@@ -247,6 +247,7 @@ pub(crate) fn retry(path: &Path, id: &str) -> bool {
 pub(crate) fn delete(root: &Path, id: &str) -> Result<(), String> {
     let _write = writer();
     let staging = stage(root, id)?;
+    crate::wallpaper_api::invalidate(root, id);
     // After the rename the ID is gone. Cleanup failure must not tell the
     // caller to keep the old queue/layout references or delete the ID again.
     let _ = clean(&staging);

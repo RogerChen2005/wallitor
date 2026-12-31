@@ -110,6 +110,16 @@ fn normalize(point: POINT, rect: RECT) -> Option<[f64; 2]> {
     ])
 }
 
+pub(crate) fn desktop_point(rect: RECT) -> Option<[f64; 2]> {
+    let _dpi = PhysicalPixels::enter().ok()?;
+    let mut point = POINT::default();
+    // SAFETY: synchronous output into a stack POINT. Never expose app-window motion.
+    if unsafe { GetPhysicalCursorPos(&mut point) } == 0 || !over_desktop(point) {
+        return None;
+    }
+    normalize(point, rect)
+}
+
 fn target(active: &BTreeMap<String, Player>, point: POINT) -> Option<(String, [f64; 2])> {
     if !over_desktop(point) {
         return None;

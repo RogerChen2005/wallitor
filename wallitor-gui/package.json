@@ -1,6 +1,6 @@
 {
   "name": "wallitor-gui",
-  "version": "1.3.4",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.25.0",
@@ -8,6 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "api:generate": "node scripts/generate-api.mjs",
     "icons": "node scripts/icons.mjs",
     "dev": "vite",
     "build": "pnpm type-check && pnpm build-only",
