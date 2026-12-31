@@ -9,10 +9,15 @@
 </style>
 <script type="application/json" id="wallitor-properties">
 {
+  "followAccent": { "type":"toggle", "label":"跟随系统强调色 · System accent", "default":true },
   "tint":       { "type":"color", "label":"色彩 · Color", "default":"#3578ff" },
+  "music":      { "type":"toggle", "label":"随节拍舒展 · Pulse to music", "default":true },
   "speed":      { "type":"range", "label":"流动速度 · Speed", "min":0, "max":100, "step":1, "default":60 },
   "brightness": { "type":"range", "label":"亮度 · Brightness", "min":0, "max":100, "step":1, "default":80 }
 }
+</script>
+<script type="application/json" id="wallitor-api">
+{"apiVersion":1,"uses":["system.accentColor","audio.beat"]}
 </script>
 </head>
 <body>
@@ -25,6 +30,7 @@
   // continuous sheet. Derive both surface tangents while evaluating its spine.
   const vertex = `#version 300 es
     uniform float t;
+    uniform float pulse;
     uniform vec2 fit;
     uniform vec4 viewport;
     uniform bool sky;
@@ -58,9 +64,9 @@
       float angle = .87*x + .8*sin(a*.8+1.27) + .43*t + group*1.56 + .09*k + .43;
       float ripple = .7*x+t*.67;
       float widthPhase = 1.34*x+t*.47+group;
-      float w = .67 + .22*cos(widthPhase);
+      float w = .67 + .22*cos(widthPhase) + .115*pulse;
       float wave = v*3.14+x+.3*t;
-      float thick = .078*k + .115*(v*v-.3) + .03*sin(wave);
+      float thick = (.078 + .015*pulse)*k + .115*(v*v-.3) + .03*sin(wave);
       mat2 twist = turn(angle);
       vec2 offset = twist*vec2(v*w, thick);
       pos = vec3(x + .082*v*v*sin(a) + .13*group-.28,
@@ -186,7 +192,7 @@
     const uniform = name => gl.getUniformLocation(program, name)
     const sky = uniform('sky'), time = uniform('t'), fit = uniform('fit'), colors = uniform('palette')
     const amplitude = uniform('amplitude'), blend = uniform('blend')
-    const viewport = uniform('viewport')
+    const viewport = uniform('viewport'), stretch = uniform('pulse')
     gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
@@ -226,6 +232,7 @@
         gl.uniform1i(sky, 0)
         if (field) gl.uniform1f(blend,blendAmount())
         gl.uniform1f(time, t)
+        gl.uniform1f(stretch, pulse)
         gl.drawElementsInstanced(gl.TRIANGLE_STRIP, indices.length, gl.UNSIGNED_SHORT, 0, 21)
       }
     }
@@ -301,8 +308,8 @@
           const trace = field ? bentCurve(ctx) : curve
           for (let i = 6; i >= 0; i--) {
             const x = 180*Math.sin(a+.07*i)
-            const y = 49*i-340+stack*70
-            const bend = 530+160*Math.cos(a-.12*i)
+            const y = 49*i-340+stack*70+7*(i-3)*pulse
+            const bend = 530+160*Math.cos(a-.12*i)+65*pulse
             const rim = new Path2D()
             trace(rim,true,-1400,y+480,-300+x,y-bend*1.3,x,y+bend*1.6,1400,y-610)
             const path = new Path2D(rim)
@@ -347,7 +354,10 @@
 
   let canvas = document.querySelector('canvas')
   let effect, frame = 0, last = null, time = 2, paused = false
-  const options = {tint:'#3578ff',speed:60,brightness:80}
+  const options = {tint:'#3578ff',speed:60,brightness:80,followAccent:true,music:true}
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+  let configured = false, disposed = false, accent = null
+  let stopAccent, stopMusic, target = 0, pulse = 0
 
   // A common epoch lets an independently paused monitor rejoin the scene.
   // The standalone animation keeps its original local clock and delta cap.
@@ -359,7 +369,7 @@
     return sharedTime
   }
   function render() {
-    effect.recolor(palette(options.tint,options.brightness))
+    effect.recolor(palette(accent || options.tint,options.brightness))
     effect.draw(phase())
   }
   function layout() {
@@ -385,7 +395,9 @@
   function animate(now) {
     if (last === null) last = now
     if (now-last >= 1000/effect.rate - 1) {
-      time += Math.min(100,now-last)*options.speed/180000
+      const dt = Math.min(100,now-last)
+      time += dt*options.speed/180000
+      pulse += (target-pulse)*(1-Math.exp(-dt/(target>pulse?48:220)))
       last = now
       effect.draw(phase())
     }
@@ -394,7 +406,34 @@
   function syncPlayback() {
     cancelAnimationFrame(frame)
     last = null
-    if (!paused && !document.hidden && options.speed > 0) frame = requestAnimationFrame(animate)
+    const visible = !disposed && !paused && !document.hidden
+    const live = visible && configured && window.wallitor?.apiVersion === 1
+    if (visible) window.addEventListener('wallitor:layout',updateLayout)
+    else window.removeEventListener('wallitor:layout',updateLayout)
+    if (live && options.followAccent) {
+      stopAccent ??= window.wallitor.subscribe('system.accentColor', ({status,value}) => {
+        accent = status === 'ready' && /^#[\da-f]{6}$/i.test(value) ? value : null
+        render()
+      })
+    } else {
+      stopAccent?.()
+      stopAccent = undefined
+      accent = null
+    }
+    if (live && options.music && options.speed > 0 && !reduced.matches) {
+      stopMusic ??= window.wallitor.subscribe('audio.beat', ({status,value}) => {
+        if (status === 'ready') target = Math.min(1,1.4*value.strength+.32*value.bass)
+        else target = pulse = 0
+      })
+    } else {
+      stopMusic?.()
+      stopMusic = undefined
+      target = pulse = 0
+    }
+    if (visible) {
+      render()
+      if (options.speed > 0) frame = requestAnimationFrame(animate)
+    }
   }
   try {
     const gl = canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'low-power'})
@@ -412,7 +451,7 @@
     && r.x >= 0 && r.y >= 0 && r.width > 0 && r.height > 0
     && r.x+r.width <= 1.00001 && r.y+r.height <= 1.00001
   const same = (a,b) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
-  window.addEventListener('wallitor:layout',({detail}) => {
+  function updateLayout({detail}) {
     const epoch = Number.isFinite(detail?.timeOrigin) && detail.timeOrigin > 0 ? detail.timeOrigin : 0
     const viewport = epoch && valid(detail.viewport) ? detail.viewport : full
     const areas = detail?.occupiedAreas
@@ -427,18 +466,25 @@
       cells = next
       layout()
     } else render()
-  })
+  }
   window.addEventListener('wallitor:params',({detail}) => {
+    configured = true
+    options.followAccent = detail?.followAccent !== false
+    options.music = detail?.music !== false
     if (/^#[\da-f]{6}$/i.test(detail?.tint)) options.tint = detail.tint
     for (const key of ['speed','brightness']) {
       if (Number.isFinite(detail?.[key])) options[key] = Math.max(0,Math.min(100,detail[key]))
     }
-    render()
     syncPlayback()
   })
   window.addEventListener('wallitor:pause',() => { paused = true; syncPlayback() })
   window.addEventListener('wallitor:resume',() => { paused = false; syncPlayback() })
   document.addEventListener('visibilitychange',syncPlayback)
+  reduced.addEventListener('change',syncPlayback)
+  window.addEventListener('pagehide',() => {
+    disposed = true
+    syncPlayback()
+  },{once:true})
   syncPlayback()
 })()
 </script>

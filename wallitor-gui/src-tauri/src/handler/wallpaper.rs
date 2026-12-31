@@ -814,17 +814,21 @@ mod tests {
     }
 
     #[test]
-    fn bloom_sample_imports_color_and_range_controls() {
+    fn bloom_sample_imports_color_range_and_toggle_controls() {
         let root = tempfile::tempdir().unwrap();
         let mut info = add_info(Path::new("bloom.html"));
         info.sample = true;
         let id = import(root.path(), info).unwrap();
         let (_, config) = open_entry(root.path(), &id).unwrap();
-        assert_eq!(config.properties.len(), 3);
+        assert_eq!(config.properties.len(), 5);
         let props = serde_json::to_value(config.properties).unwrap();
         assert_eq!(props["tint"]["type"], "color");
         assert_eq!(props["speed"]["type"], "range");
         assert_eq!(props["brightness"]["type"], "range");
+        for key in ["followAccent", "music"] {
+            assert_eq!(props[key]["type"], "toggle");
+            assert_eq!(props[key]["default"], true);
+        }
     }
 
     #[test]

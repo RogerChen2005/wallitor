@@ -32,18 +32,18 @@ export const examples = [
     'Move the pointer for parallax',
     'personalization'
   ],
-  ['gargantua', '卡冈图雅', 'Gargantua', 'WebGL 引力透镜', 'WebGL lensing', 'html'],
-  ['bloom', '流光', 'Bloom', '丝带与图标避让', 'Icon-aware ribbons', 'api'],
+  ['gargantua', '卡冈图雅', 'Gargantua', '指针视角与吸积盘律动', 'Pointer tilt and disk pulse', 'api'],
+  ['bloom', '流光', 'Bloom', '系统强调色与丝带律动', 'Accent color and beat', 'api'],
   [
     'spring-creek',
     '春溪垂钓',
     'Spring Fishing',
-    '像素画与水面倒影',
-    'Pixel art reflections',
-    'html'
+    '锦鲤避让桌面图标',
+    'Koi avoid desktop icons',
+    'api'
   ],
-  ['autumn-canal', '暮秋灯舟', 'Autumn Canal', '灯火与昼夜氛围', 'Water and lanterns', 'html'],
-  ['aurora', '极光湖畔', 'Aurora Lake', '极光与雪山倒影', 'Reflected northern lights', 'html']
+  ['autumn-canal', '暮秋灯舟', 'Autumn Canal', '暮色与灯火随时间变化', 'Lanterns at dusk', 'api'],
+  ['aurora', '极光湖畔', 'Aurora Lake', '星空随当地时间变化', 'Stars follow local time', 'api']
 ]
 export function locationFor(id, lang) {
   const root = lang === 'zh' ? '' : 'en/'

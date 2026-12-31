@@ -335,18 +335,20 @@ export default {
   tideClock: 'Tide Clock',
   tideClockHint:
     'Enable audio spectrum to pulse the glass rings with the bass, move the glass panels and spheres, and turn the second marks into a waveform.',
-  bloomHint: 'Light flows along undulating 3D ribbons. Adjust the tint, speed and brightness.',
+  bloomHint: 'Ribbons stretch to the beat. Turn off System accent to choose your own color.',
   gargantua: 'Gargantua',
-  gargantuaHint: 'Starlight bends around a black hole as a golden disk swirls along its horizon.',
+  gargantuaHint:
+    'The disk pulses to the beat. For pointer control, set Cursor trail to Drawn by wallpaper with opacity above 0%.',
   harbor: 'Harbor breeze',
   harborHint:
     'Adjust depth of field and parallax. For pointer tracking, set Cursor trail to Drawn by wallpaper with opacity above 0%.',
   stream: 'Spring fishing',
-  streamHint: 'Cherry petals drift downstream as an angler waits for a bite.',
+  streamHint: 'Koi swim around desktop icons using icon positions alone. No pointer data is read.',
   aurora: 'Aurora lake',
-  auroraHint: 'Northern lights unfold above a lake reflecting snowy peaks and a cabin.',
+  auroraHint: 'The stars shift and dim with local time while the aurora drifts over snowy peaks.',
   canal: 'Autumn canal',
-  canalHint: 'Red maples and a stone arch reflect on a dusk canal as a lantern boat rocks.',
+  canalHint:
+    'Lanterns light up at dusk and reflect on the water. Follow local time and the system theme independently.',
   editHtml: 'Edit HTML wallpaper',
   addHtml: 'Add HTML wallpaper',
   editVideo: 'Edit video wallpaper',

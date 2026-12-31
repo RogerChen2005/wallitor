@@ -8,6 +8,11 @@
     html, body { margin: 0; overflow: hidden; background: #06132a }
     canvas { display: block; width: 100vw; height: 100vh }
   </style>
+  <script type="application/json" id="wallitor-properties">
+  {
+    "followTime": {"type":"toggle","label":"星空跟随时间 · Time of day for stars","default":true}
+  }
+  </script>
 </head>
 <body>
 <canvas aria-label="山间湖泊映着极光与小屋的灯火"></canvas>
@@ -46,15 +51,31 @@ function polygon(ctx, color, points) {
   ctx.fill()
 }
 
+// Only the cached stars follow local time. The curtains and ripples keep
+// their original animation clock, including when the time zone changes.
+let starMinute = null, skyChanged = false
+function setStarTime(snapshot) {
+  const ms = snapshot?.status === 'ready' ? snapshot.value?.unixMs : null
+  const date = Number.isFinite(ms) ? new Date(ms) : null
+  const minute = date ? date.getHours()*60 + date.getMinutes() : null
+  if (minute === starMinute) return
+  starMinute = minute
+  skyChanged = true
+}
 function paintSky() {
+  skyChanged = false
+  seed = 375819
   sky.fillStyle = gradient(sky, 0, horizon, ['#030921','#0c214a','#144567','#54789c','#f6b58e'])
   sky.fillRect(0, 0, width, horizon)
   glow(sky, width*.23, height*.23, unit*.55, '#0da99e40')
   glow(sky, width*.91, height*.32, unit*.52, '#795fd33b')
+  const angle = (starMinute ?? 0)*PI/720
+  const shift = starMinute === null ? 0 : .1*sin(angle)
+  const visibility = starMinute === null ? 1 : .26 + .94*min(1,max(0,.55+cos(angle)))
   for (let i = 0; i < width*height/520; i++) {
-    const x = random()*width, y = random()*horizon*.85
+    const x = ((random()+shift+1)%1)*width, y = random()*horizon*.85
     const r = (.18 + random()**7*.97)*unit/1000
-    sky.globalAlpha = (.22 + random()*.75)*(1-y/horizon)
+    sky.globalAlpha = min(1, visibility*(.22 + random()*.75)*(1-y/horizon))
     if (r > unit*.00093) glow(sky, x, y, r*5, '#95c7ff99')
     sky.fillStyle = '#dbeaff'
     sky.beginPath()
@@ -215,7 +236,6 @@ function resize() {
     rayTexture(['#339ddd00','#33b9fc18','#50dfc437','#33ef9675','#63ffabbf','#34ad9c00']),
     rayTexture(['#32938a00','#179a8d09','#089c7826','#28c9af50','#48ffc353','#3bebb600'])
   ]
-  seed = 375819
   paintSky()
   paintLand()
   paintWater()
@@ -225,6 +245,7 @@ let previous = 0, clock = 0
 function animate(now) {
   requestAnimationFrame(animate)
   if (now-previous < 1000/24-1 || document.hidden) return
+  if (skyChanged) paintSky()
   clock += min(80,now-previous)/1000
   previous = now
   aurora(clock)
@@ -247,6 +268,32 @@ function animate(now) {
   view.drawImage(lake.canvas,0,horizon)
 }
 window.addEventListener('resize',resize)
+if (window.wallitor?.apiVersion === 1) {
+  let enabled = false, paused = false, disposed = false, stop
+  function sync() {
+    if (disposed) return
+    if (enabled && !paused && !document.hidden) {
+      stop ??= window.wallitor.subscribe('clock', setStarTime)
+    } else {
+      stop?.()
+      stop = undefined
+      if (!enabled) setStarTime(null)
+    }
+  }
+  // Wait for the saved switches before requesting anything.
+  window.addEventListener('wallitor:params', ({detail}) => {
+    enabled = detail?.followTime !== false
+    sync()
+  })
+  window.addEventListener('wallitor:pause', () => { paused = true; sync() })
+  window.addEventListener('wallitor:resume', () => { paused = false; sync() })
+  document.addEventListener('visibilitychange', sync)
+  window.addEventListener('pagehide', () => {
+    disposed = true
+    document.removeEventListener('visibilitychange', sync)
+    stop?.()
+  }, {once:true})
+}
 // Wait for the embedded viewport to have a size before building cached layers.
 requestAnimationFrame(resize)
 requestAnimationFrame(animate)

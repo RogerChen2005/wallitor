@@ -209,7 +209,11 @@ impl Schedule {
                 let mut delay = if input.hwnd.is_none()
                     && !matches!(
                         key,
-                        Channel::Clock | Channel::Uptime | Channel::Load | Channel::Audio
+                        Channel::Clock
+                            | Channel::Uptime
+                            | Channel::Load
+                            | Channel::Audio
+                            | Channel::Beat
                     ) {
                     0
                 } else {
@@ -365,6 +369,37 @@ mod tests {
     }
 
     #[test]
+    fn preview_beat_has_its_own_pulse_and_stops_on_unsubscribe() {
+        let grants = BTreeSet::from([Permission::Beat]);
+        let metrics = Metrics::default();
+        let input = || Input {
+            grants: &grants,
+            options: &Value::Null,
+            hwnd: None,
+            paused: false,
+            frame: 0,
+            metrics: &metrics,
+        };
+        let mut s = Schedule::default();
+        let first = s.tick(
+            input(),
+            true,
+            BTreeSet::from([Channel::Beat]),
+            BTreeSet::new(),
+        );
+        assert_eq!(first.next_ms, 50);
+        assert_eq!(first.snapshots.len(), 1);
+        assert_eq!(first.snapshots["audio.beat"], demo("audio.beat", 0));
+        assert_ne!(demo("audio.beat", 0), demo("audio.beat", 6));
+        assert_eq!(demo("audio.beat", 0), demo("audio.beat", 12));
+        assert_eq!(
+            s.tick(input(), false, BTreeSet::new(), BTreeSet::new())
+                .next_ms,
+            0
+        );
+    }
+
+    #[test]
     fn preview_static_channels_wait_for_refresh_without_polling() {
         use Channel::*;
         let grants = ALL.iter().filter_map(|k| k.permission()).collect();
@@ -379,7 +414,7 @@ mod tests {
             metrics: &metrics,
         };
         let mut s = Schedule::default();
-        let watch = BTreeSet::from([Beat, Cursor, Layout, Icons, Theme, Power, Fps]);
+        let watch = BTreeSet::from([Accent, Cursor, Layout, Icons, Theme, Power, Fps]);
         READS.set(0);
         let first = s.tick(input(), false, watch.clone(), BTreeSet::new());
         assert_eq!(first.next_ms, 0);

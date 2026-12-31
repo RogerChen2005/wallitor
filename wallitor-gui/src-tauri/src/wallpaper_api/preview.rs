@@ -11,15 +11,22 @@ pub(super) fn demo(name: &str, frame: u64) -> Value {
         "system.accessibility" => ready(json!({"highContrast":false,"reducedMotion":false})),
         "system.uptime" => ready(json!({"seconds":7200+frame/20})),
         "display.workArea" => ready(json!({"x":0,"y":0,"width":1,"height":0.95})),
-        "audio.beat" => ready(json!({"strength":0.4,"bass":0.65})),
+        "audio.beat" => {
+            // A 100 BPM pulse for the in-app preview. The first frame is
+            // also the fixed snapshot used by the offline authoring tool.
+            let phase = frame % 12;
+            let bass = [65, 56, 48, 41, 35, 31, 28, 26, 25, 25, 25, 25][phase as usize];
+            ready(json!({"strength":if phase == 0 {0.4} else {0.0},"bass":f64::from(bass)/100.0}))
+        }
         "playback.fps" => ready(json!({"target":30,"actual":30})),
         "system.theme" => ready("dark"),
         "system.language" => ready("zh-CN"),
         "system.power" => ready(json!({"source":"battery","battery":0.76})),
         "system.load" => ready(json!({"cpu":0.29+0.1*(t*0.6).sin(),"memory":0.53})),
-        "desktop.icons" => {
-            ready([0.31, 0.43, 0.55].map(|y| json!({"x":0.33,"y":y,"width":0.065,"height":0.10})))
-        }
+        "desktop.icons" => ready(
+            [(0.33, 0.31), (0.33, 0.43), (0.33, 0.55), (0.47, 0.81)]
+                .map(|(x, y)| json!({"x":x,"y":y,"width":0.065,"height":0.10})),
+        ),
         "audio.spectrum" => {
             let bands: [f64; 32] = std::array::from_fn(|i| {
                 let x = i as f64 / 32.;

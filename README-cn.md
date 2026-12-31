@@ -66,7 +66,11 @@ uv run .\skills\wallitor\scripts\preview.py .\skills\wallitor\templates\comet --
 | [暮秋灯舟 · 黄昏水乡](examples/autumn-canal.html) | [流光 · 动态 3D 丝带](examples/bloom.html) |
 | ![秋日运河上的灯舟](wallitor-gui/src/assets/examples/autumn-canal.jpg) | ![光影沿着起伏的丝带流动](wallitor-gui/src/assets/examples/bloom.jpg) |
 
-**流光** 支持调节丝带的色彩、流动速度和亮度。壁纸使用 WebGL 2 渲染，不支持 WebGL 2 时自动切换到 Canvas 2D。
+开发版的示例可在 **个性化 → 壁纸参数** 中分别开关交互。已导入的旧副本需要重新添加。
+
+- **流光** 和 **卡冈图雅** 使用音频节拍，支持 WebGL 2 和 Canvas 2D。流光可调速度和亮度，关闭「跟随系统强调色」后可手动选色。卡冈图雅的指针视角需将鼠标拖尾设为「由壁纸绘制」且不透明度大于零。
+- **极光湖畔** 只让星空随当地时间变化，极光保持原有节奏。**暮秋灯舟** 随暮色逐盏点灯，时间和系统主题可以分别控制。
+- **春溪垂钓** 只读取图标矩形，锦鲤游到空出的水面。壁纸不读取鼠标坐标。
 
 ## 使用指南
 

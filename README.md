@@ -66,7 +66,11 @@ The updated [Harbor Breeze](examples/fishing-village.html) renders in-focus obje
 | [Autumn canal · A town at dusk](examples/autumn-canal.html) | [Bloom · Flowing 3D ribbons](examples/bloom.html) |
 | ![A lantern boat on an autumn canal](wallitor-gui/src/assets/examples/autumn-canal.jpg) | ![Light flowing along undulating ribbons](wallitor-gui/src/assets/examples/bloom.jpg) |
 
-In **Bloom**, you can adjust the tint, speed and brightness of the ribbons. The wallpaper uses WebGL 2 and falls back to Canvas 2D when WebGL 2 is unavailable.
+In the development build, add a fresh copy of a sample to try its new controls under **Personalize → Wallpaper parameters**.
+
+- **Bloom** and **Gargantua** respond to the beat and support both WebGL 2 and Canvas 2D. In Bloom, adjust speed and brightness or disable System accent to pick a tint. To steer Gargantua, set Cursor trail to Drawn by wallpaper with opacity above zero.
+- **Aurora Lake** adjusts the stars to local time while the aurora keeps its original rhythm. In **Autumn Canal** the lanterns light up at dusk. Local time and system theme have separate switches.
+- **Spring Fishing** uses only desktop icon rectangles to guide the koi toward open water. It never requests pointer coordinates.
 
 ## Using Wallitor
 

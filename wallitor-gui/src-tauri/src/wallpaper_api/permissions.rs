@@ -359,23 +359,38 @@ mod tests {
     }
 
     #[test]
-    fn gargantua_without_api_declaration_returns_an_empty_review() {
-        let page = include_bytes!("../../../../examples/gargantua.html");
+    fn page_without_api_declaration_returns_an_empty_review() {
+        let page = b"<!doctype html><canvas></canvas>";
         let doc = HtmlDocument {
             bytes: page.to_vec(),
             entry: 0..page.len(),
             options: Default::default(),
         };
-        let review = Permissions::from_file(None, "sample", "gargantua.html", &doc).unwrap();
+        let review = Permissions::from_file(None, "sample", "index.html", &doc).unwrap();
         let response = serde_json::to_value(review).unwrap();
         assert_eq!(response["requested"], serde_json::json!([]));
         assert_eq!(response["granted"], serde_json::json!([]));
     }
 
     #[test]
-    fn bundled_tide_clock_requests_only_its_six_channels() {
-        let sample = include_bytes!("../../../../examples/tide-clock.html");
-        assert_eq!(declaration(sample).unwrap().unwrap().len(), 6);
+    fn bundled_scenes_only_request_their_own_optional_channels() {
+        macro_rules! check {
+            ($name:literal $(, $key:ident)*) => {
+                assert_eq!(
+                    declaration(include_bytes!(concat!("../../../../examples/", $name, ".html")))
+                        .unwrap().unwrap_or_default(),
+                    BTreeSet::from([$($key),*]),
+                    $name
+                )
+            };
+        }
+        check!("tide-clock", Theme, Language, Load, Power, Audio, Icons);
+        check!("bloom", Accent, Beat);
+        check!("gargantua", Beat);
+        check!("spring-creek", Icons);
+        check!("autumn-canal", Theme);
+        check!("aurora");
+        check!("fishing-village");
     }
 
     #[test]

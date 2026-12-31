@@ -13,6 +13,12 @@
       image-rendering: pixelated;
     }
   </style>
+  <script type="application/json" id="wallitor-api">
+    {"apiVersion":1,"uses":["desktop.icons"]}
+  </script>
+  <script type="application/json" id="wallitor-properties">
+    {"avoidIcons":{"type":"toggle","label":"锦鲤避让图标 · Avoid desktop icons","default":true}}
+  </script>
 </head>
 <body>
 <canvas width="768" height="288" aria-label="春日樱花谷，戴草帽的钓鱼人和猫在溪边木栈桥上等鱼上钩"></canvas>
@@ -774,17 +780,102 @@ function koi(x,y,dir,t,white=false) {
   dot(x+dir*4,y,'#57374a')
   box(x-dir,y+2,2,1,'#ffdb79')
 }
-function current(t) {
+const school = [[255,241,-1,0],[267,250,-1,2],[340,191,1,5],[195,266,1,10]]
+  .map(([homeX,homeY,dir,phase],i)=>({
+    homeX,homeY,dir,phase,white:i%2===1,x:homeX,y:homeY,goalX:homeX,goalY:homeY
+  }))
+
+// Icons are relative to this display's viewport. The pixel canvas extends
+// outside it, and its drawing origin is shifted by the left bank extension.
+function planSwims(icons) {
+  for(const fish of school) {
+    fish.goalX=fish.homeX
+    fish.goalY=fish.homeY
+  }
+  if(!icons.length)return
+  const rect=canvas.getBoundingClientRect()
+  if(!rect.width||!rect.height)return
+  const sx=canvas.width/rect.width,sy=canvas.height/rect.height
+  const x0=left-rect.left*sx,y0=-rect.top*sy
+  const w=innerWidth*sx,h=innerHeight*sy
+  // Include the full swimming arc, tail and shadow. Evaluate obstacles
+  // only when the icon layout or viewport changes, never per frame.
+  const areas=icons.map(({x,y,width,height})=>({
+    x1:x0+x*w-21,x2:x0+(x+width)*w+21,
+    y1:y0+y*h-9,y2:y0+(y+height)*h+9
+  }))
+  for(const fish of school) {
+    const {homeX:u,homeY:v}=fish
+    if(u<x0||u>x0+w||v<y0||v>y0+h)continue
+    const near=areas.filter(a=>a.x2>=u-60&&a.x1<=u+60&&a.y2>=v-28&&a.y1<=v+28)
+    const blocked=(x,y)=>near.some(a=>x>=a.x1&&x<=a.x2&&y>=a.y1&&y<=a.y2)
+    if(!blocked(u,v))continue
+    // Find the closest open patch in this pool, clear of both banks, the
+    // pier and the other koi. A fully covered pool keeps its original path.
+    let best=Infinity
+    const top=max(v-28,175,Math.ceil(y0+9)),bottom=min(v+28,height-10,y0+h-9)
+    for(let y=top;y<=bottom;y++) {
+      const start=max(u-60,L[y-9]+21,L[y+9]+21,Math.ceil(x0+21),y<218?253:0)
+      const end=min(u+60,R[y-9]-21,R[y+9]-21,x0+w-21)
+      for(let x=start;x<=end;x++) {
+        const distance=(x-u)**2+2*(y-v)**2
+        if(distance>=best||blocked(x,y))continue
+        if(school.some(f=>f!==fish&&abs(x-f.goalX)<26&&abs(y-f.goalY)<10))continue
+        fish.goalX=x
+        fish.goalY=y
+        best=distance
+      }
+    }
+  }
+}
+
+if(window.wallitor?.apiVersion===1) {
+  let enabled=false,paused=false,unsubscribe,icons=[]
+  function layout(){planSwims(icons)}
+  function release(){
+    unsubscribe?.()
+    unsubscribe=undefined
+    icons=[]
+    layout()
+  }
+  function sync() {
+    if(!enabled||paused||document.hidden)return release()
+    if(unsubscribe)return
+    unsubscribe=window.wallitor.subscribe('desktop.icons',({status,value})=>{
+      icons=status==='ready'&&Array.isArray(value)?value:[]
+      layout()
+    })
+  }
+  // Wait for the player's saved settings before making the first request.
+  const events=new AbortController()
+  const options={signal:events.signal}
+  window.addEventListener('wallitor:params',({detail})=>{
+    enabled=detail?.avoidIcons!==false
+    sync()
+  },options)
+  window.addEventListener('resize',layout,options)
+  window.addEventListener('wallitor:pause',()=>{paused=true;sync()},options)
+  window.addEventListener('wallitor:resume',()=>{paused=false;sync()},options)
+  document.addEventListener('visibilitychange',sync,options)
+  window.addEventListener('pagehide',()=>{
+    events.abort()
+    release()
+  },{once:true})
+}
+
+function current(t,dt) {
   for(let i=0;i<13;i++) {
     const x=265+i*2.8
     const y=70+(t*18+i*5)%12
     box(x,y,1,min(84-y,3+i%5),'#effff7')
     box(x-2,84+sin(i+t*4),5,1,'#effff9')
   }
-  koi(255,241,-1,t)
-  koi(267,250,-1,t+2,true)
-  koi(340,191,1,t+5)
-  koi(195,266,1,t+10,true)
+  const ease=1-Math.exp(-dt*3)
+  for(const fish of school) {
+    fish.x+=(fish.goalX-fish.x)*ease
+    fish.y+=(fish.goalY-fish.y)*ease
+    koi(fish.x,fish.y,fish.dir,t+fish.phase,fish.white)
+  }
   for(const [a,b,s,w,k] of ripples) {
     const y=round(54+(b-53+t*s)%234)
     const x=L[y]+a*(R[y]-L[y])
@@ -859,11 +950,12 @@ let last=0, elapsed=0
 function draw(now) {
   requestAnimationFrame(draw)
   if(last && now-last<1000/18) return
-  elapsed+=last ? min((now-last)/1000,0.1) : 0
+  const dt=last ? min((now-last)/1000,0.1) : 0
+  elapsed+=dt
   last=now
   g=screen
   g.drawImage(background.canvas,left,0)
-  current(elapsed)
+  current(elapsed,dt)
   g.drawImage(banks.canvas,left,0)
   fishing(elapsed)
   breeze(elapsed)

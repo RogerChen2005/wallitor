@@ -29,9 +29,12 @@
   const frames = new Map()
   let featured, current
 
-  // Only the reviewed harbor preview receives coordinates, relative to the
-  // visible stage. Keep pointer listeners off the surrounding document.
-  function harborPointer(element, port) {
+  // Only the two pointer-aware samples receive local stage coordinates.
+  // Keep pointer listeners off the surrounding document.
+  const pointerScenes = new Set(['fishing-village', 'gargantua'])
+  const beatScenes = new Set(['bloom', 'gargantua'])
+  const timeScenes = new Set(['aurora', 'autumn-canal'])
+  function stagePointer(element, port) {
     const control = new AbortController()
     const options = { signal: control.signal, passive: true }
     const publish = (detail) => port.postMessage({ type: 'wallitor:cursor', detail })
@@ -59,11 +62,20 @@
 
   // Animate the SDK fixture, without requesting audio or playing sound.
   // Each pulse excites low bins first, with slower changes in the upper bands.
-  function clockSpectrum(port) {
-    const fixture = window.wallitorDemo['audio.spectrum'].value
+  function previewAudio(port, key) {
+    const fixture = window.wallitorDemo[key].value
     let tick = 0
     const timer = setInterval(() => {
-      const phase = tick % 12
+      const phase = tick++ % 12
+      if (key === 'audio.beat') {
+        const strength = phase ? 0 : fixture.strength
+        const bass = fixture.bass - fixture.strength * (1 - Math.exp(-phase / 2.1))
+        port.postMessage({
+          type: 'wallitor:api',
+          detail: { [key]: { status: 'ready', value: { strength, bass } } }
+        })
+        return
+      }
       const pulse = Math.exp(-phase / 2.1) * (tick % 24 < 12 ? 1 : 0.74)
       const bands = fixture.bands.map((v, i) => {
         if (i < 6) return 0.06 + pulse * (0.87 - 0.048 * i)
@@ -73,8 +85,22 @@
         type: 'wallitor:api',
         detail: { 'audio.spectrum': { status: 'ready', value: { level: 0.12 + pulse * 0.55, bands } } }
       })
-      tick++
     }, 50)
+    return () => clearInterval(timer)
+  }
+
+  // Advance half an hour per second in the two time-of-day demos.
+  // Use the SDK fixture's date and leave the clock wallpaper at its own time.
+  function previewDay(port) {
+    const day = new Date(window.wallitorDemo.clock.value.unixMs)
+    day.setHours(17, 0, 0, 0)
+    const timer = setInterval(() => {
+      const unixMs = day.setMinutes(day.getMinutes() + 30)
+      port.postMessage({
+        type: 'wallitor:api',
+        detail: { clock: { status: 'ready', value: { unixMs } } }
+      })
+    }, 1000)
     return () => clearInterval(timer)
   }
 
@@ -87,17 +113,19 @@
     let port
     let frame
     let deadline
-    let stopEffect
-    let subscribed = false
+    const effects = new Map()
+    if (pointerScenes.has(id)) effects.set('cursor', () => stagePointer(element, port))
+    if (beatScenes.has(id)) effects.set('audio.beat', () => previewAudio(port, 'audio.beat'))
+    if (id === 'tide-clock') effects.set('audio.spectrum', () => previewAudio(port, 'audio.spectrum'))
+    if (timeScenes.has(id)) effects.set('clock', () => previewDay(port))
+    const running = new Map()
     let watching = new Set()
     function updateEffect(wait) {
-      const run = !wait && subscribed && element === stage
-      if (!run) {
-        stopEffect?.()
-        stopEffect = undefined
-      } else if (!stopEffect) {
-        if (id === 'tide-clock') stopEffect = clockSpectrum(port)
-        if (id === 'fishing-village') stopEffect = harborPointer(element, port)
+      for (const [key, start] of effects) {
+        if (wait || element !== stage || !watching.has(key)) {
+          running.get(key)?.()
+          running.delete(key)
+        } else if (!running.has(key)) running.set(key, start())
       }
     }
     function fallback() {
@@ -118,7 +146,7 @@
         "camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'"
       )
       frame.referrerPolicy = 'no-referrer'
-      if (id === 'fishing-village') frame.style.pointerEvents = 'none'
+      if (pointerScenes.has(id)) frame.style.pointerEvents = 'none'
       // Build the sandbox from the same inert strings used for download.
       // A separately served HTML response can be rewritten in transit.
       const source = window.wallitorSources?.[id + '.html']
@@ -161,8 +189,6 @@
               .map((key) => [key, window.wallitorDemo[key]])
           )
           if (Object.keys(detail).length) port.postMessage({ type: 'wallitor:api', detail })
-          subscribed = (id === 'tide-clock' && watching.has('audio.spectrum')) ||
-            (id === 'fishing-village' && watching.has('cursor'))
           updateEffect(scene.paused || !scene.visible || document.hidden)
         }
         scene.update()
@@ -223,8 +249,12 @@
       download.download = id + '.html'
       download.href = base + 'downloads/' + download.download + '.txt'
       modal.querySelector('#scene-guide').href = guide
-      modal.querySelector('.scene-note').textContent =
-        id === 'tide-clock' ? (zh ? '模拟节拍 · 不采集音频' : 'Simulated beat · No audio capture') : note
+      const hint = modal.querySelector('.scene-note')
+      if (id === 'tide-clock' || beatScenes.has(id))
+        hint.textContent = zh ? '模拟节拍 · 不采集音频' : 'Simulated beat · No audio capture'
+      else if (timeScenes.has(id))
+        hint.textContent = zh ? '模拟时间 · 每秒推进半小时' : 'Simulated time · 30 minutes per second'
+      else hint.textContent = note
       stage.style.backgroundImage = 'url("' + base + 'covers/' + id + '.jpg")'
       modal.showModal()
       featured?.update()

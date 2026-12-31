@@ -8,6 +8,15 @@
     html, body { margin: 0; overflow: hidden; background: #121730 }
     canvas { display: block; width: 100vw; height: 100vh }
   </style>
+  <script type="application/json" id="wallitor-properties">
+  {
+    "followTime": {"type":"toggle","label":"暮色跟随时间 · Dusk by time of day","default":true},
+    "followTheme": {"type":"toggle","label":"跟随系统主题 · Follow system theme","default":true}
+  }
+  </script>
+  <script type="application/json" id="wallitor-api">
+  {"apiVersion":1,"uses":["system.theme"]}
+  </script>
 </head>
 <body>
 <canvas aria-label="暮色中的江南秋水古镇，红枫、石拱桥、灯火与乌篷船倒映在微澜的运河上"></canvas>
@@ -88,12 +97,43 @@
   // Layout & scene cache
   let W = 1, H = 1, U = 1, HY = 1, S = 1
   let sunX = 0, sunY = 0, moonX = 0, moonY = 0
-  let skyLayer, worldLayer, sceneLayer, waterOverlay
+  let skyLayer, worldLayer, sceneLayer, waterOverlay, nightWash
   let cloudBands = []
   let boatLayer, boatW = 1, boatH = 1, boatAnchorX = 0, boatAnchorY = 0
   let branchRight, branchLeft
   let lanterns = [], skyLanterns = [], leaves = [], waterLeaves = [], fireflies = [], reeds = []
   let smokeOrigin = null, bannerInfo = null
+
+  // Local dusk runs from 17:00 to 21:00 and reverses from 03:00 to 07:00.
+  // Keep the authored sunset with all lamps lit when both inputs are absent.
+  let minute = null, theme = null, night = 0, bowLight = 1, skyLight = 1
+  function lightScene() {
+    const active = minute !== null || theme !== null
+    const dusk = minute === null ? 0 : clamp((420 - min(minute, 1440 - minute)) / 240)
+    night = dusk*dusk*(3 - 2*dusk)
+    if (theme === 'dark') night = minute === null ? .9 : .28 + .72*night
+    if (theme === 'light') night *= .81
+    skyLight = active ? .24 + .76*night : 1
+    bowLight = active ? .44 + .56*night : 1
+    // Phase the lanterns in small groups. Both the fixture and its reflected
+    // streak read the same intensity. No buildings need to be regenerated.
+    for (const lamp of lanterns) {
+      const onset = .23 + .21*sin(lamp.phase*2.3)
+      lamp.light = active ? clamp((night-onset)/.32) : 1
+    }
+  }
+  function readTime(snapshot) {
+    const ms = snapshot?.status === 'ready' ? snapshot.value?.unixMs : null
+    const date = Number.isFinite(ms) ? new Date(ms) : null
+    const next = date ? date.getHours()*60 + date.getMinutes() : null
+    if (next === minute) return
+    minute = next
+    lightScene()
+  }
+  function readTheme(snapshot) {
+    theme = snapshot?.status === 'ready' ? snapshot.value : null
+    lightScene()
+  }
 
   // Rich, twilight-balanced autumn maple palettes (no harsh neon yellow!)
   const MAPLE_CRIMSON = ['#230b19', '#4c1222', '#7e1c2a', '#b62e2c', '#df5731', '#f39448']
@@ -1334,10 +1374,16 @@
     skyLayer = surface(W, HY)
     worldLayer = surface(W, HY)
     sceneLayer = surface(W, HY)
+    // Preserve the crescent and its halo when the last warm clouds fade.
+    nightWash = sceneLayer.createRadialGradient(moonX, moonY, U*.024, moonX, moonY, U*.16)
+    nightWash.addColorStop(0, 'rgba(11,24,65,0)')
+    nightWash.addColorStop(.58, 'rgba(11,24,65,.88)')
+    nightWash.addColorStop(1, '#0b1841')
 
     paintSky()
     buildDriftingClouds()
     paintWorld()
+    lightScene()
     buildBoat()
     branchRight = buildBranch(true)
     branchLeft = buildBranch(false)
@@ -1345,13 +1391,15 @@
     initParticles()
   }
 
-  function drawLantern(ctx, x, y, r, ropeLen, sway, flicker, warm = 1) {
+  function drawLantern(ctx, x, y, r, ropeLen, sway, flicker, warm, light) {
     const bx = x + sin(sway) * ropeLen
     const by = y + cos(sway) * ropeLen
     if (ropeLen > 0.5) {
       strokeLine(ctx, '#221523', max(0.7, r * 0.15), x, y, bx, by - r)
     }
-    const pulse = (0.91 + 0.09 * flicker) * warm
+    if (light < 1) dot(ctx, '#862532', bx, by, r * 0.88, r * 1.04)
+    ctx.globalAlpha = light
+    const pulse = (0.91 + 0.09 * flicker) * warm * light
     glow(ctx, bx, by, r * 5.6 * pulse, 'rgba(255, 160, 62, 0.34)', 'rgba(232, 82, 42, 0.10)')
     glow(ctx, bx, by, r * 2.2 * pulse, 'rgba(255, 226, 134, 0.56)')
     const g = ctx.createRadialGradient(bx, by - r * 0.12, r * 0.12, bx, by, r * 1.14)
@@ -1360,6 +1408,7 @@
     g.addColorStop(0.85, '#dc3c27')
     g.addColorStop(1, '#851a22')
     dot(ctx, g, bx, by, r * 0.88, r * 1.04)
+    ctx.globalAlpha = 1
     ctx.fillStyle = '#241421'
     ctx.fillRect(bx - r * 0.44, by - r * 1.12, r * 0.88, max(1, r * 0.24))
     ctx.fillRect(bx - r * 0.36, by + r * 0.92, r * 0.72, max(1, r * 0.22))
@@ -1374,6 +1423,14 @@
       sceneLayer.drawImage(c.canvas, cx, c.y)
     }
 
+    // Cool the sunset before adding the lights. The water mirrors this pass.
+    if (night > 0) {
+      sceneLayer.globalAlpha = .66 * night
+      sceneLayer.fillStyle = nightWash
+      sceneLayer.fillRect(0, 0, W, HY)
+      sceneLayer.globalAlpha = 1
+    }
+
     // Rising distant paper sky lanterns (孔明灯)
     for (const sl of skyLanterns) {
       const spanY = HY * 0.76
@@ -1383,7 +1440,7 @@
       const life = clamp(sin(((HY * 0.86 - ly) / spanY) * PI) * 1.65)
       const flicker = 0.88 + 0.12 * sin(t * 4.1 + sl.phase)
       sceneLayer.save()
-      sceneLayer.globalAlpha = life * 0.92
+      sceneLayer.globalAlpha = life * 0.92 * skyLight
       glow(sceneLayer, wx, ly, sl.size * 5.2 * flicker, 'rgba(255, 174, 78, 0.36)', 'rgba(235, 96, 52, 0.08)')
       dot(sceneLayer, '#ffcb6b', wx, ly, sl.size * 0.72, sl.size * 0.94)
       dot(sceneLayer, '#fff8d4', wx, ly + sl.size * 0.14, sl.size * 0.36, sl.size * 0.42)
@@ -1391,6 +1448,12 @@
     }
 
     sceneLayer.drawImage(worldLayer.canvas, 0, 0)
+    if (night > 0) {
+      sceneLayer.globalAlpha = .16 * night
+      sceneLayer.fillStyle = '#0a1439'
+      sceneLayer.fillRect(0, 0, W, HY)
+      sceneLayer.globalAlpha = 1
+    }
 
     // Gently fluttering red tavern cloth pennant (酒旗)
     if (bannerInfo) {
@@ -1427,12 +1490,15 @@
       const sway = l.ropeLen > 0 ? sin(t * 1.42 + l.phase) * 0.17 + sin(t * 0.60 + l.phase * 2) * 0.06 : 0
       const flicker = sin(t * 5.2 + l.phase * 3.1) * 0.55 + sin(t * 9.5 + l.phase) * 0.45
       if (l.ropeLen === 0) {
+        if (!l.light) continue
+        sceneLayer.globalAlpha = l.light
         const pulse = 0.91 + 0.09 * flicker
         glow(sceneLayer, l.x, l.y, l.size * 5.2 * pulse, 'rgba(255, 168, 68, 0.38)', 'rgba(235, 88, 42, 0.10)')
         glow(sceneLayer, l.x, l.y, l.size * 1.9 * pulse, 'rgba(255, 224, 132, 0.52)')
         dot(sceneLayer, '#ffea9e', l.x, l.y, l.size * 0.56, l.size * 0.62)
+        sceneLayer.globalAlpha = 1
       } else {
-        drawLantern(sceneLayer, l.x, l.y, l.size, l.ropeLen, sway, flicker, l.warm)
+        drawLantern(sceneLayer, l.x, l.y, l.size, l.ropeLen, sway, flicker, l.warm, l.light)
       }
     }
   }
@@ -1462,12 +1528,13 @@
       const shimmer = 0.40 + 0.60 * sin(t * 2.3 + i * 2.17)
       const rw = U * (0.012 + d * 0.044) * shimmer
       const rx = sunX + sin(t * 1.25 + i * 1.63) * U * (0.006 + d * 0.026)
-      view.globalAlpha = (1 - d) * 0.22 * shimmer
+      view.globalAlpha = (1 - d) * 0.22 * max(0, shimmer) * (1 - .92*night)
       dot(view, '#ffd07d', rx, y, rw, max(0.65, (0.55 + d * 1.05) * S))
     }
 
     // Warm golden reflection shimmer ribbons under each lakeside lantern
     for (const l of lanterns) {
+      if (!l.light) continue
       const colH = depth * (0.28 + (l.size / U) * 18)
       const strips = 15
       for (let j = 0; j < strips; j++) {
@@ -1475,7 +1542,7 @@
         const y = HY + f * colH
         const wv = sin(t * 2.5 + j * 1.85 + l.phase)
         const sw = l.size * (1.1 + f * 2.7) * (0.65 + 0.35 * abs(wv))
-        view.globalAlpha = (1 - f) * 0.21 * l.warm
+        view.globalAlpha = (1 - f) * 0.21 * l.warm * l.light
         dot(view, j < 4 ? '#ffe28e' : '#ff9442', l.x + wv * l.size * (0.75 + f * 2.1), y, sw, max(0.65, (0.58 + f * 0.95) * S))
       }
     }
@@ -1539,7 +1606,7 @@
       const ry = by + U * 0.012 + f * U * 0.185
       const wv = sin(t * 2.7 + j * 1.42)
       const rw = lSize * (1.4 + f * 4.0) * (0.7 + 0.3 * sin(t * 3.1 + j))
-      view.globalAlpha = (1 - f) * 0.34
+      view.globalAlpha = (1 - f) * 0.34 * bowLight
       dot(view, j < 5 ? '#ffea9a' : '#ff983c', lx + wv * lSize * (0.95 + f * 3.0), ry, rw, max(0.75, (0.80 + f * 1.35) * S))
     }
     view.restore()
@@ -1562,7 +1629,7 @@
     view.restore()
 
     // Bow lantern glowing warmly above the prow
-    drawLantern(view, tipX, tipY, lSize, lRope, lSway, lFlicker, 1.25)
+    drawLantern(view, tipX, tipY, lSize, lRope, lSway, lFlicker, 1.25, bowLight)
   }
 
   function drawForeground(t) {
@@ -1655,13 +1722,45 @@
   }
 
   window.addEventListener('resize', () => { dirty = true })
+  let options, stopTime, stopTheme, disposed = false
+  function sync() {
+    if (disposed || !options || window.wallitor?.apiVersion !== 1) return
+    const visible = !paused && !document.hidden
+    if (visible && options.followTime !== false) {
+      stopTime ??= window.wallitor.subscribe('clock', readTime)
+    } else {
+      stopTime?.()
+      stopTime = undefined
+      if (options.followTime === false) readTime(null)
+    }
+    if (visible && options.followTheme !== false) {
+      stopTheme ??= window.wallitor.subscribe('system.theme', readTheme)
+    } else {
+      stopTheme?.()
+      stopTheme = undefined
+      if (options.followTheme === false) readTheme(null)
+    }
+  }
+  window.addEventListener('wallitor:params', ({detail}) => {
+    options = detail ?? {}
+    sync()
+  })
+  document.addEventListener('visibilitychange', sync)
+  window.addEventListener('pagehide', () => {
+    disposed = true
+    document.removeEventListener('visibilitychange', sync)
+    stopTime?.()
+    stopTheme?.()
+  }, {once:true})
   window.addEventListener('wallitor:pause', () => {
     paused = true
+    sync()
     cancelAnimationFrame(frameId)
   })
   window.addEventListener('wallitor:resume', () => {
     if (!paused) return
     paused = false
+    sync()
     last = performance.now()
     frameId = requestAnimationFrame(animate)
   })

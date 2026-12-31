@@ -141,7 +141,33 @@ def check_site(page, base):
                 }
                 return false
             }"""), "The site should send fixtures only on demand"
-        if key == "fishing-village":
+        if key in ("bloom", "gargantua"):
+            assert preview.locator("body").evaluate("""async () => {
+                const strengths = new Set()
+                for (let i = 0; i < 26; i++) {
+                    const beat = window.wallitor.get('audio.beat')
+                    if (beat.status === 'ready') strengths.add(beat.value.bass)
+                    if (strengths.size >= 3) return true
+                    await new Promise(resolve => setTimeout(resolve, 60))
+                }
+                return false
+            }"""), key
+        if key in ("aurora", "autumn-canal"):
+            assert preview.locator("body").evaluate("""async () => {
+                const clock = () => window.wallitor.get('clock').value?.unixMs
+                const first = clock()
+                await new Promise(resolve => setTimeout(resolve, 1250))
+                return Number.isFinite(first) && clock() !== first
+            }"""), key
+        if key == "spring-creek":
+            assert preview.locator("body").evaluate("""async () => {
+                for (let i = 0; i < 20; i++) {
+                    if (school.some(f => f.goalX !== f.homeX || f.goalY !== f.homeY)) return true
+                    await new Promise(resolve => setTimeout(resolve, 50))
+                }
+                return false
+            }"""), "Koi should move away from the simulated icon"
+        if key in ("fishing-village", "gargantua"):
             # Observe the sandbox input after it passes through the real MessagePort.
             canvas = preview.locator("canvas").first
             canvas.evaluate("""el => window.addEventListener("wallitor:cursor", ({detail}) => {

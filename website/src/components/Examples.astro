@@ -37,14 +37,14 @@ const { samples, zh, links } = catalog(lang)
     </div>
     <p class="sample-tip">
       {zh ? (
-        <>点击封面预览动态壁纸。潮汐时钟使用模拟数据。下载后用 Wallitor 导入 HTML 文件，或参考<a href={base + links.html.url}>创作教程</a>修改源码。</>
+        <>点击封面预览。网页使用模拟时间、节拍、图标和主题，不采集系统音频。下载后用 Wallitor 导入 HTML 文件，或参考<a href={base + links.html.url}>创作教程</a>修改源码。</>
       ) : (
-        <>Select a cover to preview the wallpaper. Tide Clock uses simulated data. Import the HTML file into Wallitor or follow the <a href={base + links.html.url}>authoring guide</a> to customize it.</>
+        <>Select a cover to preview a wallpaper. The site simulates time, beats, icons and themes without capturing sound. Import the HTML file into Wallitor or follow the <a href={base + links.html.url}>authoring guide</a> to customize it.</>
       )}
     </p>
     <p class="sample-tip">{zh
-      ? '在「海风渔村」的预览里移动鼠标即可体验视差。在 Wallitor 中，请将鼠标拖尾设为「由壁纸绘制」，保持不透明度和镜头视差大于零。'
-      : 'Move the pointer over Harbor Breeze to try parallax. In Wallitor, set Cursor trail to Drawn by wallpaper and keep opacity and parallax above zero.'}</p>
+      ? '在「海风渔村」和「卡冈图雅」的预览里移动鼠标可以改变视角。在 Wallitor 中，请将鼠标拖尾设为「由壁纸绘制」且不透明度大于零，同时开启镜头视差或指针视角。'
+      : 'Move the pointer over Harbor Breeze or Gargantua to change the view. In Wallitor, set Cursor trail to Drawn by wallpaper with opacity above zero, then enable parallax or Follow pointer.'}</p>
   </div>
 )}
 

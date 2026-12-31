@@ -7,6 +7,15 @@
 <style>
   html,body,canvas{width:100%;height:100%;margin:0;overflow:hidden;background:#010207;display:block}
 </style>
+<script type="application/json" id="wallitor-properties">
+{
+  "followPointer": { "type":"toggle", "label":"指针视角 · Follow pointer", "default":true },
+  "music": { "type":"toggle", "label":"吸积盘律动 · Disk pulse", "default":true }
+}
+</script>
+<script type="application/json" id="wallitor-api">
+{"apiVersion":1,"uses":["audio.beat"]}
+</script>
 </head>
 <body>
 <canvas aria-label="金色吸积盘的光线在黑洞周围弯曲，远方星云缓慢漂移"></canvas>
@@ -23,6 +32,8 @@
     precision highp float;
     uniform vec2 size;
     uniform float time;
+    uniform vec3 view;
+    uniform float pulse;
     uniform sampler2D noiseMap;
     out vec4 pixel;
     const float TAU=6.283185307;
@@ -33,7 +44,8 @@
     // while the angular velocity falls off with the 3/2 power of the radius.
     vec3 gas(float r, float a, float x, float image) {
       if (r < 1.17 || r > 14.) return vec3(0.);
-      float l = log(r);
+      // Disturb the gas texture without changing exposure or the photon ring.
+      float l = log(r) - .012*pulse*sin(3.*a + 2.*r - time*1.7);
       float orbit = a / TAU - time * .034 * pow(1.6/r,1.5);
       vec2 uv=vec2(cos(orbit*TAU)*2.14, l*21.+sin(orbit*TAU)*.8);
       float roll = N(uv*.5 + vec2(.7*sin(orbit*TAU),time*.08))-.5;
@@ -85,10 +97,10 @@
     void main() {
       float scale=min(size.y*.211,size.x*.187);
       vec2 p=(gl_FragCoord.xy-size*vec2(.53,.472))/scale;
-      p=mat2(.989,-.148,.148,.989)*p;
+      p=mat2(view.x,-view.y,view.y,view.x)*p;
       float b=max(length(p),.0001);
       vec2 d=p/b;
-      float c=-d.y*inversesqrt(d.y*d.y+.024);
+      float c=-d.y*inversesqrt(d.y*d.y+view.z);
       float angle=atan(c,d.x*sqrt(1.-c*c));
       vec3 colour=b>1.?sky(p,b):vec3(0.);
 
@@ -168,6 +180,7 @@
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
     const clock=gl.getUniformLocation(disk,'time')
+    const view=gl.getUniformLocation(disk,'view'), wave=gl.getUniformLocation(disk,'pulse')
     function resize(w,h) {
       gl.viewport(0,0,w,h)
       for(const pass of [disk,bloom]){
@@ -187,6 +200,9 @@
         gl.useProgram(disk)
         gl.bindTexture(gl.TEXTURE_2D,noise)
         gl.uniform1f(clock,t)
+        const angle=.14855+.047*roll
+        gl.uniform3f(view,Math.cos(angle),Math.sin(angle),.024*(1+.2*pitch)**2)
+        gl.uniform1f(wave,pulse)
         gl.drawArrays(gl.TRIANGLES,0,3)
         gl.bindFramebuffer(gl.FRAMEBUFFER,null)
         gl.useProgram(bloom)
@@ -266,24 +282,34 @@
       bg.restore()
     }
     function draw(time) {
-      ctx.drawImage(base,0,0)
       ctx.save()
       ctx.translate(cx,cy)
+      // Turn the cached image and the animated knots together. Keep a
+      // narrow overscan so no corner is exposed as the camera rolls.
+      const aspect=Math.max(w/h,h/w)
+      const turn=.047*roll*Math.min(1,2/aspect)
+      const zoom=1+Math.abs(turn)*aspect*1.14
+      ctx.rotate(-turn)
+      ctx.scale(zoom,zoom)
+      ctx.drawImage(base,-cx,-cy)
       ctx.rotate(-.148)
       ctx.scale(scale,-scale)
       ctx.lineCap='round'
       ctx.globalCompositeOperation='lighter'
       ctx.strokeStyle='#ffb552'
+      const inclination=.155*(1+.2*pitch)
+      const tilt=Math.sqrt(1-inclination*inclination)
       for(const {a,r,trail,strength} of knots) {
         const phase=a-time*.214*Math.pow(1.6/r,1.5)
+        const radius=pulse ? r*(1+.012*pulse*Math.sin(3*phase+2*r-time*1.7)) : r
         ctx.globalAlpha=(.02+.19*strength)*Math.min(1,2/r)
         ctx.lineWidth=(.45+strength*1.04)/scale
         ctx.beginPath()
         for(let j=0;j<4;j++) {
           const t=phase+j*trail/3
-          const x=Math.cos(t), z=Math.sin(t)*.9882, y=-z*.155
+          const x=Math.cos(t), z=Math.sin(t)*tilt, y=-z*inclination
           const d=Math.sqrt(x*x+y*y)
-          const b=Math.sqrt(r*r*d*d+.344*r*(1-z)*(1-z))
+          const b=Math.sqrt(radius*radius*d*d+.344*radius*(1-z)*(1-z))
           ctx.lineTo(b*x/d,b*y/d)
         }
         ctx.stroke()
@@ -322,18 +348,61 @@
     fallback()
   }
   let last=-100, seconds=0, paused=false, frame
-  let dirty=false
+  let dirty=false, disposed=false, configured=false
+  let music=true, followPointer=true, stopMusic
+  let target=0, pulse=0, x=0, y=0, pitch=0, roll=0
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
+  function point({detail}) {
+    const valid=detail && detail.x>=0 && detail.x<=1 && detail.y>=0 && detail.y<=1
+    x=valid ? detail.x*2-1 : 0
+    y=valid ? 1-detail.y*2 : 0
+  }
+  function syncPlayback() {
+    cancelAnimationFrame(frame)
+    const visible=!disposed && !paused && !document.hidden
+    const motion=visible && configured && !reduced.matches
+    if(motion && followPointer) {
+      // The host forwards local coordinates only in authorized custom mode.
+      window.addEventListener('wallitor:cursor',point)
+    } else {
+      window.removeEventListener('wallitor:cursor',point)
+      x=y=roll=pitch=0
+    }
+    if(motion && music && window.wallitor?.apiVersion===1) {
+      stopMusic ??= window.wallitor.subscribe('audio.beat',({status,value})=>{
+        if(status==='ready')target=Math.min(1,1.4*value.strength+.32*value.bass)
+        else target=pulse=0
+      })
+    } else {
+      stopMusic?.()
+      stopMusic=undefined
+      target=pulse=0
+    }
+    if(visible)frame=requestAnimationFrame(animate)
+  }
   window.addEventListener('resize',()=>{dirty=true})
+  window.addEventListener('wallitor:params',({detail})=>{
+    configured=true
+    music=detail?.music!==false
+    followPointer=detail?.followPointer!==false
+    syncPlayback()
+  })
   window.addEventListener('wallitor:pause',()=>{
     paused=true
-    cancelAnimationFrame(frame)
+    syncPlayback()
   })
   window.addEventListener('wallitor:resume',()=>{
     if(!paused) return
     paused=false
     last=performance.now()
-    frame=requestAnimationFrame(animate)
+    syncPlayback()
   })
+  document.addEventListener('visibilitychange',syncPlayback)
+  reduced.addEventListener('change',syncPlayback)
+  window.addEventListener('pagehide',()=>{
+    disposed=true
+    syncPlayback()
+  },{once:true})
   function animate(now) {
     if(paused) return
     if(dirty) {
@@ -342,13 +411,18 @@
       last=now-50
     }
     if (now-last>=1000/(effect.software?18:24)-1) {
-      seconds+=Math.min((now-last)*.001,.08)
+      const dt=Math.min((now-last)*.001,.08)
+      seconds+=dt
+      const ease=1-Math.exp(-dt*6)
+      roll+=(x-roll)*ease
+      pitch+=(y-pitch)*ease
+      pulse+=(target-pulse)*(1-Math.exp(-dt*(target>pulse ? 19 : 4.7)))
       last=now
       effect.draw(seconds)
     }
     frame=requestAnimationFrame(animate)
   }
-  frame=requestAnimationFrame(animate)
+  syncPlayback()
 })()
 </script>
 </body>
