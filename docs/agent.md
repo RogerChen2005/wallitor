@@ -8,7 +8,7 @@ Wallitor 的图形界面和命令行共用 `wallitor-gui.exe`。无参数时打�
 
 ## 只读 HTML 壁纸 API / Read-only HTML API
 
-1.4.0 的 [API 文档](html-api-cn.md)提供完整时钟示例、数据键表和状态说明。[接口清单](../skills/wallitor/schema.json)列出键名、类型和采样间隔。`clock`、`params`、`playback`、`playback.reason` 和 `playback.fps` 无需声明。只把实际需要的可选键写进入口 HTML 的 `wallitor-api`。例如，跟随系统主题只需声明一项。
+[API 文档](html-api-cn.md)提供完整时钟示例、数据键表和状态说明。[接口清单](../skills/wallitor/schema.json)列出键名、类型和采样间隔。`clock`、`params`、`playback`、`playback.reason`、`playback.fps` 和 1.4.1 新增的 `playback.viewport` 无需声明。只把实际需要的可选键写进入口 HTML 的 `wallitor-api`。例如，跟随系统主题只需声明一项。
 
 ```html
 <script type="application/json" id="wallitor-api">
@@ -101,7 +101,7 @@ $wallpaper
 
 修改源文件后，用 `update` 更新原条目。它保留 ID、名称、收藏、标签、逻辑文件夹、自定义封面和仍符合新声明的参数。更换视频会清除旧视频的自动封面。若要切换播放内容，再显式调用 `apply`。目标 ID 直接取自 `displays` 的 `targets`，省略 `--display` 会沿用当前选中目标。应用壁纸会停止冲突的轮换队列。
 
-从 1.3.4 开始，成功替换 HTML 文件或项目会关闭自绘拖尾、由壁纸避让和跨屏联动，并通知旧播放器停止向页面提供这些数据。用户可在审阅新代码后自行重新开启。若 `warning` 提示旧播放器已停止，需重新应用才能继续播放。若无法确认撤权，请退出 Wallitor 停止共享。两种情况下都已写入新内容，无需重复更新。
+从 1.3.4 开始，成功替换 HTML 文件或项目会关闭自绘拖尾、由壁纸避让和跨屏联动，并通知旧播放器停止向页面提供这些数据。从 1.4.1 起也会重置独立的指针位置授权。用户可在审阅新代码后自行重新开启。若 `warning` 提示旧播放器已停止，需重新应用才能继续播放。若无法确认撤权，请退出 Wallitor 停止共享。两种情况下都已写入新内容，无需重复更新。
 
 **视频**会分段读取文件。在任一显示器上仍然播放或暂停时，`update` 会拒绝替换它。请先在对应显示器上停止播放或切换到其他壁纸。启动恢复、切换或轮换进行中如提示忙碌，等操作结束后再试。单文件或目录 HTML 会在载入时保留内存副本，更新后会在下次应用时显示新内容。
 
@@ -174,7 +174,8 @@ Stop the video on every display before updating. Paused video players can still 
 
 用户在 **个性化** 中分别授权鼠标坐标、图标占用区域和跨屏信息。`wallitor-properties` 只能声明壁纸参数。请让页面在未授权或没有事件时也能正常绘制。
 
-- 自绘拖尾使用 `wallitor:cursor`。由壁纸避让和跨屏联动使用 `wallitor:layout`，收到 `null` 时清除旧数据。图标区域已换算为本地坐标，跨屏场景才需要按 `viewport` 投影。见[事件与代码示例](personalization.md#html-runtime-api)。
+- 从 1.4.1 起，订阅 [`playback.viewport`](html-api-cn.md#只绘制可见区域) 获取播放器物理像素宽高和缩放后的可见区域。按输出尺寸分配画布，不要再乘设备像素比或壁纸缩放倍数。
+- 视差等交互建议订阅 `cursor`，由用户在 **个性化 → 允许壁纸读取指针位置** 中授权。无需打开拖尾。自绘拖尾使用 `wallitor:cursor`。由壁纸避让和跨屏联动使用 `wallitor:layout`，收到 `null` 时清除旧数据。图标区域已换算为本地坐标，跨屏场景才需要按 `viewport` 投影。见[事件与代码示例](personalization.md#html-runtime-api)。
 - `preview.py` 不提供真实桌面数据，多个 `--size` 只测试各自的构图。可用应用内的动态预览测试模拟图标。验证跨屏效果时，由用户开启 **跨屏联动** 并通过 **多屏同图** 应用到实际屏幕。
 
 单文件 HTML 或 HTM 使用 UTF-8 编码，最大 20 MiB。选择单文件时，将 CSS 和脚本内联，嵌入图片、字体等资源。目录项目可引用本地资源。两种页面都在沙盒中执行，无法依赖外部请求或应用接口。仅导入可信内容。
@@ -211,6 +212,6 @@ if ($LASTEXITCODE -ne 0 -or !$saved.ok) { throw $saved.error }
 & $exe validate $bundle | ConvertFrom-Json
 ```
 
-`.wallitor` 打包一份媒体或整个 HTML 项目、可选自定义封面、名称、描述、标签和个性化选项。包不含本机授权记录。导入会创建新 ID，默认开启 HTML 入口声明的 v1 可选数据。自绘拖尾、由壁纸避让和跨屏联动仍需手动开启。自动生成的视频封面、个人收藏、文件夹、队列、屏幕布局和本地路径不写入包。视频上限为 2 GiB，单文件 HTML 和封面各 20 MiB。发布前请检查媒体、目录资源、封面和文字本身是否含敏感信息。
+`.wallitor` 打包一份媒体或整个 HTML 项目、可选自定义封面、名称、描述、标签和个性化选项。包不含本机授权记录。导入会创建新 ID，默认开启 HTML 入口声明的 v1 可选数据。指针位置、自绘拖尾、由壁纸避让和跨屏联动仍需手动开启。自动生成的视频封面、个人收藏、文件夹、队列、屏幕布局和本地路径不写入包。视频上限为 2 GiB，单文件 HTML 和封面各 20 MiB。发布前请检查媒体、目录资源、封面和文字本身是否含敏感信息。
 
 The [package format](wallpaper-package.md) uses version 1 for single HTML files and videos, version 2 for directories with `project/index.html` and relative assets. The importer checks media and options before publishing a new library entry. The supported video extensions are MP4, WebM, MKV, TS and FLV. Playback depends on local codec support. Import only trusted HTML because it runs JavaScript when displayed.

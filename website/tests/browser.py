@@ -117,6 +117,30 @@ def check_site(page, base):
         assert preview.locator("script[src]").count() == 0, key
         assert preview.locator("script[data-fps]").get_attribute("data-channels") == registry, key
         assert page.locator(".scene-note").text_content()
+        if key == "bloom":
+            # A live preview follows the iframe, including resizes. The SDK's
+            # fixed 1280x720 demo would overdraw this small mobile preview.
+            body = preview.locator("body")
+            body.evaluate("""() => {
+                window.stopViewportTest = window.wallitor.subscribe('playback.viewport', ({ value }) => {
+                    window.testViewport = value
+                })
+            }""")
+            for width in (390, 820):
+                page.set_viewport_size({"width": width, "height": 844})
+                assert body.evaluate("""async () => {
+                    for (let i = 0; i < 30; i++) {
+                        await new Promise(resolve => setTimeout(resolve, 40))
+                        const v = window.testViewport
+                        if (!v || v.scaleFactor !== devicePixelRatio || v.zoom !== 1) continue
+                        const r = v.visibleRect
+                        if (r.x || r.y || r.width !== 1 || r.height !== 1) continue
+                        if (Math.abs(v.width - innerWidth * devicePixelRatio) <= 1 &&
+                            Math.abs(v.height - innerHeight * devicePixelRatio) <= 1) return true
+                    }
+                    return false
+                }"""), (key, width)
+            body.evaluate("() => window.stopViewportTest()")
         if key == "tide-clock":
             # Poll the preview's existing subscription. Never ask the browser for audio.
             samples = preview.locator("body").evaluate("""async () => {
@@ -170,15 +194,20 @@ def check_site(page, base):
         if key in ("fishing-village", "gargantua"):
             # Observe the sandbox input after it passes through the real MessagePort.
             canvas = preview.locator("canvas").first
-            canvas.evaluate("""el => window.addEventListener("wallitor:cursor", ({detail}) => {
-                el.dataset.pointer = detail ? [detail.x,detail.y].map(v => v.toFixed(2)).join() : "away"
-            })""")
+            canvas.evaluate("""el => {
+                window.stopPointerTest = window.wallitor.subscribe('cursor', ({status, value}) => {
+                    if (status === 'ready')
+                        el.dataset.pointer = value ? [value.x, value.y].map(v => v.toFixed(2)).join() : 'away'
+                })
+            }""")
+            preview.locator('canvas[data-pointer]').wait_for()
             box = page.locator(".stage").bounding_box()
             for x, y in [(0.15, 0.25), (0.85, 0.75)]:
                 page.mouse.move(box["x"] + x * box["width"], box["y"] + y * box["height"])
                 preview.locator(f'canvas[data-pointer="{x:.2f},{y:.2f}"]').wait_for()
             page.mouse.move(box["x"] + 20, box["y"] - 10)
             preview.locator('canvas[data-pointer="away"]').wait_for()
+            canvas.evaluate("() => window.stopPointerTest()")
         page.locator("#preview [data-motion]").click()
         assert page.locator("#preview [data-paused]").count() == 1
         if key == "tide-clock":

@@ -8,11 +8,18 @@ export interface TrailOptions {
   count: number
 }
 
+// Previously, enabling a visible custom trail was the only pointer grant.
+// It still grants access while in use, without persisting a new permission.
+export function drawsCustomTrail(trail: TrailOptions) {
+  return trail.kind === 'custom' && trail.opacity > 0
+}
+
 export type WallpaperParams = Record<string, number | string | boolean>
 
 export interface Personalization {
   icon_mode?: 'off' | 'dim' | 'custom'
   sync_displays?: boolean
+  pointer?: boolean
   volume?: number
   speed?: number
   fit?: 'cover' | 'contain' | 'fill' | 'none'
@@ -57,6 +64,7 @@ export function normalizePersonalization(input?: Personalization): Required<Pers
     icon_mode:
       input?.icon_mode === 'custom' || input?.icon_mode === 'dim' ? input.icon_mode : 'off',
     sync_displays: input?.sync_displays === true,
+    pointer: input?.pointer === true,
     volume: clamp(volume, 0, 100, 100),
     speed: clamp(speed, 0.25, 4, 1),
     fit: fit === 'contain' || fit === 'fill' || fit === 'none' ? fit : 'cover',

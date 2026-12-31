@@ -398,7 +398,7 @@ mod tests {
         assert!(state.access == Access::Retired && state.permissions.granted.is_empty());
     }
     #[test]
-    fn failed_settings_write_does_not_authorize_custom_trails() {
+    fn failed_settings_write_does_not_authorize_pointer_or_custom_trails() {
         let _guard = wallpaper::writer();
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("123");
@@ -411,6 +411,7 @@ mod tests {
         let before = wallpaper::read_options(root.path(), "123", "index.html").unwrap();
         let mut after = before.clone();
         after.insert("trail".into(), json!({"kind":"custom"}));
+        after.insert("pointer".into(), json!(true));
         let save =
             |result| save_legacy(root.path(), "123", "index.html", &before, &after, || result);
         let current = || {

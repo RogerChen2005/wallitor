@@ -12,6 +12,7 @@ export interface WallitorChannels {
   readonly playback: Readonly<{ paused: boolean }>
   readonly 'playback.reason': 'playing' | 'manual' | 'fullscreen' | 'maximized' | 'battery' | 'unknown'
   readonly 'playback.fps': Readonly<{ target: number, actual: number | null }>
+  readonly 'playback.viewport': Readonly<{ width: number, height: number, scaleFactor: number, zoom: number, visibleRect: Rect }>
   readonly layout: Readonly<{ viewport: Rect, timeOrigin: number, occupiedAreas: readonly Rect[] }>
   readonly cursor: Readonly<{ x: number, y: number }> | null
   readonly trail: Readonly<{ kind: 'custom', color: string, duration: number, opacity: number, count: number }>

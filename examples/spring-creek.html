@@ -787,6 +787,7 @@ const school = [[255,241,-1,0],[267,250,-1,2],[340,191,1,5],[195,266,1,10]]
 
 // Icons are relative to this display's viewport. The pixel canvas extends
 // outside it, and its drawing origin is shifted by the left bank extension.
+let visible={x:0,y:0,width:1,height:1}
 function planSwims(icons) {
   for(const fish of school) {
     fish.goalX=fish.homeX
@@ -798,6 +799,8 @@ function planSwims(icons) {
   const sx=canvas.width/rect.width,sy=canvas.height/rect.height
   const x0=left-rect.left*sx,y0=-rect.top*sy
   const w=innerWidth*sx,h=innerHeight*sy
+  const minX=x0+visible.x*w, maxX=minX+visible.width*w
+  const minY=y0+visible.y*h, maxY=minY+visible.height*h
   // Include the full swimming arc, tail and shadow. Evaluate obstacles
   // only when the icon layout or viewport changes, never per frame.
   const areas=icons.map(({x,y,width,height})=>({
@@ -806,17 +809,17 @@ function planSwims(icons) {
   }))
   for(const fish of school) {
     const {homeX:u,homeY:v}=fish
-    if(u<x0||u>x0+w||v<y0||v>y0+h)continue
+    if(u<minX||u>maxX||v<minY||v>maxY)continue
     const near=areas.filter(a=>a.x2>=u-60&&a.x1<=u+60&&a.y2>=v-28&&a.y1<=v+28)
     const blocked=(x,y)=>near.some(a=>x>=a.x1&&x<=a.x2&&y>=a.y1&&y<=a.y2)
     if(!blocked(u,v))continue
     // Find the closest open patch in this pool, clear of both banks, the
     // pier and the other koi. A fully covered pool keeps its original path.
     let best=Infinity
-    const top=max(v-28,175,Math.ceil(y0+9)),bottom=min(v+28,height-10,y0+h-9)
+    const top=max(v-28,175,Math.ceil(minY+9)),bottom=min(v+28,height-10,maxY-9)
     for(let y=top;y<=bottom;y++) {
-      const start=max(u-60,L[y-9]+21,L[y+9]+21,Math.ceil(x0+21),y<218?253:0)
-      const end=min(u+60,R[y-9]-21,R[y+9]-21,x0+w-21)
+      const start=max(u-60,L[y-9]+21,L[y+9]+21,Math.ceil(minX+21),y<218?253:0)
+      const end=min(u+60,R[y-9]-21,R[y+9]-21,maxX-21)
       for(let x=start;x<=end;x++) {
         const distance=(x-u)**2+2*(y-v)**2
         if(distance>=best||blocked(x,y))continue
@@ -830,17 +833,24 @@ function planSwims(icons) {
 }
 
 if(window.wallitor?.apiVersion===1) {
-  let enabled=false,paused=false,unsubscribe,icons=[]
+  let enabled=false,paused=false,unsubscribe,stopViewport,icons=[]
   function layout(){planSwims(icons)}
   function release(){
     unsubscribe?.()
     unsubscribe=undefined
+    stopViewport?.()
+    stopViewport=undefined
     icons=[]
     layout()
   }
   function sync() {
     if(!enabled||paused||document.hidden)return release()
     if(unsubscribe)return
+    // Preserve the authored 768×288 pixel grid. Only the visible part of
+    // the river can be a destination for a fish avoiding a desktop icon.
+    if(window.wallitor.get)stopViewport=window.wallitor.subscribe('playback.viewport',({status,value})=>{
+      if(status==='ready'){visible=value.visibleRect;layout()}
+    })
     unsubscribe=window.wallitor.subscribe('desktop.icons',({status,value})=>{
       icons=status==='ready'&&Array.isArray(value)?value:[]
       layout()

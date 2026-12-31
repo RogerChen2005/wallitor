@@ -19,6 +19,8 @@ pub(super) fn demo(name: &str, frame: u64) -> Value {
             ready(json!({"strength":if phase == 0 {0.4} else {0.0},"bass":f64::from(bass)/100.0}))
         }
         "playback.fps" => ready(json!({"target":30,"actual":30})),
+        "playback.viewport" => ready(json!({"width":1280,"height":720,"scaleFactor":1.0,
+            "zoom":1.0,"visibleRect":{"x":0.0,"y":0.0,"width":1.0,"height":1.0}})),
         "system.theme" => ready("dark"),
         "system.language" => ready("zh-CN"),
         "system.power" => ready(json!({"source":"battery","battery":0.76})),

@@ -2,7 +2,7 @@
 
 [简体中文](html-api-cn.md) · [TypeScript declarations](../skills/wallitor/wallitor.d.ts) · [Channel list](../skills/wallitor/schema.json) · [HTML projects and events](personalization.md#html-runtime-api)
 
-Wallitor 1.4.0 exposes a read-only API through `window.wallitor` in local HTML wallpapers. Read immutable snapshots of playback and system data from Rust without installing a library or connecting to the network.
+Since Wallitor 1.4.0, local HTML wallpapers can read immutable snapshots of playback and system data from Rust through `window.wallitor`. Version 1.4.1 adds the visible drawing area and a separate pointer setting. The API needs no library or network connection.
 
 ## Try a clock
 
@@ -93,9 +93,48 @@ Use `get` for a one-time read and `subscribe` when you need the result as soon a
 | `playback` | `{ paused }`, a boolean flag. Remains ready on pause. | On state changes |
 | `playback.reason` | One of `playing`, `manual`, `fullscreen`, `maximized`, `battery` or `unknown`. No window titles or app names. | On reason changes |
 | `playback.fps` | `{ target, actual }`. The frame cap `target` is `0` (unlimited), `15`, `24`, `30` or `60` FPS. `actual` is the measured frame rate or `null`. | Every second |
+| `playback.viewport` | (1.4.1+) `{ width, height, scaleFactor, zoom, visibleRect }`, the physical output and visible part of this scene | On load, resize, DPI, zoom or anchor changes |
 | `params` | Object mapping control names to saved values merged with defaults. Use `wallitor:params` for unsaved preview changes. | On load and saved changes |
 
 Subscribe to `playback.fps` to measure `actual`. It counts frames with sandboxed `requestAnimationFrame` callbacks per second. The result is `null` during the first measurement interval, when no frames ran or while paused. It does not measure GPU presentation.
+
+### Render the visible area
+
+In 1.4.1 and later, `window.wallitor.get('playback.viewport')` requests one snapshot. Subscribe to track changes without polling. Rust reads the physical client size of this player. The app preview uses the preview frame's size. No monitor name or global position is exposed. Leave this basic key out of `uses`.
+
+- `width` and `height` are the final pixel dimensions. Use them directly for a full-resolution canvas. Multiplying by `devicePixelRatio` or `zoom` again would allocate extra pixels.
+- `scaleFactor` reports the display scale, such as `1.5` at 150%. `zoom` is Wallitor's separate wallpaper magnification.
+- `visibleRect` gives the visible part of the unzoomed local scene in normalized coordinates from the top left. At 2× centered zoom on a 4K player, the output remains 3840 × 2160 and the rectangle is `{ x: 0.25, y: 0.25, width: 0.5, height: 0.5 }`. The separate `layout.viewport` maps a display into a multi-screen scene.
+
+The player still applies the CSS transform to the iframe. To render just the visible area, position the canvas inside that rectangle and map scene coordinates into the pixel buffer. This example draws a blue bar centered in the original scene. Put it after a `<canvas></canvas>` element.
+
+```js
+const canvas = document.querySelector('canvas')
+const ctx = canvas.getContext('2d')
+if (window.wallitor?.apiVersion === 1) {
+  const stop = window.wallitor.subscribe('playback.viewport', ({ status, value }) => {
+    if (status !== 'ready') return
+    const { width, height, visibleRect: v } = value
+    Object.assign(canvas.style, {
+      position: 'fixed',
+      left: v.x * 100 + '%', top: v.y * 100 + '%',
+      width: v.width * 100 + '%', height: v.height * 100 + '%'
+    })
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
+    const sx = width / v.width
+    const sy = height / v.height
+    ctx.setTransform(sx, 0, 0, sy, -v.x * sx, -v.y * sy)
+    ctx.fillStyle = '#0b1838'
+    ctx.fillRect(v.x, v.y, v.width, v.height)
+    ctx.fillStyle = '#42d6ff'
+    ctx.fillRect(0.49, 0.2, 0.02, 0.6)
+  })
+  window.addEventListener('pagehide', stop, { once: true })
+}
+```
+
+For a WebGL scene, set the GPU viewport to the output pixel size and adjust the camera to the visible rectangle. If the API is missing or the key is `unsupported`, size the full scene using the browser viewport and device pixel ratio. Keep the last frame while paused.
 
 ### Optional
 
@@ -120,7 +159,7 @@ List each key you need in `uses`. A new import enables those keys by default. Du
 
 `bass` averages the lowest three quantized frequency bands. `strength` measures the positive change in `bass` since the previous sample. It starts at `0` and resets after an interruption. Use it to animate pulses. It does not measure beats per minute.
 
-All displays share one audio stream. Wallitor stops capturing for these channels when no wallpaper reads audio. In the development build, beat-only requests analyze just the low frequencies. If any wallpaper requests the full spectrum, beat readers reuse the same transform. For a pulse effect, subscribing to `audio.beat` alone is sufficient.
+All displays share one audio stream. Wallitor stops capturing for these channels when no wallpaper reads audio. Starting in 1.4.1, beat-only requests analyze just the low frequencies. If any wallpaper requests the full spectrum, beat readers reuse the same transform. For a pulse effect, subscribing to `audio.beat` alone is sufficient.
 
 To display a meter, add `"audio.spectrum"` to the existing `uses` array. Run this in a separate script after the body has started.
 
@@ -136,7 +175,7 @@ if (window.wallitor?.apiVersion === 1) {
 }
 ```
 
-**Coordinates.** `display.workArea` gives the part of the current monitor’s work area visible in this player. Use it to keep a clock clear of the taskbar. Both the work area and `desktop.icons` use local canvas coordinates from 0 to 1, even across displays. The player accounts for zoom and anchor. From the top left, multiply `x` and `width` by the canvas width and `y` and `height` by its height.
+**Coordinates.** Use `display.workArea` to keep a clock clear of the taskbar. The player clips the work area and `desktop.icons` to the current view and accounts for zoom and anchor. Both use normalized local scene coordinates from the top left, just like `cursor`. With the canvas transform above, draw directly in those coordinates. For a full-scene buffer, multiply horizontal coordinates by its width and vertical coordinates by its height.
 
 **Icons.** The rectangles describe grid cells, which can reveal layout habits. They carry no names, paths, images or stable IDs. Avoid relying on order. A successful read with no visible icons returns `[]`. An inaccessible desktop or more than 512 items can yield `unavailable`.
 
@@ -148,11 +187,27 @@ On the first read after an upgrade, Rust binds existing custom trail, icon avoid
 
 | Key | Ready value | When available |
 | --- | --- | --- |
-| `trail` | `{ kind: 'custom', color, duration, opacity, count }`. Color is `#RRGGBB`, duration is in ms and opacity is a percentage. | **Drawn by wallpaper**, on changes |
-| `cursor` | Normalized local `{ x, y }` or `null` when outside the player | **Drawn by wallpaper** with nonzero opacity, up to about 30 Hz |
+| `trail` | `{ kind: 'custom', color, duration, opacity, count }`. Color is `#RRGGBB`, duration is in ms and opacity is a percentage. | **Drawn by wallpaper** with nonzero opacity, on changes |
+| `cursor` | Normalized local `{ x, y }` or `null` when outside this wallpaper or over another window | **Allow wallpaper to read pointer position** (1.4.1+) or **Drawn by wallpaper** with nonzero opacity, up to about 30 Hz |
 | `layout` | `{ viewport, timeOrigin, occupiedAreas }` | **Adapt scene** or **Sync displays**, about every 2 s |
 
 **Adapt scene** supplies merged local rectangles in `occupiedAreas`. Otherwise this array is empty. **Dim behind icons** alone never enables this channel. **Sync displays** supplies a normalized scene rectangle in `viewport` and a shared Unix start time in milliseconds in `timeOrigin`. Without sync, the viewport covers the full scene and the origin is `0`. See [layout examples](personalization.md#layout-events).
+
+### Pointer interaction without a trail
+
+For parallax, subscribe to `cursor` and enable **Personalize → Allow wallpaper to read pointer position**. This opt-in is off by default, including after an upgrade. It works with trails off, with a built-in trail, or at zero opacity. Use automatic motion in your animation loop whenever `pointer` below is `null`.
+
+```js
+let pointer = null
+if (window.wallitor?.apiVersion === 1) {
+  const stop = window.wallitor.subscribe('cursor', ({ status, value }) => {
+    pointer = status === 'ready' ? value : null
+  })
+  window.addEventListener('pagehide', stop, { once: true })
+}
+```
+
+The older `wallitor:cursor` event remains reserved for custom trails. To stop sharing positions, change the trail style or set opacity to zero, then check that the independent switch is off. Built-in trails alone never grant the page access. The player shares desktop samples across readers and sends no clicks or keystrokes.
 
 ## Permissions and privacy
 
@@ -166,7 +221,7 @@ On the first read after an upgrade, Rust binds existing custom trail, icon avoid
 | Environment | What the page receives |
 | --- | --- |
 | Desktop playback | Rust snapshots subject to the user's choices, pause state and device availability |
-| In-app live preview | Rust-generated simulation for the declared optional keys, including animated sample audio and a simulated clock |
+| In-app live preview | Simulated clock, sample audio and declared optional data. The viewport fits the preview frame. Pointer input stays inside it. |
 | [Agent preview](agent.md) | A fixed set of Rust-generated example snapshots. It can include undeclared channels. Use it to check rendering. |
 | Standalone browser or older Wallitor | `window.wallitor` may be absent. Provide a static background or placeholder. |
 

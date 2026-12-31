@@ -8,6 +8,7 @@ export const channelList = schema.channels
   .map(({ key, periodMs }) => key + ':' + periodMs)
   .join(',')
 export type Metrics = { reason: string; target: number; actual: number | null }
+type View = () => { frame: HTMLIFrameElement; zoom: number; x: number; y: number }
 
 export type Snapshots = Record<string, { status: string; value: unknown }>
 interface Batch {
@@ -47,6 +48,9 @@ export class WallpaperApi {
   private active = false
   private needsRefresh = true
   private metrics?: () => Metrics
+  private view?: View
+  private stopObserving?: () => void
+  private viewportDirty = false
 
   constructor(private readonly session: string) {}
 
@@ -54,12 +58,14 @@ export class WallpaperApi {
     deliver: Deliver,
     paused: boolean,
     replace?: () => Promise<void>,
-    metrics?: () => Metrics
+    metrics?: () => Metrics,
+    view?: View
   ) {
     if (this.closed || this.deliver) return
     this.deliver = deliver
     this.paused = paused
     this.metrics = metrics
+    this.view = view
     // Install the invalidation listener before the first protected sample.
     try {
       const unlisten = await listen<string>(
@@ -86,6 +92,7 @@ export class WallpaperApi {
     const next = new Set(watch)
     const same = next.size === this.watch.size && [...next].every((key) => this.watch.has(key))
     this.watch = next
+    this.observeViewport()
     for (const key of next) this.once.delete(key)
     const before = this.once.size
     for (const key of once) if (!next.has(key)) this.once.add(key)
@@ -95,11 +102,54 @@ export class WallpaperApi {
     if (this.unlisten && !this.reading) void this.poll(false)
   }
 
+  // Only the host observes the iframe. The child cannot claim a different
+  // monitor, and a paused wallpaper or a one-shot read holds no observer.
+  private observeViewport() {
+    if (
+      !this.view ||
+      !this.unlisten ||
+      this.replacing ||
+      this.paused ||
+      this.closed ||
+      !this.watch.has('playback.viewport')
+    ) {
+      this.stopObserving?.()
+      this.stopObserving = undefined
+      this.viewportDirty = false
+      return
+    }
+    if (this.stopObserving) return
+    const { frame } = this.view()
+    let last = [frame.clientWidth, frame.clientHeight, devicePixelRatio].join()
+    const resize = () => {
+      const next = [frame.clientWidth, frame.clientHeight, devicePixelRatio].join()
+      if (!this.stopObserving || last === next) return
+      last = next
+      this.viewportDirty = this.changed = true
+      clearTimeout(this.timer)
+      if (!this.reading) void this.poll(false)
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(frame)
+    let dpi: MediaQueryList
+    const arm = () => {
+      dpi = matchMedia(`(resolution: ${devicePixelRatio}dppx)`)
+      dpi.addEventListener('change', arm, { once: true })
+      resize()
+    }
+    arm()
+    this.stopObserving = () => {
+      observer.disconnect()
+      dpi.removeEventListener('change', arm)
+    }
+  }
+
   private async invalidate(replace?: () => Promise<void>) {
     // While a fresh document is being built no snapshots may reach it.
     // A second change during this interval is covered by the full refresh.
     if (this.replacing) return
     this.replacing = true
+    this.observeViewport()
     if (replace) {
       this.watch.clear()
       this.once.clear()
@@ -121,6 +171,7 @@ export class WallpaperApi {
     if (this.closed) return
     this.needsRefresh = true
     this.paused = paused
+    this.observeViewport()
     clearTimeout(this.timer)
     this.generation++
     if (this.unlisten && !this.reading) void this.poll(true)
@@ -136,19 +187,40 @@ export class WallpaperApi {
     this.changed = false
     const watch = [...this.watch]
     const once = [...this.once]
+    if (this.viewportDirty) {
+      once.push('playback.viewport')
+      this.viewportDirty = false
+    }
     this.active = watch.length > 0 || once.length > 0
     let delay = 0
     let retry = false
     try {
+      const requested = [...watch, ...once]
+      const metrics =
+        this.metrics && requested.some((key) => key.startsWith('playback.'))
+          ? this.metrics()
+          : undefined
+      if (metrics && !this.desktop && this.view && requested.includes('playback.viewport')) {
+        const { frame, zoom, x, y } = this.view()
+        const scaleFactor = devicePixelRatio
+        Object.assign(metrics, {
+          preview: {
+            width: Math.round(frame.clientWidth * scaleFactor),
+            height: Math.round(frame.clientHeight * scaleFactor),
+            scaleFactor,
+            zoom,
+            x,
+            y
+          }
+        })
+      }
       const batch = await invoke<Batch>('wallpaper_api_snapshot', {
         session: this.session,
         paused: this.paused,
         refresh,
         watch,
         once,
-        ...(this.metrics && [...watch, ...once].some((key) => key.startsWith('playback.'))
-          ? { metrics: this.metrics() }
-          : {})
+        ...(metrics ? { metrics } : {})
       })
       if (generation !== this.generation) return
       const snapshots: Snapshots = {}
@@ -185,6 +257,7 @@ export class WallpaperApi {
   close() {
     if (this.closed) return
     this.closed = true
+    this.observeViewport()
     this.generation++
     clearTimeout(this.timer)
     this.unlisten?.()

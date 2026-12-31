@@ -4,9 +4,15 @@
 
 1.4.0 的[只读 API](html-api-cn.md) 由 Rust 提供数据。新导入 HTML 壁纸时，入口文件声明的可选数据默认开启，页面实际读取或订阅时才采样。例如，在 **添加壁纸 → 内置示例** 中添加「潮汐时钟」，它只声明了其中 6 项，包括系统主题、显示语言、系统负载、电源状态、音频频谱和单个图标位置。选中封面，在 **个性化 → 数据权限** 中关闭不想共享的项。动态预览使用模拟数据，桌面播放时才会收到获准的真实数据。
 
-开关立即生效，无需点 **保存效果**。音频频谱和音频节拍可能反映通话和通知声，单个图标位置可能反映排列习惯。重新开启这三项时需要确认。点 **全部撤销** 会清空旧快照并停止共享可选数据，无法收回页面已经复制的值。自绘拖尾、由壁纸避让和跨屏联动仍需通过各自的开关手动开启。
+开关立即生效，无需点 **保存效果**。音频频谱和音频节拍可能反映通话和通知声，单个图标位置可能反映排列习惯。重新开启这三项时需要确认。点 **全部撤销** 会清空旧快照并停止共享可选数据，无法收回页面已经复制的值。指针位置、自绘拖尾、由壁纸避让和跨屏联动仍需通过各自的开关手动开启。
 
 授权保存在 `%LOCALAPPDATA%\Wallitor\permissions-v1.json`，绑定本地壁纸库、壁纸 ID、入口和实际加载的文件内容。已有壁纸保留原选择，包括全部关闭。授权记录缺失或损坏时，所有可选数据均关闭。CLI `update` 或检测到文件内容变化后，旧授权失效，需核对新内容并手动开启所需权限。**由壁纸避让** 只共享合并区域，与单个图标位置 `desktop.icons` 分开控制。
+
+## 单独开启指针交互
+
+从 1.4.1 起，在 HTML 壁纸的 **个性化** 中开启 **允许壁纸读取指针位置**，再保存效果或应用壁纸。试用新版「海风渔村」时，可在不显示拖尾的情况下使用鼠标视差，也可以同时开启星尘等内置效果。仅选择内置拖尾不会向壁纸提供指针位置。
+
+自绘拖尾不透明度大于零时需要指针位置，界面会显示该开关已开启并锁定。切换拖尾模式或把不透明度调到零，即可恢复独立开关的原值。若希望停止位置共享，还需确认独立开关已关闭。
 
 ## 试用自绘拖尾
 
@@ -68,6 +74,7 @@ resource/
 | `option.volume`、`option.speed` | 视频音量 0–100，速度 0.25–4 倍。静音独立于音量 |
 | `option.fit` | 视频的 `cover`、`contain`、`fill` 或 `none` |
 | `option.zoom`、`option.x`、`option.y` | 缩放 1–3 倍，水平和垂直锚点各 0–100% |
+| `option.pointer` | HTML 专用，单独授权读取指针位置。默认 `false`，关闭时省略此字段。仅修改配置文件无法授权 |
 | `option.trail` | 模式 `off`、`light`、`stars`、`fireflies` 或 HTML 专用的 `custom`。持续时间 100–1500 ms，点数 4–64，不透明度 0–100%，颜色 #RRGGBB |
 | `option.icon_mode` | `off`（默认）、`dim`（播放器压暗）或 `custom`（HTML 自行避让） |
 | `option.sync_displays` | HTML 专用，`true` 开启跨屏联动，默认 `false` |
@@ -80,7 +87,7 @@ resource/
 3. 点 **保存效果**，或带着改动点 **应用**，Pinia 的 `saveStyle` 调用 Rust 的 `set_wallpaper_options`。后端在写锁内按 ID 重新读取配置，确认入口仍与草稿的 `expectedEntry` 一致，再校验参数并用同目录临时文件替换 `config.json`。如果 Agent 已替换源码，旧草稿无法给新页面授权。
 4. 保存成功后，主窗口通过 `wallitor:options` 通知播放同一版本壁纸的播放器。各屏共享视觉参数，保留各自的本次静音选择。页面不用重载即可接收新值。
 
-自绘拖尾、由壁纸避让和跨屏联动都由用户在本机授权，不能通过 `wallitor-properties` 开启。导出时包内不保留这些授权，本机设置不变。导入分享包或用 CLI `update` 替换源码后，需确认新代码可信再重新开启。请勿直接覆盖库内文件。Wallitor 在重新读取文档或检查权限时才会核对内容摘要。
+指针位置、自绘拖尾、由壁纸避让和跨屏联动都由用户在本机授权，不能通过 `wallitor-properties` 开启。导出时包内不保留这些授权，本机设置不变。导入分享包或用 CLI `update` 替换源码后，需确认新代码可信再重新开启。请勿直接覆盖库内文件。Wallitor 在重新读取文档或检查权限时才会核对内容摘要。
 
 ## HTML runtime API
 
@@ -98,7 +105,7 @@ Listen on `window` for these events. The [example script](../skills/wallitor/tem
 | --- | --- |
 | `wallitor:params` | `event.detail` holds the merged HTML parameter values on load and on change. |
 | `wallitor:trail` | In **Drawn by wallpaper** mode the host sends the style object shown above. A null value ends the effect. |
-| `wallitor:cursor` | `{ x, y }` in the range 0–1 relative to the wallpaper, corrected for zoom. A null value clears the trail on leave, pause or disable. |
+| `wallitor:cursor` | For visible custom trails only. `{ x, y }` in the range 0–1 relative to the wallpaper, corrected for zoom. A null value clears the trail on leave, pause or disable. |
 | `wallitor:layout` (1.3.4+) | A snapshot of `{ viewport, timeOrigin, occupiedAreas }` for **Adapt scene** or **Sync displays**. A null value clears the previous snapshot. |
 | `wallitor:pause` and `wallitor:resume` | Suspend your own timers and reset elapsed-time calculations. Wallitor also pauses animation frame callbacks and running CSS animations. |
 
@@ -133,6 +140,8 @@ function sceneSeconds(localSeconds) {
 
 ### Cursor sampling
 
-Desktop sampling is opt-in per wallpaper. One Windows sampler checks whether the pointer is over the desktop, then routes coordinates to the matching player at up to 30 samples per second. The iframe receives positions through a per-document message channel only for custom trails. Presets render in the host. Preview input is confined to the preview rectangle. No click or keyboard events are forwarded to the wallpaper.
+In 1.4.1, enable **Personalize → Allow wallpaper to read pointer position** to use `window.wallitor.subscribe('cursor', callback)` with trails off or with a built-in trail. This independent setting defaults to off. A visible **Drawn by wallpaper** trail also needs positions, so the switch shows as on and is locked until you change the style or set opacity to zero. Then the switch returns to its previous value.
+
+The Windows sampler checks whether the pointer is over the desktop and routes local coordinates to the matching player at up to 30 samples per second. Presets render in the host. The preview uses its own pointer events. Neither clicks nor keystrokes reach the wallpaper. See the [cursor example](html-api.md#pointer-interaction-without-a-trail) and [canvas sizing guide](html-api.md#render-the-visible-area).
 
 The built-in renderer uses a 640 × 384 canvas. One raw RGBA buffer takes 960 KiB. This excludes browser and GPU overhead. A custom script controls its own drawing cost. Limit particle count and resolution, and stop requesting frames once the last particle expires.

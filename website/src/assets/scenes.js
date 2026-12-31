@@ -34,12 +34,40 @@
   const pointerScenes = new Set(['fishing-village', 'gargantua'])
   const beatScenes = new Set(['bloom', 'gargantua'])
   const timeScenes = new Set(['aurora', 'autumn-canal'])
+  const viewportKey = 'playback.viewport'
+  function previewViewport(frame, entry) {
+    const scaleFactor = window.devicePixelRatio || 1
+    const pixels = entry?.devicePixelContentBoxSize?.[0]
+    const bounds = entry?.contentRect ?? frame.getBoundingClientRect()
+    const width = pixels?.inlineSize ?? Math.round(bounds.width * scaleFactor)
+    const height = pixels?.blockSize ?? Math.round(bounds.height * scaleFactor)
+    if (!width || !height) return { status: 'unavailable', value: null }
+    return {
+      status: 'ready',
+      value: { ...window.wallitorDemo[viewportKey].value, width, height, scaleFactor }
+    }
+  }
+  function watchViewport(frame, port) {
+    const observer = new ResizeObserver(([entry]) => {
+      port.postMessage({ type: 'wallitor:api', detail: { [viewportKey]: previewViewport(frame, entry) } })
+    })
+    try {
+      observer.observe(frame, { box: 'device-pixel-content-box' })
+    } catch {
+      observer.observe(frame)
+    }
+    return () => observer.disconnect()
+  }
   function stagePointer(element, port) {
     const control = new AbortController()
     const options = { signal: control.signal, passive: true }
-    const publish = (detail) => port.postMessage({ type: 'wallitor:cursor', detail })
+    let previous = null
+    function publish(value) {
+      if (value?.x === previous?.x && value?.y === previous?.y) return
+      previous = value
+      port.postMessage({ type: 'wallitor:api', detail: { cursor: { status: 'ready', value } } })
+    }
     const reset = () => publish(null)
-    port.postMessage({ type: 'wallitor:trail', detail: { kind: 'custom' } })
     element.addEventListener(
       'pointermove',
       (event) => {
@@ -56,7 +84,6 @@
     return () => {
       control.abort()
       reset()
-      port.postMessage({ type: 'wallitor:trail', detail: null })
     }
   }
 
@@ -114,6 +141,7 @@
     let frame
     let deadline
     const effects = new Map()
+    effects.set(viewportKey, () => watchViewport(frame, port))
     if (pointerScenes.has(id)) effects.set('cursor', () => stagePointer(element, port))
     if (beatScenes.has(id)) effects.set('audio.beat', () => previewAudio(port, 'audio.beat'))
     if (id === 'tide-clock') effects.set('audio.spectrum', () => previewAudio(port, 'audio.spectrum'))
@@ -122,7 +150,7 @@
     let watching = new Set()
     function updateEffect(wait) {
       for (const [key, start] of effects) {
-        if (wait || element !== stage || !watching.has(key)) {
+        if (wait || (element !== stage && key !== viewportKey) || !watching.has(key)) {
           running.get(key)?.()
           running.delete(key)
         } else if (!running.has(key)) running.set(key, start())
@@ -185,11 +213,16 @@
           const requested = new Set([...data.once, ...data.watch.filter((key) => !watching.has(key))])
           watching = new Set(data.watch)
           const detail = Object.fromEntries(
-            [...requested].filter((key) => Object.hasOwn(window.wallitorDemo, key))
+            [...requested].filter((key) => key !== viewportKey && Object.hasOwn(window.wallitorDemo, key))
               .map((key) => [key, window.wallitorDemo[key]])
           )
+          // Subscriptions get their first dimensions directly from ResizeObserver.
+          if (requested.has(viewportKey) && !watching.has(viewportKey))
+            detail[viewportKey] = previewViewport(frame)
+          if (requested.has('cursor') && pointerScenes.has(id) && element === stage)
+            detail.cursor = { status: 'ready', value: null }
           if (Object.keys(detail).length) port.postMessage({ type: 'wallitor:api', detail })
-          updateEffect(scene.paused || !scene.visible || document.hidden)
+          updateEffect(scene.paused || !scene.visible || document.hidden || (element === sky && modal.open))
         }
         scene.update()
       } else if (event.data === 'wallitor:ready' && port) {

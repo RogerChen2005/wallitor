@@ -559,7 +559,7 @@ mod tests {
         );
         let option: Opt = serde_json::from_value(json!({
             "mute":true,"params":{"mode":false},"icon_mode":"custom","sync_displays":true,
-            "trail":{"kind":"custom","opacity":50}
+            "trail":{"kind":"custom","opacity":50},"pointer":true
         }))
         .unwrap();
         set_options(&root, &id, &original.info.entry_point, option.clone()).unwrap();
@@ -582,6 +582,7 @@ mod tests {
         );
         assert!(!current.option.extra.contains_key("icon_mode"));
         assert!(!current.option.extra.contains_key("sync_displays"));
+        assert!(!current.option.extra.contains_key("pointer"));
         assert_ne!(current.info.entry_point, original.info.entry_point);
         assert_eq!(
             html_payload(&root, &id, &original.info.entry_point).unwrap_err(),
@@ -608,6 +609,7 @@ mod tests {
         assert_ne!(standalone.info.entry_point, current.info.entry_point);
         assert!(!standalone.option.extra.contains_key("icon_mode"));
         assert!(!standalone.option.extra.contains_key("sync_displays"));
+        assert!(!standalone.option.extra.contains_key("pointer"));
         assert!(!res.join(generation).exists());
         assert_eq!(fs::read_dir(&res).unwrap().count(), 1);
         assert_eq!(read_media(&root, &id).unwrap(), b"standalone");
@@ -689,9 +691,10 @@ mod tests {
     fn disabled_desktop_options_do_not_add_unknown_keys_for_older_readers() {
         let root = tempfile::tempdir().unwrap();
         super::super::tests::entry(root.path(), "video");
-        let opts =
-            serde_json::from_value(json!({"mute":true,"icon_mode":"off","sync_displays":false}))
-                .unwrap();
+        let opts = serde_json::from_value(json!({
+            "mute":true,"icon_mode":"off","sync_displays":false,"pointer":false
+        }))
+        .unwrap();
         set_options(root.path(), "video", "a.mp4", opts).unwrap();
         assert!(open_entry(root.path(), "video")
             .unwrap()

@@ -73,6 +73,11 @@ export default {
   anchorX: 'Horizontal',
   anchorY: 'Vertical',
   cursorTrail: 'Cursor trail',
+  allowPointer: 'Allow wallpaper to read pointer position',
+  pointerHint:
+    'Shares the relative position over this wallpaper only. Clicks, keystrokes and movement over other windows stay private.',
+  customPointerHint:
+    'Drawn by wallpaper requires pointer access. Select another trail or set opacity to 0% to control access separately.',
   lightTrail: 'Light',
   starsTrail: 'Stardust',
   firefliesTrail: 'Fireflies',
@@ -338,10 +343,10 @@ export default {
   bloomHint: 'Ribbons stretch to the beat. Turn off System accent to choose your own color.',
   gargantua: 'Gargantua',
   gargantuaHint:
-    'The disk pulses to the beat. For pointer control, set Cursor trail to Drawn by wallpaper with opacity above 0%.',
+    'The disk pulses to the beat. Allow the wallpaper to read pointer position to change the viewing angle.',
   harbor: 'Harbor breeze',
   harborHint:
-    'Adjust depth of field and parallax. For pointer tracking, set Cursor trail to Drawn by wallpaper with opacity above 0%.',
+    'Adjust depth of field and parallax. Allow the wallpaper to read pointer position to move the camera.',
   stream: 'Spring fishing',
   streamHint: 'Koi swim around desktop icons using icon positions alone. No pointer data is read.',
   aurora: 'Aurora lake',

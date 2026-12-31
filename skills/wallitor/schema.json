@@ -32,6 +32,12 @@
       "type": "Readonly<{ target: number, actual: number | null }>"
     },
     {
+      "key": "playback.viewport",
+      "periodMs": 0,
+      "scope": "base",
+      "type": "Readonly<{ width: number, height: number, scaleFactor: number, zoom: number, visibleRect: Rect }>"
+    },
+    {
       "key": "layout",
       "periodMs": 2000,
       "scope": "effect",

@@ -132,6 +132,11 @@
         }
       }
     </style>
+    <script type="application/json" id="wallitor-properties">
+      {
+        "eco": { "type": "toggle", "label": "节能渲染 · Energy saver", "default": false }
+      }
+    </script>
     <script type="application/json" id="wallitor-api">
       {
         "apiVersion": 1,
@@ -154,7 +159,7 @@
         <time id="time"
           ><span id="hours">--</span><span id="colon">:</span><span id="minutes">--</span></time
         >
-        <canvas id="spectrum" width="1100" height="160" aria-hidden="true"></canvas>
+        <canvas id="spectrum" aria-hidden="true"></canvas>
         <div id="metrics"></div>
       </div>
     </main>
@@ -332,14 +337,21 @@
           ]
         }
 
+        // Project only the visible part of the film into each drawing surface.
+        function project(ctx, area) {
+          const sx = ctx.canvas.width / area.width
+          const sy = ctx.canvas.height / area.height
+          ctx.setTransform(sx, 0, 0, sy, -area.x * sx, -area.y * sy)
+        }
+
         // A reusable matte cyclorama with broad pools of light and contact shadows.
-        function plate(w, h, dark) {
+        function plate(w, h, area, dark) {
           const canvas = document.createElement('canvas')
-          const s = Math.min(1, 1152 / Math.max(w, h))
+          const s = Math.min(1, 1152 / Math.max(w, h), area.pixelsX / w, area.pixelsY / h)
           canvas.width = Math.max(1, Math.round(w * s))
           canvas.height = Math.max(1, Math.round(h * s))
           const c = canvas.getContext('2d')
-          c.scale(canvas.width / w, canvas.height / h)
+          project(c, area)
           const base = c.createLinearGradient(0, 0, 0, h)
           base.addColorStop(0, dark ? '#101735' : '#fbfdff')
           base.addColorStop(1, dark ? '#080f26' : '#e4efff')
@@ -564,12 +576,14 @@
               )
             return colors.get(color)
           }
+          let crop
           return {
-            prepare(background, w, h, dark) {
+            prepare(background, area, dark) {
+              crop = area
               const { width, height } = gl.canvas
               gl.viewport(0, 0, width, height)
               gl.useProgram(glass)
-              gl.uniform2f(uniform.stage, w, h)
+              gl.uniform2f(uniform.stage, crop.width, crop.height)
               gl.uniform2f(uniform.resolution, width, height)
               gl.uniform1f(uniform.night, dark ? 1 : 0)
               gl.bindTexture(target, image)
@@ -603,7 +617,7 @@
                 for (const [shape, x, y, dims, spin, ink, edge] of layers[i]) {
                   gl.uniform1f(uniform.shape, shape)
                   z -= 0.08
-                  gl.uniform3f(uniform.center, x, y, z)
+                  gl.uniform3f(uniform.center, x - crop.x, y - crop.y, z)
                   gl.uniform3fv(uniform.dims, dims)
                   gl.uniform3fv(uniform.spin, spin)
                   gl.uniform3fv(uniform.ink, rgb(ink))
@@ -618,17 +632,16 @@
         // Offline preview and machines without WebGL use the same composition.
         // Cache the painted studio. Redraw the software fallback only for music.
         function flatRenderer(ctx) {
-          let backing, w, h, night
+          let backing, crop, night
           return {
-            prepare(plate, width, height, dark) {
+            prepare(plate, area, dark) {
               backing = plate
-              w = width
-              h = height
+              crop = area
               night = dark
-              ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0)
+              project(ctx, crop)
             },
             paint(layers) {
-              ctx.drawImage(backing, 0, 0, w, h)
+              ctx.drawImage(backing, crop.x, crop.y, crop.width, crop.height)
               for (const [shape, x, y, [r, b], spin, a, c] of layers.flat()) {
                 ctx.save()
                 ctx.translate(x, y)
@@ -779,9 +792,17 @@
           dial.style.left = best.x * 100 + '%'
           dial.style.top = best.y * 100 + '%'
           dial.style.width = normal * best.s + 'px'
+          // Keep the DOM dial sharp without a large fixed audio canvas in previews.
+          const size = Math.min(4096, normal * best.s * (devicePixelRatio || 1) * zoom)
+          const width = Math.max(1, Math.round(size * 0.55))
+          const height = Math.max(1, Math.round(size * 0.08))
+          if (wave.width !== width || wave.height !== height) {
+            wave.width = width
+            wave.height = height
+            ink.setTransform(width / 550, 0, 0, height / 80, 0, 0)
+          }
         }
         const ink = wave.getContext('2d')
-        ink.scale(2, 2)
         function spectrum() {
           const dark = root.dataset.theme === 'dark'
           const signal = state['audio.spectrum']
@@ -818,6 +839,9 @@
         let canvas = el('studio'),
           renderer,
           gpu = false,
+          eco = false,
+          area,
+          zoom = 1,
           w = 0,
           h = 0
         function software() {
@@ -825,29 +849,60 @@
           canvas.replaceWith(next)
           canvas = next
           gpu = false
+          area = undefined
           renderer = flatRenderer(canvas.getContext('2d'))
           resize()
         }
         function buildStudio() {
-          if (!w || !h || !renderer) return
+          if (!area || !renderer) return
           const dark = root.dataset.theme === 'dark'
-          renderer.prepare(plate(w, h, dark), w, h, dark)
+          renderer.prepare(plate(w, h, area, dark), area, dark)
           renderer.paint(pieces(w, h, phase))
         }
+        const full = { x: 0, y: 0, width: 1, height: 1 }
         function resize() {
           if (!innerWidth || !innerHeight) return
           const scale = Math.min(innerWidth / 1250, innerHeight / 1080)
           w = innerWidth / scale
           h = innerHeight / scale
-          const ratio = Math.min(
-            devicePixelRatio || 1,
-            Math.sqrt((gpu ? 1680000 : 1200000) / (innerWidth * innerHeight))
-          )
-          canvas.width = Math.max(1, Math.round(innerWidth * ratio))
-          canvas.height = Math.max(1, Math.round(innerHeight * ratio))
-          buildStudio()
+          const dpr = devicePixelRatio || 1
+          let width = Math.round(innerWidth * dpr)
+          let height = Math.round(innerHeight * dpr)
+          let visible = full
+          const viewport = state['playback.viewport']
+          // Ignore stale monitor data and the fixed-size offline demo fixture.
+          if (
+            viewport?.visibleRect && viewport.width > 0 && viewport.height > 0 &&
+            Math.abs(viewport.width - width) <= 3 && Math.abs(viewport.height - height) <= 3
+          ) {
+            width = viewport.width
+            height = viewport.height
+            visible = viewport.visibleRect
+          }
+          const budget = !gpu ? 1200000 : eco ? 1680000 : 3840 * 2160
+          const ratio = Math.min(1, 5120 / Math.max(width, height), Math.sqrt(budget / (width * height)))
+          const next = {
+            x: w * visible.x, y: h * visible.y,
+            width: w * visible.width, height: h * visible.height,
+            pixelsX: Math.max(1, Math.round(width * ratio)),
+            pixelsY: Math.max(1, Math.round(height * ratio))
+          }
+          zoom = 1 / visible.width
           arrange()
           spectrum()
+          if (area && Object.keys(next).every(key => next[key] === area[key])) return
+          area = next
+          // The player still scales the iframe. Put the native-sized buffer
+          // inside its visible rectangle to avoid allocating zoom² pixels.
+          Object.assign(canvas.style, {
+            left: visible.x * 100 + '%',
+            top: visible.y * 100 + '%',
+            width: visible.width * 100 + '%',
+            height: visible.height * 100 + '%'
+          })
+          if (canvas.width !== next.pixelsX) canvas.width = next.pixelsX
+          if (canvas.height !== next.pixelsY) canvas.height = next.pixelsY
+          buildStudio()
         }
         function tick(now) {
           request = 0
@@ -890,6 +945,7 @@
           }
           if (snapshot.status === 'paused' || (key !== 'playback' && state[key] === value)) return
           state[key] = value
+          if (key === 'playback.viewport') resize()
           if (key === 'clock' || key === 'system.language') text()
           if (['system.load', 'system.language', 'system.power'].includes(key)) metrics()
           if (key === 'system.theme') {
@@ -923,8 +979,21 @@
           software()
         }
         addEventListener('resize', resize)
+        function watchDensity() {
+          window.matchMedia?.('(resolution: ' + devicePixelRatio + 'dppx)').addEventListener('change', () => {
+            watchDensity()
+            resize()
+          }, { once: true })
+        }
+        watchDensity()
         // System data comes exclusively from Rust. Without the API the artwork stays static.
         if (window.wallitor?.apiVersion !== 1) return
+        addEventListener('wallitor:params', ({ detail }) => {
+          const next = detail?.eco === true
+          if (eco === next) return
+          eco = next
+          resize()
+        })
         const channels = [
           'clock',
           'system.language',
@@ -934,6 +1003,7 @@
           'desktop.icons',
           'playback'
         ]
+        if (window.wallitor.get) channels.push('playback.viewport')
         const listen = (key) => window.wallitor.subscribe(key, (snapshot) => render(key, snapshot))
         let stops = []
         let stopMusic

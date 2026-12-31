@@ -8,7 +8,8 @@
   html,body,canvas { display:block; width:100%; height:100%; margin:0; overflow:hidden; background:#10104b }
 </style>
 <script type="application/json" id="wallitor-properties">
-{
+  {
+    "eco": {"type":"toggle","label":"节能渲染 · Energy saver","default":false},
   "followAccent": { "type":"toggle", "label":"跟随系统强调色 · System accent", "default":true },
   "tint":       { "type":"color", "label":"色彩 · Color", "default":"#3578ff" },
   "music":      { "type":"toggle", "label":"随节拍舒展 · Pulse to music", "default":true },
@@ -25,6 +26,57 @@
 <script>
 (() => {
   'use strict'
+// BEGIN viewport.js
+// Wallitor SDK · embedded in standalone samples by pnpm api:generate.
+// Keep the host's CSS zoom. Allocate only the pixels that make it to screen.
+function outputSize(width, height, dpr, budget = 3840*2160) {
+  const scale = Math.min(dpr || 1, Math.sqrt(budget/Math.max(1,width*height)), 5120/Math.max(1,width,height))
+  return [Math.max(2,Math.round(width*scale)), Math.max(2,Math.round(height*scale))]
+}
+function watchViewport(changed) {
+  let current
+  if (window.wallitor?.get) {
+    let starting = true
+    const stop = window.wallitor.subscribe('playback.viewport', ({status, value}) => {
+      if (status !== 'ready') return
+      const {width, height, zoom, visibleRect} = value
+      const old = current
+      current = value
+      if (old?.width === width && old.height === height && old.zoom === zoom &&
+          old.visibleRect.x === visibleRect.x && old.visibleRect.y === visibleRect.y) return
+      if (!starting) changed()
+    })
+    starting = false
+    window.addEventListener('pagehide', stop, {once:true})
+  }
+  // Standalone files and older hosts can also move across DPI boundaries.
+  function watchDpi() {
+    window.matchMedia?.('(resolution: '+devicePixelRatio+'dppx)').addEventListener('change', () => {
+      watchDpi()
+      changed()
+    }, {once:true})
+  }
+  watchDpi()
+  window.addEventListener('resize', changed)
+  return (canvas, budget = 3840*2160) => {
+    const dpr = devicePixelRatio || 1
+    const w = innerWidth*dpr, h = innerHeight*dpr
+    // Ignore a stale sample during a resize or a fixed offline demo fixture.
+    const fresh = current && Math.abs(current.width-w)<4 && Math.abs(current.height-h)<4
+    const width = fresh ? current.width : Math.max(1, Math.round(w))
+    const height = fresh ? current.height : Math.max(1, Math.round(h))
+    const rect = current?.visibleRect ?? {x:0,y:0,width:1,height:1}
+    if (canvas.style) Object.assign(canvas.style, {
+      position:'absolute', left:rect.x*100+'%', top:rect.y*100+'%',
+      width:rect.width*100+'%', height:rect.height*100+'%'
+    })
+    const size = outputSize(width, height, 1, budget)
+    canvas.width = size[0]
+    canvas.height = size[1]
+    return rect
+  }
+}
+// END viewport.js
 
   // The three twisting stacks from the Wallitor film. Each instance is a
   // continuous sheet. Derive both surface tangents while evaluating its spine.
@@ -138,7 +190,12 @@
   // A soft occupancy mask steers the ribbons away from icon cells. Rebuild the
   // field only on a changed layout or resize, never per icon per animation frame.
   const full = {x:0,y:0,width:1,height:1}
-  let view = full, timeOrigin = 0, sharedTime = 2
+  let view = full, scene = full, crop = full, timeOrigin = 0, sharedTime = 2
+  function projection() {
+    view = { x:scene.x+crop.x*scene.width, y:scene.y+crop.y*scene.height,
+             width:scene.width*crop.width, height:scene.height*crop.height }
+    effect.resize(canvas.width,canvas.height)
+  }
   let cells = [], field = null
   function bendField(w,h) {
     if (!cells.length) return null
@@ -148,7 +205,8 @@
     const height = mask.height = Math.max(8,Math.round(h*scale))
     const ctx = mask.getContext('2d',{willReadFrequently:true})
     const blur = Math.max(1.5,Math.min(width,height)*.043)
-    for (const r of cells) ctx.fillRect(r.x*width,r.y*height,r.width*width,r.height*height)
+    for (const r of cells) ctx.fillRect((r.x-crop.x)*width/crop.width,(r.y-crop.y)*height/crop.height,
+      r.width*width/crop.width,r.height*height/crop.height)
     ctx.filter = 'blur('+blur+'px)'
     ctx.globalCompositeOperation = 'copy'
     ctx.drawImage(mask,0,0)
@@ -206,7 +264,7 @@
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW)
     return {
-      budget: 1440000,
+      budget: 3840*2160,
       rate: 30,
       resize(w, h) {
         gl.viewport(0, 0, w, h)
@@ -280,7 +338,7 @@
     const stops = [[12,4,61],[62,98,232],[23,11,97],[58,40,217],
                    [9,204,255],[113,252,255],[255,56,212],[255,178,241]]
     return {
-      budget: 921600,
+      budget: 1920*1080,
       rate: 20,
       resize(w,h) {
         w /= view.width
@@ -358,6 +416,7 @@
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   let configured = false, disposed = false, accent = null
   let stopAccent, stopMusic, target = 0, pulse = 0
+  const fitOutput = watchViewport(resize)
 
   // A common epoch lets an independently paused monitor rejoin the scene.
   // The standalone animation keeps its original local clock and delta cap.
@@ -378,11 +437,8 @@
     render()
   }
   function resize() {
-    const w = Math.max(innerWidth,1), h = Math.max(innerHeight,1)
-    const ratio = Math.min(devicePixelRatio || 1, Math.sqrt(effect.budget/(w*h)))
-    canvas.width = Math.max(1, Math.round(w*ratio))
-    canvas.height = Math.max(1, Math.round(h*ratio))
-    effect.resize(canvas.width,canvas.height)
+    crop = fitOutput(canvas, options.eco ? (effect.rate===30 ? 1440000 : 921600) : effect.budget)
+    projection()
     layout()
   }
   function fallback() {
@@ -446,7 +502,6 @@
     console.warn(error.message)
     fallback()
   }
-  window.addEventListener('resize',resize)
   const valid = r => r && [r.x,r.y,r.width,r.height].every(Number.isFinite)
     && r.x >= 0 && r.y >= 0 && r.width > 0 && r.height > 0
     && r.x+r.width <= 1.00001 && r.y+r.height <= 1.00001
@@ -456,18 +511,22 @@
     const viewport = epoch && valid(detail.viewport) ? detail.viewport : full
     const areas = detail?.occupiedAreas
     const next = Array.isArray(areas) ? areas.filter(valid) : []
-    const changed = !same(view,viewport)
+    const changed = !same(scene,viewport)
     const moved = next.length !== cells.length || !next.every((r,i) => same(r,cells[i]))
     if (!changed && !moved && timeOrigin === epoch) return
-    view = viewport
+    scene = viewport
     timeOrigin = epoch
-    if (changed) effect.resize(canvas.width,canvas.height)
+    if (changed) projection()
     if (moved) {
       cells = next
       layout()
     } else render()
   }
   window.addEventListener('wallitor:params',({detail}) => {
+    if (!!options.eco !== (detail?.eco === true)) {
+      options.eco = detail?.eco === true
+      resize()
+    }
     configured = true
     options.followAccent = detail?.followAccent !== false
     options.music = detail?.music !== false

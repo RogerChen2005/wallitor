@@ -12,7 +12,7 @@ A `.wallitor` file carries a wallpaper, its custom cover and saved effects. Each
 | --- | --- |
 | Media, project assets, custom cover | Cached video thumbnails |
 | Name, description, tags | Favorites, library folders, rotation queues, display layout |
-| Compatible saved settings, built-in trails, dimming behind icons | Permission for custom trails, icon avoidance and display sync |
+| Compatible saved settings, built-in trails, dimming behind icons | Permission for pointer position, custom trails, icon avoidance and display sync |
 
 In 1.4.0 and later, a package includes the [HTML API](api.md) declaration but leaves the author’s permission choices on their device. Each import creates a new entry and enables the optional keys declared in the HTML entry file.
 

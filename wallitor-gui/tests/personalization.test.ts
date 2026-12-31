@@ -31,9 +31,13 @@ it('upgrades absent settings, bounds edited files and filters malformed HTML val
     x: 50,
     y: 50,
     zoom: 1,
+    pointer: false,
     trail: { kind: 'off' },
     params: {}
   })
+  expect(normalizePersonalization({ pointer: true }).pointer).toBe(true)
+  expect(normalizePersonalization({ pointer: 'true' } as never).pointer).toBe(false)
+  expect(normalizePersonalization({ trail: { ...trail, kind: 'custom' } }).pointer).toBe(false)
   expect(
     normalizePersonalization({
       volume: 150,

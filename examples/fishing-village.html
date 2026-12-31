@@ -10,6 +10,7 @@
   </style>
   <script type="application/json" id="wallitor-properties">
   {
+    "eco": {"type":"toggle","label":"节能渲染 · Energy saver","default":false},
     "depth": {"type":"range","label":"景深强度 · Depth of field","min":0,"max":100,"step":1,"default":68},
     "parallax": {"type":"range","label":"镜头视差 · Parallax","min":0,"max":100,"step":1,"default":55}
   }
@@ -19,6 +20,57 @@
 <canvas aria-label="晴日海湾里的渔船、灯塔与橘色瓦顶的小镇"></canvas>
 <script>
 'use strict'
+// BEGIN viewport.js
+// Wallitor SDK · embedded in standalone samples by pnpm api:generate.
+// Keep the host's CSS zoom. Allocate only the pixels that make it to screen.
+function outputSize(width, height, dpr, budget = 3840*2160) {
+  const scale = Math.min(dpr || 1, Math.sqrt(budget/Math.max(1,width*height)), 5120/Math.max(1,width,height))
+  return [Math.max(2,Math.round(width*scale)), Math.max(2,Math.round(height*scale))]
+}
+function watchViewport(changed) {
+  let current
+  if (window.wallitor?.get) {
+    let starting = true
+    const stop = window.wallitor.subscribe('playback.viewport', ({status, value}) => {
+      if (status !== 'ready') return
+      const {width, height, zoom, visibleRect} = value
+      const old = current
+      current = value
+      if (old?.width === width && old.height === height && old.zoom === zoom &&
+          old.visibleRect.x === visibleRect.x && old.visibleRect.y === visibleRect.y) return
+      if (!starting) changed()
+    })
+    starting = false
+    window.addEventListener('pagehide', stop, {once:true})
+  }
+  // Standalone files and older hosts can also move across DPI boundaries.
+  function watchDpi() {
+    window.matchMedia?.('(resolution: '+devicePixelRatio+'dppx)').addEventListener('change', () => {
+      watchDpi()
+      changed()
+    }, {once:true})
+  }
+  watchDpi()
+  window.addEventListener('resize', changed)
+  return (canvas, budget = 3840*2160) => {
+    const dpr = devicePixelRatio || 1
+    const w = innerWidth*dpr, h = innerHeight*dpr
+    // Ignore a stale sample during a resize or a fixed offline demo fixture.
+    const fresh = current && Math.abs(current.width-w)<4 && Math.abs(current.height-h)<4
+    const width = fresh ? current.width : Math.max(1, Math.round(w))
+    const height = fresh ? current.height : Math.max(1, Math.round(h))
+    const rect = current?.visibleRect ?? {x:0,y:0,width:1,height:1}
+    if (canvas.style) Object.assign(canvas.style, {
+      position:'absolute', left:rect.x*100+'%', top:rect.y*100+'%',
+      width:rect.width*100+'%', height:rect.height*100+'%'
+    })
+    const size = outputSize(width, height, 1, budget)
+    canvas.width = size[0]
+    canvas.height = size[1]
+    return rect
+  }
+}
+// END viewport.js
 const view = document.querySelector('canvas').getContext('2d', {alpha:false})
 const {sin,cos,abs,sqrt,min,max,floor,round,PI} = Math
 const tau = PI*2
@@ -741,10 +793,12 @@ function plane(z,draw,blur,bounds,bob=0,reflect=true) {
   const startSeed=seed
   const radius=depth*.01*S*blur
   const margin=Math.ceil(F*.58/z+radius*3+3)
-  const x=floor(max(0,bounds[0])-margin), y=floor(max(0,bounds[1])-margin)
-  const w=Math.ceil(min(W,bounds[2])-x+margin),h=Math.ceil(min(H,bounds[3])-y+margin)
-  if(w<=0 || h<=0)return
-  const scale=radius>1.5?max(.25,1.5/radius):1
+  const x=floor(max(crop.x*W,bounds[0])-margin), y=floor(max(crop.y*H,bounds[1])-margin)
+  const w=Math.ceil(min(W*(crop.x+crop.width),bounds[2])-x+margin)
+  // A plane outside the vertical crop can still be visible in the water.
+  const h=max(1,Math.ceil(min(H*(crop.y+crop.height),bounds[3])-y+margin))
+  if(w<=0)return
+  const scale=radius>1.5?max(.25,1.5/radius):1/crop.width
   ctx=scaledSurface(w,h,scale)
   ctx.translate(-x,-y)
   ctx.lineJoin='round'
@@ -800,16 +854,14 @@ function sunAndShade() {
   ctx.fillRect(-.5,-.46,1,1)
   ctx.restore()
 }
-function outputSize(width,height,dpr) {
-  // Match physical pixels through UHD, including Windows display scaling.
-  // Bound both area and the longest side on ultrawide and tiled displays.
-  const scale=min(dpr||1,sqrt(3840*2160/max(1,width*height)),5120/max(1,width,height))
-  return [max(2,round(width*scale)),max(2,round(height*scale))]
-}
+let crop, eco=false
+const fitOutput=watchViewport(queueResize)
 function resize() {
-  const [width,height]=outputSize(innerWidth,innerHeight,devicePixelRatio)
-  W=view.canvas.width=width
-  H=view.canvas.height=height
+  crop=fitOutput(view.canvas,eco?1920*1080:undefined)
+  W=view.canvas.width
+  H=view.canvas.height
+  const zoom=1/crop.width
+  view.setTransform(zoom,0,0,zoom,-crop.x*W*zoom,-crop.y*H*zoom)
   X=W*.5
   Y=round(H*.335)
   F=min(H*1.05,max(H*.77,W*.525))
@@ -882,10 +934,10 @@ function shimmer(t){
     }
   }
 }
-// Desktop and preview both forward local coordinates through the authorized
-// custom trail channel. Only a standalone browser page can use DOM input.
+// Only the standalone browser page reads DOM input. The desktop uses a
+// permission-gated channel independent of the selected trail.
 const standalone=!window.wallitor&&window.top===window
-let pointer=null,pan=0,lift=.072
+let pointer=null,pan=0,lift=.072,stopPointer
 function aim(x,y) {
   pointer=x>=0&&x<=1&&y>=0&&y<=1?{pan:x-.5,lift:(.5-y)*.32}:null
 }
@@ -901,6 +953,10 @@ function watchPointer(enabled) {
   if(standalone){
     view.canvas[listen]('pointermove',fromCanvas)
     view.canvas[listen]('pointerleave',fromCanvas)
+  }else if(window.wallitor?.get){
+    if(enabled)stopPointer??=window.wallitor.subscribe('cursor',({status,value})=>
+      fromHost({detail:status==='ready'?value:null}))
+    else {stopPointer?.();stopPointer=undefined}
   }else window[listen]('wallitor:cursor',fromHost)
   if(!enabled)pointer=null
 }
@@ -957,14 +1013,6 @@ function rebuild(){
   cancelAnimationFrame(pending)
   pending=requestAnimationFrame(resize)
 }
-// Changing display scale can leave the CSS viewport unchanged. Re-arm the
-// resolution query for the new monitor instead of polling it on every frame.
-function watchResolution(){
-  window.matchMedia?.('(resolution: '+devicePixelRatio+'dppx)').addEventListener('change',()=>{
-    watchResolution()
-    queueResize()
-  },{once:true})
-}
 function queueResize(){
   if(!planes)return rebuild()
   clearTimeout(lensTimer)
@@ -974,15 +1022,15 @@ window.addEventListener('wallitor:params',({detail})=>{
   if(Number.isFinite(detail?.parallax))parallax=max(0,min(100,detail.parallax))
   watchPointer(parallax>0)
   const value=Number.isFinite(detail?.depth)?max(0,min(100,detail.depth)):68
-  if(value!==depth){
+  if(value!==depth||eco!==(detail?.eco===true)){
+    eco=detail?.eco===true
     depth=value
     queueResize()
   }
 })
 // The host sends saved parameters on load. Do not subscribe before then.
 if(standalone)watchPointer(true)
-window.addEventListener('resize',queueResize)
-watchResolution()
+window.addEventListener('pagehide',()=>{watchPointer(false);clearTimeout(lensTimer)},{once:true})
 rebuild()
 requestAnimationFrame(animate)
 </script>

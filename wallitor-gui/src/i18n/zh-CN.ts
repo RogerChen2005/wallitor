@@ -69,6 +69,10 @@ export default {
   anchorX: '水平位置',
   anchorY: '垂直位置',
   cursorTrail: '鼠标拖尾',
+  allowPointer: '允许壁纸读取指针位置',
+  pointerHint: '仅共享指针在桌面壁纸上的相对位置，不共享点击、按键或其他窗口内的移动。',
+  customPointerHint:
+    '「由壁纸绘制」需要读取指针位置。切换拖尾样式或将不透明度设为 0% 后，可单独设置此权限。',
   lightTrail: '流光',
   starsTrail: '星尘',
   firefliesTrail: '萤火',
@@ -325,11 +329,9 @@ export default {
   tideClockHint: '开启音频频谱后，低音推动玻璃环，旋律带动玻璃片和彩球，秒刻度随音乐起伏。',
   bloomHint: '丝带随音乐节拍舒展。关闭「跟随系统强调色」后，可手动选择色彩。',
   gargantua: '卡冈图雅',
-  gargantuaHint:
-    '吸积盘随节拍起伏。将鼠标拖尾设为「由壁纸绘制」，不透明度高于 0%，即可移动指针改变视角。',
+  gargantuaHint: '吸积盘随节拍起伏。开启「允许壁纸读取指针位置」后，可移动指针改变视角。',
   harbor: '海风渔村',
-  harborHint:
-    '可调节景深和视差。要让镜头跟随鼠标，请将鼠标拖尾设为「由壁纸绘制」，不透明度高于 0%。',
+  harborHint: '可调节景深和视差。开启「允许壁纸读取指针位置」后，镜头会跟随鼠标移动。',
   stream: '春溪垂钓',
   streamHint: '锦鲤会绕开桌面图标。只使用图标位置，不读取鼠标坐标。',
   aurora: '极光湖畔',

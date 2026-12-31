@@ -675,11 +675,13 @@ describe('multi-display playback', () => {
     return { opened, requests, fail, failSwitch, failClose, unhealthy, store: useWallpaperStore() }
   }
 
-  async function mirroredHtml() {
+  async function mirroredHtml(pointerOnly = false) {
     const players = simulatePlayers()
     const { store } = players
     const id = playlist.ids[0]
-    const grants = { icon_mode: 'custom', sync_displays: true, trail: { kind: 'custom' } }
+    const grants = pointerOnly
+      ? { pointer: true }
+      : { pointer: true, icon_mode: 'custom', sync_displays: true, trail: { kind: 'custom' } }
     async function scan(entry: string) {
       const config = {
         ...cell.config,
@@ -714,6 +716,7 @@ describe('multi-display playback', () => {
       for (const display of ['A', 'B']) {
         const option = {
           mute: true,
+          pointer: false,
           icon_mode: 'off',
           sync_displays: false,
           trail: { kind: 'off' }
@@ -729,6 +732,19 @@ describe('multi-display playback', () => {
       expect(requests).toHaveLength(2)
     }
   )
+
+  it('revokes independent pointer access on both mirrors after a source change', async () => {
+    const { store, update } = await mirroredHtml(true)
+    await update()
+    for (const display of ['A', 'B']) {
+      expect(store.activeFor(display)?.config.option.pointer).toBe(false)
+      expect(api.emitTo).toHaveBeenCalledWith(
+        playerLabel(display),
+        OPTIONS,
+        expect.objectContaining({ option: expect.objectContaining({ pointer: false }) })
+      )
+    }
+  })
 
   it('stops only the mirror that cannot receive revocation and saves the remaining layout', async () => {
     const { store, opened, id, update, requests } = await mirroredHtml()
