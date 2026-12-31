@@ -95,7 +95,7 @@ export default {
   selectPrompt: 'Select a wallpaper to preview it',
   viewMore: 'More actions',
   packageTrust:
-    'Only import trusted packages. HTML wallpapers can run scripts and read declared data by default, including playback spectrum and desktop icon positions if requested. Turn access off in Personalize → Data permissions before applying.',
+    'Only import trusted packages. HTML wallpapers can run scripts and read declared data by default, including audio spectrum, beat activity and desktop icon positions if requested. Turn access off in Personalize → Data permissions before applying.',
   saveChangesHint: 'Applying also saves effects',
   screenMap: 'Display layout',
   readOnlyPreview: 'Could not preview this wallpaper',

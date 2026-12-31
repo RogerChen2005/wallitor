@@ -8,6 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "api:generate": "node scripts/generate-api.mjs",
     "icons": "node scripts/icons.mjs",
     "dev": "vite",
     "build": "pnpm type-check && pnpm build-only",

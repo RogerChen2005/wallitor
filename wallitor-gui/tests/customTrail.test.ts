@@ -6,7 +6,7 @@ import samples from '../video/demoSnapshots.json'
 import runtime from '../video/frame.js?raw'
 import { htmlSurface } from '../video/html'
 import { WallpaperPlayer } from '../video/player'
-import type { HtmlDocument, Snapshots } from '../video/wallpaperApi'
+import { channelList, type HtmlDocument, type Snapshots } from '../video/wallpaperApi'
 
 const policy = { maximized: false, fullscreen: false, battery: false, fps: 24 }
 const custom = { ...normalizePersonalization().trail, kind: 'custom' as const }
@@ -21,10 +21,11 @@ interface ReadOnlyApi {
 }
 
 function sandbox() {
+  const requests = vi.fn()
   const points: unknown[] = []
   const styles: unknown[] = []
   const channel = {
-    port1: { onmessage: vi.fn<(event: { data: unknown }) => void>() },
+    port1: { onmessage: vi.fn<(event: { data: unknown }) => void>(), postMessage: requests },
     port2: {
       postMessage: vi.fn((data: unknown) => channel.port1.onmessage({ data })),
       close: vi.fn()
@@ -69,7 +70,10 @@ function sandbox() {
       append: () => {
         runInNewContext(runtime, {
           window: child,
-          document: { currentScript: { dataset: { fps: 24 } }, getAnimations: () => [] },
+          document: {
+            currentScript: { dataset: { fps: 24, channels: channelList } },
+            getAnimations: () => []
+          },
           parent,
           Event,
           CustomEvent
@@ -78,8 +82,69 @@ function sandbox() {
       }
     }
   })
-  return { points, styles, createElement, frame, port: channel.port2, child }
+  return { points, styles, createElement, frame, port: channel.port2, child, requests }
 }
+
+it('coalesces watches, one-shot get and legacy interests without starting idle readers', async () => {
+  const { child, requests } = sandbox()
+  const preview = htmlSurface(source)
+  await preview.prepare()
+  const api = (child as typeof child & { wallitor: ReadOnlyApi }).wallitor
+  await Promise.resolve()
+  expect(requests).not.toHaveBeenCalled()
+  api.get('unsupported')
+  api.get('system.language')
+  api.get('system.language')
+  const a = api.subscribe('audio.beat', vi.fn())
+  const b = api.subscribe('audio.beat', vi.fn())
+  await Promise.resolve()
+  expect(requests).toHaveBeenCalledExactlyOnceWith({
+    type: 'wallitor:demand',
+    watch: ['audio.beat'],
+    once: ['system.language']
+  })
+  a()
+  await Promise.resolve()
+  expect(requests).toHaveBeenCalledOnce()
+  b()
+  b()
+  await Promise.resolve()
+  expect(requests).toHaveBeenLastCalledWith({ type: 'wallitor:demand', watch: [], once: [] })
+  const cb = vi.fn()
+  child.addEventListener('wallitor:layout', cb)
+  await Promise.resolve()
+  expect(requests).toHaveBeenLastCalledWith({
+    type: 'wallitor:demand',
+    watch: ['layout'],
+    once: []
+  })
+  child.removeEventListener('wallitor:layout', cb)
+  await Promise.resolve()
+  expect(requests).toHaveBeenLastCalledWith({ type: 'wallitor:demand', watch: [], once: [] })
+  preview.dispose()
+})
+
+it('keeps paused and denied one-shot readers idle until the state changes', async () => {
+  const { child, requests } = sandbox()
+  const preview = htmlSurface(source)
+  await preview.prepare()
+  const api = (child as typeof child & { wallitor: ReadOnlyApi }).wallitor
+  preview.deliver({ 'audio.beat': { status: 'denied', value: null } })
+  api.get('audio.beat')
+  await Promise.resolve()
+  expect(requests).not.toHaveBeenCalled()
+  preview.pause()
+  api.get('clock')
+  await Promise.resolve()
+  api.get('clock')
+  await Promise.resolve()
+  expect(requests).toHaveBeenCalledOnce()
+  await preview.play()
+  api.get('clock')
+  await Promise.resolve()
+  expect(requests).toHaveBeenCalledTimes(2)
+  preview.dispose()
+})
 
 it('delivers every Rust snapshot through the frame registry, including denied channels', async () => {
   const { child } = sandbox()

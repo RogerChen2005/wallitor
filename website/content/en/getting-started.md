@@ -24,4 +24,6 @@ The app opens in Simplified Chinese even if you chose English during setup. Clic
 
 Closing the main window leaves Wallitor in the system tray. Click its icon to reopen the window or right-click and choose **Quit** to exit completely.
 
-These guides also cover [Tide Clock](examples.md) and the [read-only API](api.md) from the **1.4.0 development build**. Stable 1.3.x builds do not have the Data permissions panel.
+## Try Tide Clock
+
+In 1.4.0 or later, choose **Add wallpaper → Built-in samples → Tide Clock**. The [sample](examples.md#tide-clock) follows the Windows theme and moves the clock away from desktop icons. **Personalize → Data permissions** lists the six [optional keys](api.md) it declares. Choose **Revoke all** to keep the time without sharing optional data.

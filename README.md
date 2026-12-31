@@ -25,7 +25,9 @@ Sizes follow the labels on the linked GitHub assets. Compare setup with setup an
 
 ### Recent changes
 
-**1.4.0** · Build a clock, a sound visualizer or a scene that avoids individual icons with the [read-only HTML API](docs/html-api.md). Rust supplies the data. The clock works immediately. On a new import, Wallitor enables only the optional data declared in the HTML entry file. Turn off individual items or revoke them all under **Personalize → Data permissions**.
+**1.4.0** · Try [Tide Clock](examples/tide-clock.html) or build a scene with the [read-only HTML API](docs/html-api.md). Match the Windows accent color and time format, respect accessibility settings, show uptime, avoid the taskbar or animate a pulse to the bass. Wallpapers can also read the pause reason and animation frame rate without learning which app is active.
+
+New imports enable only the optional keys declared in the HTML entry file. Rust samples them on demand. Turn off individual items or revoke them all under **Personalize → Data permissions**.
 
 **1.3.4** · Add a fresh copy of [Harbor breeze](examples/fishing-village.html) to adjust depth of field and camera parallax. Try [Bloom](examples/bloom.html) with **Desktop icons → Adapt scene** to bend the ribbons around icons. Enable **Sync displays** to line up the scene across monitors. Both options are off by default. See [wallpaper controls](docs/personalization.md) for details about what each wallpaper can receive.
 
@@ -142,7 +144,7 @@ Unreadable settings disable saving and queue startup. Repair the file and choose
 Enlarge the window to keep the display map and wallpaper details on the right. Smaller windows use a drawer. Select a cover and open **Live preview** to try changes before applying them. **Save effects** updates all screens playing the same wallpaper. Applying also saves changes.
 
 - Adjust zoom, position and HTML controls. Videos also support volume, playback speed and fit.
-- For HTML wallpapers, **Data permissions** lists the optional data the page requests. Each switch takes effect immediately. Wallitor asks for confirmation when you turn audio spectrum or individual icon positions back on. See [privacy and revocation](docs/html-api.md#permissions-and-privacy) and the [TypeScript declarations](skills/wallitor/wallitor.d.ts).
+- For HTML wallpapers, **Data permissions** lists the optional data the page requests. Each switch takes effect immediately. Wallitor asks for confirmation when you turn **Audio spectrum**, **Audio beat** or **Individual icon positions** back on. See [privacy and revocation](docs/html-api.md#permissions-and-privacy) and the [TypeScript declarations](skills/wallitor/wallitor.d.ts).
 - Cursor trails default to off. Light, Stardust and Fireflies use up to 30 desktop samples per second and stop sampling on pause. Only HTML wallpapers with **Drawn by wallpaper** (`custom`) explicitly enabled receive pointer coordinates. Shared packages require a fresh opt-in. See [personalization and HTML events](docs/personalization.md).
 - Select multiple items to favorite, move into logical folders or add to a queue. Choose sequential, shuffle or daily schedules in local time. Global shortcuts can show Wallitor, pause or resume, mute or skip.
 

@@ -1,6 +1,6 @@
 //! The host enables the declared scope once at import. Bind decisions to the
 //! exact loaded bytes (including every CSS/JS/resource in a WLP1 document).
-use super::registry::Permission;
+use super::catalog::Permission;
 use crate::handler::{save_json, wallpaper::HtmlDocument};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -373,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn bundled_tide_clock_requests_all_six_optional_channels() {
+    fn bundled_tide_clock_requests_only_its_six_channels() {
         let sample = include_bytes!("../../../../examples/tide-clock.html");
         assert_eq!(declaration(sample).unwrap().unwrap().len(), 6);
     }

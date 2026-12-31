@@ -6,6 +6,13 @@ use std::f64::consts::TAU;
 pub(super) fn demo(name: &str, frame: u64) -> Value {
     let t = frame as f64 / 20.;
     match name {
+        "system.accentColor" => ready("#397FE8"),
+        "system.timeFormat" => ready("24h"),
+        "system.accessibility" => ready(json!({"highContrast":false,"reducedMotion":false})),
+        "system.uptime" => ready(json!({"seconds":7200+frame/20})),
+        "display.workArea" => ready(json!({"x":0,"y":0,"width":1,"height":0.95})),
+        "audio.beat" => ready(json!({"strength":0.4,"bass":0.65})),
+        "playback.fps" => ready(json!({"target":30,"actual":30})),
         "system.theme" => ready("dark"),
         "system.language" => ready("zh-CN"),
         "system.power" => ready(json!({"source":"battery","battery":0.76})),

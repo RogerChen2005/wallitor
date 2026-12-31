@@ -69,7 +69,7 @@ eleventyExcludeFromCollections: true
       <section>
         <h2>{{ group.label }}</h2>
         {% for item in group.entries %}
-        <a href="{{ r }}{{ item.url }}" {% if item.id==d.id %}aria-current="page"{% endif %}>{{ ico(item.icon) }}{{ item.label }}{% if item.id=='api' %}<small>v1</small>{% endif %}</a>
+        <a href="{{ r }}{{ item.url }}" {% if item.id==d.id %}aria-current="page"{% endif %}>{{ ico(item.icon) }}{{ item.label }}{% if item.id=='api' %}<small>v{{ apiSchema.apiVersion }}</small>{% endif %}</a>
         {% endfor %}
       </section>
       {% endfor %}

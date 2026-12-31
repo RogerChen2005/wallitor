@@ -37,10 +37,12 @@ uv run tests/browser.py
 | 导航、排序、双语标题和示例清单 | [lib/catalog.js](lib/catalog.js) |
 | 用户和创作者指南 | [中文](content/zh) 与 [英文](content/en) 同名 Markdown |
 | 只读 API 参考 | 仓库中的 [中文版](../docs/html-api-cn.md) 和 [英文版](../docs/html-api.md) |
-| 类型声明和时钟模板 | [wallitor.d.ts](../skills/wallitor/wallitor.d.ts) 和 [clock.html](../skills/wallitor/templates/clock.html) |
+| 接口速查和下载 | [schema.json](../skills/wallitor/schema.json)、[wallitor.d.ts](../skills/wallitor/wallitor.d.ts) 和 [clock.html](../skills/wallitor/templates/clock.html) |
 | 版式、样式与交互 | [src/site.njk](src/site.njk)、[src/_includes](src/_includes) 和 [src/assets](src/assets) |
 
 新增指南时，在两个语言目录各添加一篇同名文件，并在 `pages` 和 `groups` 中注册。第一行用一级标题，首段概述用途，二、三级标题生成章节目录。跨页链接写同目录的 Markdown 相对路径，例如 `[API](api.md)`。构建时 Eleventy 生成 HTML、语言对应链接和分语言的搜索索引。MiniSearch 在浏览器本地搜索，按 **Ctrl+K** 或 **⌘K** 打开。
+
+接口键名、类型和采样周期由 [Rust 注册表](../wallitor-gui/src-tauri/src/wallpaper_api/catalog.rs) 定义。修改接口后，在 `wallitor-gui/` 运行 `pnpm api:generate`，再更新中英文 API 参考。网站监听 `schema.json` 的变化，用它生成类型速查表和沙盒预览脚本的 `data-channels`。结构测试会对照清单核对双语正文表格、速查表、预览数据和采样周期。
 
 ## 预览与下载
 

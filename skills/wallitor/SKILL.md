@@ -54,12 +54,15 @@ $reply.items
 
 ## Use the read-only wallpaper API
 
-For Wallitor 1.4.0+, read the [API guide](../../docs/html-api.md) or [中文版](../../docs/html-api-cn.md) and [types](wallitor.d.ts) when using system data. Copy [clock.html](templates/clock.html) for a small clock with optional theme support. See the built-in **Tide Clock** for all six optional data sources.
+For Wallitor 1.4.0+, see the API guide in [English](../../docs/html-api.md) or [Chinese](../../docs/html-api-cn.md). The [machine-readable channel list](schema.json) and [TypeScript types](wallitor.d.ts) describe the available keys. Copy [clock.html](templates/clock.html) for a clock with optional theme support. **Tide Clock** uses six of the twelve optional keys.
 
-- Check `window.wallitor?.apiVersion === 1`. Read Rust snapshots with `get(key)` or `subscribe(key, callback)`. Render a fallback until `status === 'ready'`, handle `paused`, clear revoked data and unsubscribe on cleanup. Keep a static fallback for other runtimes.
-- `clock`, `params` and `playback` need no declaration. Existing `layout`, `cursor` and `trail` effects retain their own controls. Use the existing `wallitor:params` event for unsaved preview values.
-- Declare only required optional keys in one entry-point script, e.g. `<script type="application/json" id="wallitor-api">{"apiVersion":1,"uses":["system.theme"]}</script>`. Other optional keys are `system.language`, `system.load`, `system.power`, `audio.spectrum` and `desktop.icons`. Prefer merged layout regions when sufficient. Audio data may reflect calls and alerts. Individual rectangles can reveal layout habits.
-- Explain each request before importing. New imports enable the optional keys declared in the HTML entry file. Users can turn off individual items or revoke them all under **Personalize → Data permissions**. Re-enabling audio spectrum or individual icon positions requires confirmation. CLI `update` or a detected source change invalidates old grants. Leave re-enabling to the user.
+- Check `window.wallitor?.apiVersion === 1`. Render a fallback until `status === 'ready'`, handle `paused` and clear revoked data. Keep a static fallback for other runtimes.
+- Use `get(key)` for a synchronous snapshot. It may return `pending` while requesting one refresh. Repeated reads cannot exceed the native sampling rate. Use `subscribe(key, callback)` for updates. The first listener starts updates. Call the returned function on cleanup so sampling stops when the last listener leaves.
+- `clock`, `params`, `playback`, `playback.reason` and `playback.fps` need no declaration. The reason omits window titles and app names. Frame rate measures sandbox animation callbacks. Existing `layout`, `cursor` and `trail` effects retain their own controls. Use `wallitor:params` for unsaved preview values.
+- Declare only required optional keys in one entry-point script, e.g. `<script type="application/json" id="wallitor-api">{"apiVersion":1,"uses":["system.theme"]}</script>`. Declaring a key alone does not start sampling.
+- For appearance and formatting, use `system.language`, `system.accentColor`, `system.timeFormat` and `system.accessibility`. Honor reduced motion when available. For system status use `system.load`, `system.power` and `system.uptime`.
+- Use `display.workArea` to avoid the taskbar. Prefer merged layout regions when individual `desktop.icons` rectangles are unnecessary. Individual rectangles may reveal layout habits. Use `audio.beat` for a bass pulse or `audio.spectrum` for frequency bands. Both can reflect calls and alerts.
+- Explain each request before importing. New imports enable the optional keys declared in the HTML entry file. Users can turn off individual items or revoke them all under **Personalize → Data permissions**. Re-enabling `audio.spectrum`, `audio.beat` or `desktop.icons` requires confirmation. CLI `update` or a detected source change invalidates old grants. Leave re-enabling to the user.
 - Agent preview uses a fixed Rust sample set that can include undeclared keys. In-app live preview simulates declared keys. Neither verifies real device access or desktop permissions.
 
 ## Test the rendered page

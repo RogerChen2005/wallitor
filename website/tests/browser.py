@@ -4,6 +4,7 @@
 # ///
 """Check the local build offline or the same files served at a deployment URL."""
 
+import json
 from argparse import ArgumentParser
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -34,8 +35,15 @@ def check_site(page, base):
     page.wait_for_url("**/docs/en/api.html")
     page.locator(".theme").click()
     assert page.locator("html").get_attribute("data-theme") == "dark"
-    for name in ("wallitor.d.ts", "clock.html"):
+    for name in ("wallitor.d.ts", "schema.json", "clock.html"):
         check_download(page, page.locator(f'a[download="{name}"]'), name)
+    schema = json.loads((SITE / "downloads/schema.json.txt").read_text(encoding="utf-8"))
+    channels = schema["channels"]
+    registry = ",".join(f"{row['key']}:{row['periodMs']}" for row in channels)
+    index = page.locator(".api-index")
+    index.locator("summary").click()
+    assert index.locator("tbody td:first-child").all_inner_texts() == [row["key"] for row in channels]
+    index.locator("summary").click()
     page.locator('.prose a[href$="#layout-events"]').click()
     page.wait_for_url("**/docs/en/personalization.html#layout-events")
     assert page.locator("#layout-events").inner_text() == "Layout events"
@@ -71,6 +79,7 @@ def check_site(page, base):
         page.wait_for_selector(".stage iframe.ready")
         preview = page.frame_locator(".stage iframe.ready")
         assert preview.locator("script[src]").count() == 0, key
+        assert preview.locator("script[data-fps]").get_attribute("data-channels") == registry, key
         assert page.locator(".scene-note").text_content()
         page.locator("#preview [data-motion]").click()
         assert page.locator("#preview [data-paused]").count() == 1

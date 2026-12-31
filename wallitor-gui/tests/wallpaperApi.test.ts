@@ -56,16 +56,29 @@ it('uses one opaque token from content read to close and follows Rust pacing', a
   })
   expect(ipc.snapshot).not.toHaveBeenCalled()
   const deliver = vi.fn()
+  api.demand!(['clock'], [])
   await api.start(deliver, false)
   expect(ipc.listen).toHaveBeenCalledWith('wallitor-permissions', expect.any(Function), {
     target: 'player-a'
   })
-  expect(ipc.snapshot).toHaveBeenCalledWith({ session, paused: false, refresh: true })
+  expect(ipc.snapshot).toHaveBeenCalledWith({
+    session,
+    paused: false,
+    refresh: true,
+    watch: ['clock'],
+    once: []
+  })
   await vi.advanceTimersByTimeAsync(749)
   expect(ipc.snapshot).toHaveBeenCalledOnce()
   expect(deliver.mock.calls).toEqual([[frame.snapshots]])
   await vi.advanceTimersByTimeAsync(1)
-  expect(ipc.snapshot).toHaveBeenLastCalledWith({ session, paused: false, refresh: false })
+  expect(ipc.snapshot).toHaveBeenLastCalledWith({
+    session,
+    paused: false,
+    refresh: false,
+    watch: ['clock'],
+    once: []
+  })
   api.close()
   api.close()
   expect(ipc.unlisten).toHaveBeenCalledOnce()
@@ -86,6 +99,7 @@ it('drops stale in-flight samples on revocation and coalesces refreshes while pa
       finish = resolve
     })
   )
+  api.demand(['desktop.icons'], [])
   await api.start(deliver, false)
   const invalidate = ipc.listen.mock.calls[0]![1]
   invalidate({ payload: 'other' })
@@ -98,11 +112,23 @@ it('drops stale in-flight samples on revocation and coalesces refreshes while pa
   finish(frame)
   await vi.advanceTimersByTimeAsync(10000)
   expect(ipc.snapshot).toHaveBeenCalledTimes(2)
-  expect(ipc.snapshot).toHaveBeenLastCalledWith({ session: 'first', paused: true, refresh: true })
+  expect(ipc.snapshot).toHaveBeenLastCalledWith({
+    session: 'first',
+    paused: true,
+    refresh: true,
+    watch: ['desktop.icons'],
+    once: []
+  })
   expect(deliver.mock.calls).toEqual([[null], [restricted.snapshots]])
   expect(vi.getTimerCount()).toBe(0)
   api.refresh(false)
-  expect(ipc.snapshot).toHaveBeenLastCalledWith({ session: 'first', paused: false, refresh: true })
+  expect(ipc.snapshot).toHaveBeenLastCalledWith({
+    session: 'first',
+    paused: false,
+    refresh: true,
+    watch: ['desktop.icons'],
+    once: []
+  })
   api.close()
   await vi.advanceTimersByTimeAsync(100)
   expect(deliver).toHaveBeenCalledTimes(2)
@@ -120,6 +146,7 @@ it('blocks delivery until replacement succeeds, even if another invalidation arr
       })
   )
   ipc.snapshot.mockResolvedValue(frame)
+  api.demand(['clock'], [])
   await api.start(deliver, false, replace)
   await vi.advanceTimersByTimeAsync(0)
   const invalidate = ipc.listen.mock.calls[0]![1]
@@ -130,11 +157,14 @@ it('blocks delivery until replacement succeeds, even if another invalidation arr
   expect(replace).toHaveBeenCalledOnce()
   expect(deliver.mock.calls).toEqual([[frame.snapshots], [null]])
   expect(ipc.snapshot).toHaveBeenCalledOnce()
+  api.demand(['clock'], [])
   mount()
   await vi.advanceTimersByTimeAsync(0)
   expect(ipc.snapshot).toHaveBeenCalledTimes(2)
   expect(ipc.snapshot).toHaveBeenLastCalledWith({
     session: 'instance',
+    watch: ['clock'],
+    once: [],
     paused: true,
     refresh: true
   })
@@ -145,15 +175,78 @@ it('blocks delivery until replacement succeeds, even if another invalidation arr
 it('clears the cache after an IPC failure and requests a complete replacement', async () => {
   ipc.snapshot.mockRejectedValueOnce(new Error('interrupted')).mockResolvedValue(frame)
   const api = new WallpaperApi('recover')
+  api.demand(['clock'], [])
   const deliver = vi.fn()
   await api.start(deliver, false)
   await vi.advanceTimersByTimeAsync(1000)
   expect(deliver.mock.calls).toEqual([[null], [frame.snapshots]])
   expect(ipc.snapshot).toHaveBeenLastCalledWith({
     session: 'recover',
+    watch: ['clock'],
+    once: [],
     paused: false,
     refresh: true
   })
+  api.close()
+})
+
+it('does not poll for unread, invalid or released channels and never repeats a one-shot', async () => {
+  const api = new WallpaperApi('idle')
+  const deliver = vi.fn()
+  ipc.snapshot.mockResolvedValue(frame)
+  await api.start(deliver, false)
+  api.demand(['system.secrets'], [])
+  api.demand({}, null)
+  api.refresh()
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(ipc.snapshot).not.toHaveBeenCalled()
+  api.demand([], ['clock'])
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(ipc.snapshot).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+  api.demand(['clock'], [])
+  await vi.advanceTimersByTimeAsync(100)
+  api.demand([], [])
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(ipc.snapshot).toHaveBeenCalledTimes(3)
+  expect(ipc.snapshot).toHaveBeenLastCalledWith(expect.objectContaining({ watch: [], once: [] }))
+  expect(vi.getTimerCount()).toBe(0)
+  api.close()
+})
+
+it('defers option refresh until the next read after going idle', async () => {
+  const api = new WallpaperApi('params')
+  ipc.snapshot.mockResolvedValue({
+    snapshots: { params: { status: 'ready', value: {} } },
+    nextMs: 0
+  })
+  await api.start(vi.fn(), false)
+  api.demand([], ['params'])
+  await vi.advanceTimersByTimeAsync(100)
+  api.refresh()
+  expect(ipc.snapshot).toHaveBeenCalledOnce()
+  api.demand(['params'], [])
+  expect(ipc.snapshot).toHaveBeenLastCalledWith(
+    expect.objectContaining({ refresh: true, watch: ['params'] })
+  )
+  api.close()
+})
+
+it('cancels pending audio when the last listener goes away during a read', async () => {
+  const api = new WallpaperApi('drop')
+  const deliver = vi.fn()
+  let finish!: (v: unknown) => void
+  ipc.snapshot
+    .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    .mockResolvedValue({ snapshots: {}, nextMs: 0 })
+  api.demand(['audio.beat'], [])
+  await api.start(deliver, false)
+  api.demand([], [])
+  finish({ snapshots: { 'audio.beat': { status: 'pending', value: null } }, nextMs: 50 })
+  await vi.advanceTimersByTimeAsync(30000)
+  expect(deliver).not.toHaveBeenCalled()
+  expect(ipc.snapshot).toHaveBeenCalledTimes(2)
+  expect(vi.getTimerCount()).toBe(0)
   api.close()
 })
 

@@ -25,7 +25,9 @@ Wallitor 在 Windows 桌面图标后播放本地视频和 HTML 动态壁纸。�
 
 ### 近期更新
 
-**1.4.0** 借助[只读 HTML 壁纸 API](docs/html-api-cn.md)，可以制作时钟、音频可视化或避开单个桌面图标的场景。数据由 Rust 提供。时钟可以直接使用。新导入壁纸时，只有 HTML 入口文件声明的可选数据默认开启。在 **个性化 → 数据权限** 中可以逐项关闭或全部撤销。
+**1.4.0** 试试内置的[潮汐时钟](examples/tide-clock.html)，或用[只读 HTML API](docs/html-api-cn.md) 创作壁纸。画面可以跟随 Windows 强调色、时间格式和辅助功能设置，显示系统运行时长，避开任务栏，或跟着低音起伏。壁纸还能读取暂停原因和动画帧率，无法获知前台应用名称。
+
+新导入时，只有 HTML 入口文件声明的可选数据默认开启。Rust 按需采样。在 **个性化 → 数据权限** 中可逐项关闭或全部撤销。
 
 **1.3.4** 重新添加内置的[海风渔村](examples/fishing-village.html)，即可调整景深强度和镜头视差。给新版[流光](examples/bloom.html)选择 **桌面图标 → 由壁纸避让**，光带会绕开图标。多屏同图时开启 **跨屏联动**，即可拼接连续画面。这两项授权默认关闭。详见[个性化与数据权限](docs/personalization.md)和[开发记录](docs/development-1.3.3-1.3.4.md)。
 
@@ -50,7 +52,7 @@ uv run .\skills\wallitor\scripts\preview.py .\skills\wallitor\templates\comet --
 
 ### 内置壁纸
 
-选择 **添加到壁纸库** 即可复制示例及封面。试试[潮汐时钟](examples/tide-clock.html)，让彩色磨砂玻璃随 Windows 主题切换明暗，显示 CPU 和内存使用率。开启音频频谱后，秒刻度会随声音起伏。**动态预览** 使用模拟数据。在独立浏览器中也能打开[示例文件](examples)，但无法读取 Wallitor API。
+选择 **添加到壁纸库** 即可复制示例及封面。试试[潮汐时钟](examples/tide-clock.html)，让彩色磨砂玻璃随 Windows 主题切换明暗，显示 CPU 和内存使用率。秒刻度随音频频谱起伏。**动态预览** 使用模拟数据。在独立浏览器中也能打开[示例文件](examples)，但无法读取 Wallitor API。
 
 [![潮汐时钟中的模拟频谱和系统读数](wallitor-gui/src/assets/examples/tide-clock.jpg)](examples/tide-clock.html)
 
@@ -142,7 +144,7 @@ HTML API 授权保存在 `%LOCALAPPDATA%\Wallitor\permissions-v1.json`，仅适�
 放大窗口后，右侧常驻屏幕布局和壁纸详情。较窄时，详情显示在抽屉中。选择封面，点 **动态预览** 试用效果。**保存效果** 会更新所有正在播放同一壁纸的屏幕。应用壁纸时也会保存改动。
 
 - 可调整画面缩放、位置和 HTML 壁纸声明的参数。视频还支持音量、播放速度和显示方式。
-- **数据权限** 列出 HTML 壁纸请求的可选数据。开关立即生效。重新开启音频频谱或单个图标位置时需要确认。详见[权限与隐私](docs/html-api-cn.md#权限与隐私)和 [TypeScript 类型声明](skills/wallitor/wallitor.d.ts)。
+- **数据权限** 列出 HTML 壁纸请求的可选数据。开关立即生效。重新开启音频频谱、音频节拍或单个图标位置时需要确认。详见[权限与隐私](docs/html-api-cn.md#权限与隐私)和 [TypeScript 类型声明](skills/wallitor/wallitor.d.ts)。
 - 鼠标拖尾默认关闭。流光、星尘和萤火每秒最多采样 30 次，暂停播放时停止采样。只有用户为 HTML 壁纸明确开启 **由壁纸绘制**（`custom`），页面才会收到鼠标坐标。导入分享包后需重新开启。详见[个性化与 HTML 事件](docs/personalization.md)。
 - 多选后可批量收藏、移入逻辑文件夹或加入队列。轮换支持顺序、随机和按每天的本地时间切换。全局快捷键可显示主窗口、暂停或恢复、静音或切换下一张。
 

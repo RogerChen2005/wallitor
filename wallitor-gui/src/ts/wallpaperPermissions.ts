@@ -1,24 +1,23 @@
-import { onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import { t } from '@/i18n'
+import { channels } from './apiChannels'
 import { whileBusy } from './operations'
 import { wallpaperId } from './playback'
 import type { Cell } from './types'
 
 // The main window can only present known, translated choices. The Rust
 // command independently checks the document, its declaration and its digest.
-export const channels = {
-  'system.theme': ['permissionsTheme', 'permissionsThemeHint'],
-  'system.language': ['permissionsLanguage', 'permissionsLanguageHint'],
-  'system.load': ['permissionsLoad', 'permissionsLoadHint'],
-  'system.power': ['permissionsPower', 'permissionsPowerHint'],
-  'audio.spectrum': ['permissionsAudio', 'permissionsAudioHint'],
-  'desktop.icons': ['permissionsIcons', 'permissionsIconsHint']
-} as const
+export { channels }
 
 export type Permission = keyof typeof channels
 type Review = { requested: Permission[]; granted: Permission[]; digest: string }
 type Subject = { id: string; entry: string }
 type Failure = 'permissionsChanged' | 'permissionsFailed' | 'invalidApi'
+
+function isAudio(key: Permission) {
+  return key.startsWith('audio.')
+}
 
 function failureKey(error: unknown): Failure {
   if (error === 'wallitor:permissionsChanged') return 'permissionsChanged'
@@ -35,6 +34,10 @@ export function useWallpaperPermissions(
   confirm: (permission: Permission) => Promise<boolean>
 ) {
   const review = shallowRef<Review>()
+  const audioBadge = computed(() => {
+    const labels = review.value?.granted.filter(isAudio).map((key) => t(channels[key][0]))
+    return labels?.length ? t('permissionsAudioBadge', { channels: labels.join(' / ') }) : ''
+  })
   const error = ref<Failure>()
   const reading = ref(false)
   const saving = ref(false)
@@ -84,7 +87,7 @@ export function useWallpaperPermissions(
     saving.value = true
     let submitted = false
     try {
-      if (enabled && (key === 'audio.spectrum' || key === 'desktop.icons')) {
+      if (enabled && key && (isAudio(key) || key === 'desktop.icons')) {
         if (!(await confirm(key)) || token !== generation) return
       }
       const args = { ...subject, digest: current.digest, granted }
@@ -110,5 +113,5 @@ export function useWallpaperPermissions(
   onScopeDispose(() => {
     generation++
   })
-  return { review, error, reading, saving, change, reload }
+  return { review, audioBadge, error, reading, saving, change, reload }
 }

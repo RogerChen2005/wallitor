@@ -1,6 +1,7 @@
 //! Trusted-side session gate. The host picks an opaque document token before
 //! get_media. The sandbox never sees that token or any Tauri command.
 mod audio;
+mod catalog;
 mod geometry;
 mod permissions;
 mod preview;
@@ -12,9 +13,10 @@ use crate::handler::{
     resource_dir,
     wallpaper::{self, HtmlDocument},
 };
+use catalog::{Channel, Permission};
 pub(crate) use permissions::Permissions;
 use permissions::{Legacy, FAILED};
-use registry::{Batch, Input, Permission, Schedule};
+use registry::{Batch, Input, Metrics, Schedule};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeSet,
@@ -41,15 +43,48 @@ struct State {
     permissions: Permissions,
     options: Value,
     schedule: Schedule,
-    retired: bool,
+    access: Access,
     dirty: bool,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Active,
+    WriteFailed,
+    Retired,
+}
+#[derive(Clone, Copy)]
+enum Change<'a> {
+    Reviewed(&'a Permissions),
+    Saved(&'a Permissions),
+    WriteFailed,
+    Retire,
+}
 impl State {
-    fn retire(&mut self) {
-        self.permissions.granted.clear();
-        self.permissions.requested.clear();
-        self.options = json!({"params":{}});
-        self.retired = true;
+    fn update(&mut self, change: Change<'_>) {
+        if self.access == Access::Retired {
+            return;
+        }
+        match change {
+            Change::Reviewed(p) | Change::Saved(p) if p.digest == self.permissions.digest => {
+                // Reading an old disk record cannot undo an unsuccessful
+                // revocation. Require a successful retry on the same bytes.
+                if self.access == Access::WriteFailed && matches!(change, Change::Reviewed(_)) {
+                    return;
+                }
+                self.permissions.clone_from(p);
+                self.access = Access::Active;
+            }
+            _ => {
+                self.permissions.granted.clear();
+                self.permissions.requested.clear();
+                self.options = json!({"params":{}});
+                self.access = if matches!(change, Change::WriteFailed) {
+                    Access::WriteFailed
+                } else {
+                    Access::Retired
+                };
+            }
+        }
         self.dirty = true;
         self.schedule = Schedule::default();
     }
@@ -67,18 +102,10 @@ fn for_wallpaper(root: &Path, id: &str) -> Vec<Arc<Session>> {
         .collect()
 }
 
-fn changed(root: &Path, id: &str, permissions: Option<&Permissions>) {
+fn changed(root: &Path, id: &str, change: Change<'_>) {
     for s in for_wallpaper(root, id) {
         if let Ok(mut state) = s.state.lock() {
-            if let Some(new) =
-                permissions.filter(|p| !state.retired && p.digest == state.permissions.digest)
-            {
-                state.permissions.clone_from(new);
-                state.schedule = Schedule::default();
-                state.dirty = true;
-            } else {
-                state.retire();
-            }
+            state.update(change);
         }
         // Only the owning webview receives its document's invalidation.
         let _ = s
@@ -90,7 +117,7 @@ fn changed(root: &Path, id: &str, permissions: Option<&Permissions>) {
 // Called with the single library writer lock, including Agent replacements.
 pub(crate) fn invalidate(root: &Path, id: &str) {
     permissions::remove(root, id);
-    changed(root, id, None);
+    changed(root, id, Change::Retire);
 }
 
 fn valid_token(token: &str) -> bool {
@@ -106,20 +133,22 @@ pub(crate) fn validate_manifest(bytes: &[u8]) -> std::io::Result<()> {
 // Reconcile an already running document even when the user edited files
 // without going through the GUI. Never deliver another document's permissions.
 fn inspect(root: &Path, id: &str, entry: &str, doc: &HtmlDocument) -> Result<Permissions, String> {
-    let result =
-        Permissions::inspect(root, id, entry, doc).inspect_err(|_| changed(root, id, None))?;
+    let result = Permissions::inspect(root, id, entry, doc)
+        .inspect_err(|_| changed(root, id, Change::Retire))?;
     if for_wallpaper(root, id).iter().any(|s| {
-        s.state
-            .lock()
-            .is_ok_and(|v| !v.retired && v.permissions != result)
+        s.state.lock().is_ok_and(|v| {
+            v.access != Access::Retired
+                && (v.permissions.digest != result.digest
+                    || (v.access == Access::Active && v.permissions != result))
+        })
     }) {
-        changed(root, id, Some(&result));
+        changed(root, id, Change::Reviewed(&result));
     }
     Ok(result)
 }
 
 pub(crate) fn checked_document(root: &Path, id: &str, entry: &str) -> Result<HtmlDocument, String> {
-    wallpaper::html_document(root, id, entry).inspect_err(|_| changed(root, id, None))
+    wallpaper::html_document(root, id, entry).inspect_err(|_| changed(root, id, Change::Retire))
 }
 
 pub(crate) fn save_legacy(
@@ -142,7 +171,7 @@ pub(crate) fn save_legacy(
     let digest = result.digest.clone();
     result
         .persist(root, id, &digest, result.granted.clone())
-        .inspect_err(|_| changed(root, id, None))?;
+        .inspect_err(|_| changed(root, id, Change::WriteFailed))?;
     // Publish only after the new options are readable by the player. On a
     // failed config write restore the old decision, or stop delivery if the
     // permissions file also became unwritable.
@@ -152,11 +181,11 @@ pub(crate) fn save_legacy(
             .persist(root, id, &digest, result.granted.clone())
             .is_err()
         {
-            changed(root, id, None);
+            changed(root, id, Change::WriteFailed);
         }
         return Err(error);
     }
-    changed(root, id, Some(&result));
+    changed(root, id, Change::Reviewed(&result));
     Ok(())
 }
 
@@ -180,10 +209,12 @@ pub(crate) fn attach(
     // A failed/cancelled load can complete after its reader has closed. Bound
     // orphaned documents, retaining the live one during a candidate switch.
     if list.iter().filter(|s| s.label == label).count() >= 8 {
-        if let Some(index) = list
-            .iter()
-            .position(|s| s.label == label && s.state.lock().is_ok_and(|v| v.dirty || v.retired))
-        {
+        if let Some(index) = list.iter().position(|s| {
+            s.label == label
+                && s.state
+                    .lock()
+                    .is_ok_and(|v| v.dirty || v.access == Access::Retired)
+        }) {
             list.remove(index);
         } else {
             return Err(SESSION_ERROR.into());
@@ -201,7 +232,7 @@ pub(crate) fn attach(
             permissions,
             options: Value::Object(doc.options.clone()),
             schedule: Schedule::default(),
-            retired: false,
+            access: Access::Active,
             dirty: true,
         }),
     }));
@@ -265,10 +296,10 @@ pub async fn set_wallpaper_permissions(
         let mut p = inspect(&root, &id, &entry, &doc)?;
         if let Err(e) = p.persist(&root, &id, &digest, granted) {
             // Fail closed even if the user's disk can no longer save a revocation.
-            changed(&root, &id, None);
+            changed(&root, &id, Change::WriteFailed);
             return Err(e.into());
         }
-        changed(&root, &id, Some(&p));
+        changed(&root, &id, Change::Saved(&p));
         Ok(())
     })
     .await
@@ -280,6 +311,9 @@ pub async fn wallpaper_api_snapshot(
     session: String,
     paused: bool,
     refresh: Option<bool>,
+    watch: BTreeSet<Channel>,
+    once: BTreeSet<Channel>,
+    metrics: Option<Metrics>,
 ) -> Result<Batch, String> {
     let entry = sessions()
         .iter()
@@ -294,7 +328,7 @@ pub async fn wallpaper_api_snapshot(
     blocking(move || {
         let mut state = entry.state.lock().map_err(|_| SESSION_ERROR)?;
         let force = state.dirty || refresh == Some(true);
-        if force && !state.retired {
+        if force && state.access == Access::Active {
             // Do not accept caller-provided options, display data or paths.
             if let Ok(mut options) = wallpaper::read_options(&entry.root, &entry.id, &entry.entry) {
                 if hwnd.is_some() {
@@ -302,7 +336,7 @@ pub async fn wallpaper_api_snapshot(
                 }
                 state.options = Value::Object(options);
             } else {
-                state.retire()
+                state.update(Change::Retire)
             }
         }
         state.dirty = false;
@@ -318,14 +352,16 @@ pub async fn wallpaper_api_snapshot(
         } else {
             &permissions.requested
         };
+        let metrics = metrics.unwrap_or_default();
         let input = Input {
             grants,
+            metrics: &metrics,
             options,
             paused,
             hwnd,
             frame: (entry.created.elapsed().as_millis() / 50) as u64,
         };
-        Ok(schedule.tick(input, force))
+        Ok(schedule.tick(input, force, watch, once))
     })
     .await
 }
@@ -333,6 +369,34 @@ pub async fn wallpaper_api_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_successful_retry_can_resume_the_same_document_after_a_failed_write() {
+        let bytes = include_bytes!("../../../../skills/wallitor/templates/clock.html");
+        let doc = HtmlDocument {
+            bytes: bytes.to_vec(),
+            entry: 0..bytes.len(),
+            options: Default::default(),
+        };
+        let mut p = Permissions::for_document("clock.html", &doc).unwrap();
+        p.granted = p.requested.clone();
+        let mut state = State {
+            permissions: p.clone(),
+            options: Value::Null,
+            schedule: Schedule::default(),
+            access: Access::Active,
+            dirty: false,
+        };
+        state.update(Change::WriteFailed);
+        state.update(Change::Reviewed(&p));
+        assert!(state.permissions.granted.is_empty());
+        state.update(Change::Saved(&p));
+        assert_eq!(state.permissions.granted, p.granted);
+        state.update(Change::WriteFailed);
+        let other = Permissions::for_document("other.html", &doc).unwrap();
+        state.update(Change::Saved(&other));
+        state.update(Change::Saved(&p));
+        assert!(state.access == Access::Retired && state.permissions.granted.is_empty());
+    }
     #[test]
     fn failed_settings_write_does_not_authorize_custom_trails() {
         let _guard = wallpaper::writer();

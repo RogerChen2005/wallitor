@@ -1,9 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
+import { t } from '@/i18n'
+import { permissionsEn, permissionsZh } from '@/i18n/permissions'
 import { canRestart } from '@/ts/operations'
 import { channels, useWallpaperPermissions } from '@/ts/wallpaperPermissions'
 import type { Cell } from '@/ts/types'
-import samples from '../video/demoSnapshots.json'
+import schema from '../../skills/wallitor/schema.json'
 
 const invoke = vi.hoisted(() => vi.fn())
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
@@ -37,10 +39,17 @@ function open() {
 afterEach(() => invoke.mockReset())
 
 it('offers exactly the optional Rust channels and accepts all of them together', async () => {
-  // The Rust snapshot fixture also includes core data and the three legacy effects.
-  const separate = new Set(['clock', 'playback', 'params', 'trail', 'cursor', 'layout'])
-  const requested = Object.keys(samples).filter((key) => !separate.has(key))
-  expect(Object.keys(channels).sort()).toEqual(requested.sort())
+  const optional = schema.channels.filter(({ scope }) => scope === 'optional')
+  const requested = optional.map(({ key }) => key)
+  expect(channels).toEqual(
+    Object.fromEntries(optional.map(({ key, label }) => [key, [label, `${label}Hint`]]))
+  )
+  for (const names of Object.values(channels)) {
+    for (const name of names) {
+      expect(permissionsZh[name]).toMatch(/\S/)
+      expect(permissionsEn[name]).toMatch(/\S/)
+    }
+  }
 
   const review = { requested, granted: [...requested], digest: 'all' }
   invoke.mockResolvedValueOnce(review)
@@ -49,6 +58,43 @@ it('offers exactly the optional Rust channels and accepts all of them together',
     await nextTick()
     expect(editor.error.value).toBeUndefined()
     expect(editor.review.value).toEqual(review)
+  } finally {
+    scope.stop()
+  }
+})
+
+it('confirms beat access independently and shows a single badge for granted audio channels', async () => {
+  invoke.mockResolvedValueOnce({
+    ...declaration,
+    requested: ['audio.spectrum', 'audio.beat'],
+    granted: ['audio.spectrum']
+  })
+  const { editor, confirm, scope } = open()
+  try {
+    await nextTick()
+    const spectrum = t('permissionsAudio')
+    const beat = t('permissionsBeat')
+    const badge = (channels: string) => t('permissionsAudioBadge', { channels })
+    expect(editor.audioBadge.value).toBe(badge(spectrum))
+    confirm.mockResolvedValueOnce(false)
+    await editor.change('audio.beat', true)
+    expect(confirm).toHaveBeenCalledExactlyOnceWith('audio.beat')
+    expect(invoke).toHaveBeenCalledOnce()
+    expect(editor.audioBadge.value).toBe(badge(spectrum))
+    await editor.change('audio.beat', true)
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(editor.audioBadge.value).toBe(badge(`${spectrum} / ${beat}`))
+    expect(invoke).toHaveBeenLastCalledWith('set_wallpaper_permissions', {
+      id: '3',
+      entry: 'index.html',
+      digest: 'first',
+      granted: ['audio.spectrum', 'audio.beat']
+    })
+    await editor.change('audio.spectrum', false)
+    expect(editor.audioBadge.value).toBe(badge(beat))
+    await editor.change('audio.beat', false)
+    expect(editor.audioBadge.value).toBe('')
+    expect(confirm).toHaveBeenCalledTimes(2)
   } finally {
     scope.stop()
   }

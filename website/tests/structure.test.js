@@ -14,6 +14,7 @@ const files = new Set(
 )
 const locales = { zh: 'zh-CN', en: 'en' }
 const sampleIds = examples.map(([id]) => id)
+const schema = JSON.parse(readFileSync(join(root, '../skills/wallitor/schema.json'), 'utf8'))
 const articles = pages.map(([id]) => id).filter((id) => !['home', 'examples', 'api'].includes(id))
 const md = new MarkdownIt()
 
@@ -111,6 +112,7 @@ test('relative links, scripts, images and fragment targets resolve offline', () 
 test('downloads and covers are verbatim copies of the reviewed project files', () => {
   const copies = new Map([
     ['downloads/clock.html.txt', 'skills/wallitor/templates/clock.html'],
+    ['downloads/schema.json.txt', 'skills/wallitor/schema.json'],
     ['downloads/wallitor.d.ts.txt', 'skills/wallitor/wallitor.d.ts']
   ])
   assert.equal(sampleIds.length, 7)
@@ -149,6 +151,29 @@ test('downloads and covers are verbatim copies of the reviewed project files', (
   }
 })
 
+test('the API index, reference tables and preview data cover the same channels as Rust', () => {
+  const keys = schema.channels.map(({ key }) => key)
+  assert.equal(new Set(keys).size, keys.length)
+  const samples = data('assets/sample-data.js', 'wallitorDemo')
+  assert.deepEqual(Object.keys(samples).sort(), [...keys].sort())
+  for (const lang of Object.keys(locales)) {
+    const { tags } = site.get(`docs/${lang}/api.html`)
+    const index = tags.find((t) => t.attrs.class === 'api-index')
+    const types = [...elements(index.node)].filter((t) => t.tag === 'code').map((t) => text(t.node))
+    const expected = schema.channels.flatMap(({ key, type }) => [key, type])
+    assert.deepEqual(types, expected, lang)
+    const body = tags.find((t) => t.attrs.class === 'prose')
+    const rows = [...elements(body.node)].filter((t) => t.tag === 'tr')
+    const names = new Set(
+      rows
+        .map(({ node }) => node.childNodes.find((n) => n.tagName === 'td'))
+        .filter(Boolean)
+        .map(text)
+    )
+    for (const key of keys) assert.ok(names.has(key), lang + ' missing ' + key)
+  }
+})
+
 test('previews restrict network access before running any script and use the Rust demo data', () => {
   const fixture = readFileSync(join(root, '../wallitor-gui/video/demoSnapshots.json'), 'utf8')
   assert.deepEqual(data('assets/sample-data.js', 'wallitorDemo'), JSON.parse(fixture))
@@ -167,6 +192,12 @@ test('previews restrict network access before running any script and use the Rus
     const script = tags.findIndex((t) => t.tag === 'script')
     assert.ok(meta >= 0 && meta < script, file)
     assert.equal(text(tags[script].node), bridge, file)
+    assert.equal(tags[script].attrs['data-fps'], '24')
+    assert.equal(
+      tags[script].attrs['data-channels'],
+      schema.channels.map(({ key, periodMs }) => `${key}:${periodMs}`).join(','),
+      file
+    )
     const directives = tags[meta].attrs.content
       .split(';')
       .map((s) => s.trim())

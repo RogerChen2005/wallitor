@@ -6,7 +6,7 @@ import type { Cell } from '@/ts/types'
 import { channels, useWallpaperPermissions } from '@/ts/wallpaperPermissions'
 
 const props = defineProps<{ cell: Cell; disabled?: boolean }>()
-const { review, error, reading, saving, change, reload } = useWallpaperPermissions(
+const { review, audioBadge, error, reading, saving, change, reload } = useWallpaperPermissions(
   () => props.cell,
   (key) => {
     const [label, hint] = channels[key]
@@ -67,8 +67,8 @@ defineExpose({ saving })
       >{{ t('permissionsRevoke') }}</ElButton
     >
   </details>
-  <p v-if="review?.granted.includes('audio.spectrum')" class="badge" role="status">
-    <ShieldCheck :size="15" aria-hidden="true" />{{ t('permissionsAudioBadge') }}
+  <p v-if="audioBadge" class="badge" role="status">
+    <ShieldCheck :size="15" aria-hidden="true" />{{ audioBadge }}
   </p>
   <p v-if="review?.granted.includes('desktop.icons')" class="badge" role="status">
     <ShieldCheck :size="15" aria-hidden="true" />{{ t('permissionsIconsBadge') }}

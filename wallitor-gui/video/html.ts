@@ -1,5 +1,6 @@
 import runtime from './frame.js?raw'
-import type { Snapshots, HtmlDocument } from './wallpaperApi'
+import { channelList, type Snapshots, type HtmlDocument } from './wallpaperApi'
+import type { PlaybackReason } from './autoPause'
 import type { LayoutEvent } from '@/ts/playback'
 import { projectFolder } from '@/ts/library'
 import { projectDocument } from './project'
@@ -19,7 +20,7 @@ function prelude(fps: number, params: WallpaperParams, project: boolean) {
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'unsafe-inline' ${assets}; style-src 'unsafe-inline' ${assets}; img-src data: blob:; font-src data: ${assets}; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'">
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden}</style>
-<script data-fps="${fps}" data-params="${encodeURIComponent(JSON.stringify(params))}">${runtime}</script>`
+<script data-fps="${fps}" data-params="${encodeURIComponent(JSON.stringify(params))}" data-channels="${channelList}">${runtime}</script>`
 }
 
 export function htmlSurface(
@@ -70,6 +71,23 @@ export function htmlSurface(
   let port: MessagePort | undefined
   let disconnected = false
   let replacing = false
+  let reason: PlaybackReason = 'playing'
+  let actual: number | null = null
+  let measuredAt = 0
+  function connect(next?: MessagePort) {
+    if (!next || port || disconnected) return
+    port = next
+    if (!api?.demand) return
+    next.onmessage = ({ data }) => {
+      if (disconnected || port !== next || !data) return
+      if (data.type === 'wallitor:demand') {
+        api.demand?.(data.watch, data.once)
+      } else if (data.type === 'wallitor:rate' && Number.isFinite(data.actual)) {
+        measuredAt = performance.now()
+        actual = data.actual
+      }
+    }
+  }
   function disconnect() {
     disconnected = true
     api?.close()
@@ -144,7 +162,7 @@ export function htmlSurface(
             )
               return
             if (event.data === 'wallitor:port') {
-              if (!port && !disconnected) port = event.ports?.[0]
+              connect(event.ports?.[0])
               return
             }
             if (event.data === 'wallitor:ready') {
@@ -167,37 +185,47 @@ export function htmlSurface(
     },
     startApi() {
       if (!port) return api?.close()
-      void api?.start(deliver, this.paused, async () => {
-        // Destroy any JS references to previously delivered data. Reusing
-        // the original srcdoc keeps the exact bytes bound to the Rust session
-        // even if the project was edited on disk after initial verification.
-        const container = frame.parentElement
-        if (!container || disconnected) throw new Error('wallitor:playerClosed')
-        const fresh = frame.cloneNode(false) as HTMLIFrameElement
-        frame.onload = null
-        port?.close()
-        port = undefined
-        frame.remove()
-        frame = fresh
-        ready = false
-        dirty = true
-        replacing = true
-        controller = new AbortController()
-        const timeout = setTimeout(() => controller.abort(), 10000)
-        try {
-          await this.prepare(container)
-          if (!port || disconnected) throw new Error('wallitor:playerClosed')
-          sendFps()
-          if (this.paused) sendPlayback('wallitor:pause')
-          else if (layout) this.setLayout(layout)
-        } catch (error) {
-          this.dispose()
-          throw error
-        } finally {
-          clearTimeout(timeout)
-          replacing = false
-        }
-      })
+      void api?.start(
+        deliver,
+        this.paused,
+        async () => {
+          // Destroy any JS references to previously delivered data. Reusing
+          // the original srcdoc keeps the exact bytes bound to the Rust session
+          // even if the project was edited on disk after initial verification.
+          const container = frame.parentElement
+          if (!container || disconnected) throw new Error('wallitor:playerClosed')
+          const fresh = frame.cloneNode(false) as HTMLIFrameElement
+          actual = null
+          frame.onload = null
+          port?.close()
+          port = undefined
+          frame.remove()
+          frame = fresh
+          ready = false
+          dirty = true
+          replacing = true
+          controller = new AbortController()
+          const timeout = setTimeout(() => controller.abort(), 10000)
+          try {
+            await this.prepare(container)
+            if (!port || disconnected) throw new Error('wallitor:playerClosed')
+            sendFps()
+            if (this.paused) sendPlayback('wallitor:pause')
+            else if (layout) this.setLayout(layout)
+          } catch (error) {
+            this.dispose()
+            throw error
+          } finally {
+            clearTimeout(timeout)
+            replacing = false
+          }
+        },
+        () => ({
+          reason,
+          target: fps,
+          actual: actual !== null && performance.now() - measuredAt < 1800 ? actual : null
+        })
+      )
     },
     refreshApi() {
       api?.refresh()
@@ -246,14 +274,24 @@ export function htmlSurface(
       if (fps === next) return
       fps = next
       sendFps()
+      if (this.paused) {
+        port?.postMessage({ type: 'wallitor:metrics' })
+        api?.refresh(true)
+      }
     },
-    pause() {
+    pause(next: PlaybackReason = 'unknown') {
+      if (this.paused && reason === next) return
+      const wasPaused = this.paused
+      reason = next
+      actual = null
       this.paused = true
       api?.refresh(true)
-      sendPlayback('wallitor:pause')
+      if (!wasPaused) sendPlayback('wallitor:pause')
+      else port?.postMessage({ type: 'wallitor:metrics' })
     },
     async play() {
       this.paused = false
+      reason = 'playing'
       api?.refresh(false)
       sendPlayback('wallitor:resume')
     },

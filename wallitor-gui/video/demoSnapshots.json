@@ -1,4 +1,11 @@
 {
+  "audio.beat": {
+    "status": "ready",
+    "value": {
+      "bass": 0.65,
+      "strength": 0.4
+    }
+  },
   "audio.spectrum": {
     "status": "ready",
     "value": {
@@ -72,6 +79,15 @@
       }
     ]
   },
+  "display.workArea": {
+    "status": "ready",
+    "value": {
+      "height": 0.95,
+      "width": 1,
+      "x": 0,
+      "y": 0
+    }
+  },
   "layout": {
     "status": "denied",
     "value": null
@@ -84,6 +100,28 @@
     "status": "ready",
     "value": {
       "paused": false
+    }
+  },
+  "playback.fps": {
+    "status": "ready",
+    "value": {
+      "actual": 30,
+      "target": 30
+    }
+  },
+  "playback.reason": {
+    "status": "ready",
+    "value": "playing"
+  },
+  "system.accentColor": {
+    "status": "ready",
+    "value": "#397FE8"
+  },
+  "system.accessibility": {
+    "status": "ready",
+    "value": {
+      "highContrast": false,
+      "reducedMotion": false
     }
   },
   "system.language": {
@@ -107,6 +145,16 @@
   "system.theme": {
     "status": "ready",
     "value": "dark"
+  },
+  "system.timeFormat": {
+    "status": "ready",
+    "value": "24h"
+  },
+  "system.uptime": {
+    "status": "ready",
+    "value": {
+      "seconds": 7200
+    }
   },
   "trail": {
     "status": "denied",

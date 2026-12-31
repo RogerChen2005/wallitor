@@ -8,7 +8,7 @@ Wallitor 的图形界面和命令行共用 `wallitor-gui.exe`。无参数时打�
 
 ## 只读 HTML 壁纸 API / Read-only HTML API
 
-1.4.0 的 [API 文档](html-api-cn.md)提供完整时钟示例、数据键表和状态说明。按需在入口 HTML 的 `wallitor-api` 声明中列出可选数据。比如只需跟随系统主题，就写入下面这一项。显示时钟无需声明。
+1.4.0 的 [API 文档](html-api-cn.md)提供完整时钟示例、数据键表和状态说明。[接口清单](../skills/wallitor/schema.json)列出键名、类型和采样间隔。`clock`、`params`、`playback`、`playback.reason` 和 `playback.fps` 无需声明。只把实际需要的可选键写进入口 HTML 的 `wallitor-api`。例如，跟随系统主题只需声明一项。
 
 ```html
 <script type="application/json" id="wallitor-api">
@@ -16,11 +16,13 @@ Wallitor 的图形界面和命令行共用 `wallitor-gui.exe`。无参数时打�
 </script>
 ```
 
-- 先检查 `window.wallitor?.apiVersion === 1`。通过 `get` 或 `subscribe` 读取 Rust 快照，只有 `ready` 时才使用数据，其他情况保留可用的基础画面。
+- 先检查 `window.wallitor?.apiVersion === 1`。`get` 同步读取快照，首次读取可能返回 `pending` 并触发一次刷新。要持续更新请用 `subscribe`，只在 `ready` 时使用数据。最后一个订阅者退订后停止该项的定期采样。
 - `preview.py` 使用 Rust 生成的固定样本，可能含未声明的键。应用内动态预览按声明提供模拟数据。只有实际桌面播放能验证真实采样与授权。
 - 导入前向用户说明每项数据的用途。新导入的 HTML 壁纸默认开启入口声明的可选项，`.wallitor` 包遵循相同规则。用户可在 **个性化 → 数据权限** 中逐项关闭或全部撤销。CLI `update` 清除旧授权，需由用户核对代码后重新开启。请勿修改本地权限记录。
 
-See the [v1 API guide](html-api.md) and [TypeScript declarations](../skills/wallitor/wallitor.d.ts). Declare only the optional keys you use. The agent preview renders fixed Rust samples and in-app preview simulates declared keys. Neither verifies live access. Keep the page useful without grants. Explain each key before importing. New HTML imports, including packages, enable declared keys by default. Users can turn them off under **Personalize → Data permissions**. CLI `update` clears grants. Leave re-enabling to the user after code review.
+See the [v1 API guide](html-api.md), [channel list](../skills/wallitor/schema.json) and [TypeScript declarations](../skills/wallitor/wallitor.d.ts). Use `get` for a snapshot, which may initially be `pending`. Use `subscribe` for updates and unsubscribe when the effect ends. Rust samples optional keys only on demand. Agent and in-app previews use simulated values.
+
+Explain each optional key before importing. New HTML imports, including packages, enable declared keys by default. Users can turn them off under **Personalize → Data permissions**. CLI `update` clears grants. Leave re-enabling to the user after code review.
 
 ## 在 PowerShell 中查看命令
 

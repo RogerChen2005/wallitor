@@ -1,8 +1,8 @@
 # Wallitor HTML wallpaper API v1
 
-[简体中文](html-api-cn.md) · [TypeScript declarations](../skills/wallitor/wallitor.d.ts) · [HTML projects and events](personalization.md#html-runtime-api)
+[简体中文](html-api-cn.md) · [TypeScript declarations](../skills/wallitor/wallitor.d.ts) · [Channel list](../skills/wallitor/schema.json) · [HTML projects and events](personalization.md#html-runtime-api)
 
-Wallitor 1.4.0 exposes `window.wallitor` inside a local HTML wallpaper. Rust produces the v1 data. JavaScript reads immutable snapshots already delivered to its own page. No installation, network connection or native calls are needed.
+Wallitor 1.4.0 exposes a read-only API through `window.wallitor` in local HTML wallpapers. Read immutable snapshots of playback and system data from Rust without installing a library or connecting to the network.
 
 ## Try a clock
 
@@ -49,14 +49,14 @@ Save this as `clock.html` and import it with **Add wallpaper**. The clock needs 
 </script>
 ```
 
-For the complete sample, choose **Add wallpaper → Built-in samples → Tide Clock → Add to library**. [Tide Clock](https://github.com/r3turNO/wallitor/blob/main/examples/tide-clock.html) declares all six optional keys, so a new copy starts with all six enabled. The frosted glass follows the Windows theme. The clock formats the date in the display language, shows CPU, memory and battery usage, moves away from icons and turns the second marks into a spectrum. Choose **Revoke all** and the clock still shows the time.
+For the complete sample, choose **Add wallpaper → Built-in samples → Tide Clock → Add to library**. [Tide Clock](https://github.com/r3turNO/wallitor/blob/main/examples/tide-clock.html) declares six of the twelve optional keys. A new copy enables those six. The frosted glass follows the Windows theme. The clock formats the date in the display language, shows CPU, memory and battery usage, moves away from icons and turns the second marks into a spectrum. Choose **Revoke all** and the clock still shows the time.
 
 ## Declare only the data you use
 
 An HTML file or a folder's root `index.html` can contain one inline `<script type="application/json" id="wallitor-api">`, as above. Omit it for a basic clock. The JSON body can use up to 4,096 UTF-8 bytes and has exactly two fields.
 
 - `apiVersion` is the number `1`.
-- `uses` is an array of distinct, case-sensitive keys from the six optional rows below. Exclude basic keys and keys controlled by existing effects.
+- `uses` is an array of distinct, case-sensitive keys from the optional table below. Exclude basic keys and keys controlled by existing effects.
 
 Rust reads the original entry bytes. Editing the DOM at runtime cannot expand access. An external `src`, duplicate declarations or keys, additional fields, unknown keys and unsupported versions invalidate the declaration. Keep user-editable controls in a separate `wallitor-properties` script. Check your source offline with `wallitor-gui.exe validate <file-or-folder>`.
 
@@ -65,8 +65,8 @@ Rust reads the original entry bytes. Editing the DOM at runtime cannot expand ac
 | Member | Behavior |
 | --- | --- |
 | `apiVersion` | Integer `1`, independent of the app version. Check `window.wallitor?.apiVersion === 1` first. |
-| `get(key)` | Synchronously reads the latest local snapshot, e.g. `api.get('clock')`. |
-| `subscribe(key, callback)` | Immediately calls the callback with the current snapshot, then reports updates. Returns a function that removes this listener. Calling it repeatedly is safe. |
+| `get(key)` | Returns the latest local snapshot immediately. The first read may return `pending` while the player requests one sample. |
+| `subscribe(key, callback)` | Calls the callback immediately with the current snapshot and again on updates. Returns an unsubscribe function you can safely call more than once. |
 
 A snapshot has the form `{ status: 'ready', value: ... }`. Snapshots and their nested objects are frozen. Every status other than `ready` has `value: null`. Check the status first, since `cursor` can also be `ready` with a null value.
 
@@ -79,7 +79,9 @@ A snapshot has the form `{ status: 'ready', value: ... }`. Snapshots and their n
 | `paused` | Stop timers and keep the last frame. Wait for a fresh sample on resume. |
 | `unsupported` | Unknown key. Skip the effect on this runtime. |
 
-The trusted player controls sampling. Reading a key or subscribing never initiates IPC, requests a grant, changes a rate or starts capture. Unsubscribing only removes the local callback. The rates below are targets during playback. Unchanged values may be skipped and a refresh may publish the same value again. Each batch is stored before callbacks run, so a callback can use `get` to read another key.
+Desktop sampling is demand-driven. Declaring an optional key alone does not start sampling. The first subscriber starts updates for that key. Call the returned function when the effect stops. Once the last subscriber leaves, the player stops periodic sampling for this wallpaper and key.
+
+Use `get` for a one-time read and `subscribe` when you need the result as soon as it arrives. Repeated `get` calls are limited to the native sampling interval, so polling on every frame cannot speed up updates. Neither method changes permissions. The player caches a whole batch before running callbacks and may skip unchanged values.
 
 ## Keys
 
@@ -88,8 +90,12 @@ The trusted player controls sampling. Reading a key or subscribing never initiat
 | Key | Ready value | Updates |
 | --- | --- | --- |
 | `clock` | `{ unixMs }`, Unix time in milliseconds. Format with `new Date(value.unixMs)`. | Every second |
-| `playback` | `{ paused }`, a boolean flag. Remains ready on pause. No window titles, app names or reasons. | On state changes |
+| `playback` | `{ paused }`, a boolean flag. Remains ready on pause. | On state changes |
+| `playback.reason` | One of `playing`, `manual`, `fullscreen`, `maximized`, `battery` or `unknown`. No window titles or app names. | On reason changes |
+| `playback.fps` | `{ target, actual }`. The frame cap `target` is `0` (unlimited), `15`, `24`, `30` or `60` FPS. `actual` is the measured frame rate or `null`. | Every second |
 | `params` | Object mapping control names to saved values merged with defaults. Use `wallitor:params` for unsaved preview changes. | On load and saved changes |
+
+Subscribe to `playback.fps` to measure `actual`. It counts frames with sandboxed `requestAnimationFrame` callbacks per second. The result is `null` during the first measurement interval, when no frames ran or while paused. It does not measure GPU presentation.
 
 ### Optional
 
@@ -98,13 +104,21 @@ List each key you need in `uses`. A new import enables those keys by default. Du
 | Key | Ready value | Sampling interval |
 | --- | --- | --- |
 | `system.theme` | `'dark'` or `'light'` for Windows apps | 2 s |
+| `system.accentColor` | Windows accent color as a `#RRGGBB` string | 2 s |
 | `system.language` | Windows display language tag such as `en-US` or `zh-CN`, independent of Wallitor's UI language | 5 s |
+| `system.timeFormat` | Windows clock preference, `'12h'` or `'24h'` | 5 s |
+| `system.accessibility` | `{ highContrast, reducedMotion }`, two booleans indicating whether Windows requests high contrast or reduced motion | 2 s |
 | `system.load` | `{ cpu, memory }`, whole-system usage fractions from 0 to 1, with no process details | 2 s |
 | `system.power` | `{ source, battery }`. Source is `'ac'`, `'battery'` or `'unknown'`. Battery is a fraction from 0 to 1 or `null` if missing or unknown. | 5 s |
+| `system.uptime` | `{ seconds }`, whole seconds since Windows started | 1 s |
+| `display.workArea` | `{ x, y, width, height }`, the usable area of the current display, clipped and normalized to the wallpaper canvas | 2 s |
 | `audio.spectrum` | `{ bands, level }`. An array of 32 strengths from low to high frequencies and one overall strength, all from 0 to 1. | 50 ms (20 Hz) |
+| `audio.beat` | `{ strength, bass }`, the rise in bass level and the current bass level, each from 0 to 1 | 50 ms (20 Hz) |
 | `desktop.icons` | Array of individual visible desktop item rectangles, clipped to this player | 2 s |
 
-**Sound.** Rust uses WASAPI loopback on the default playback device. It reduces the mix to quantized frequency bands and a level for visualization. The values can reflect calls and alerts. The wallpaper receives no microphone input, raw audio, phase information or app names. Level measures signal strength, independent of the position of a volume slider.
+**Sound.** Rust analyzes the default playback device’s mix through WASAPI loopback. Declare `audio.beat` for a pulse or `audio.spectrum` for frequency bands. The two keys have separate permissions. Either can reflect calls and alerts. Neither provides microphone input, raw audio, phase information or app names. `level` measures signal strength independently of the volume slider.
+
+`bass` averages the lowest three quantized frequency bands. `strength` measures the positive change in `bass` since the previous sample. It starts at `0` and resets after an interruption. Use it to animate pulses. It does not measure beats per minute.
 
 To display a meter, add `"audio.spectrum"` to the existing `uses` array. Run this in a separate script after the body has started.
 
@@ -120,7 +134,9 @@ if (window.wallitor?.apiVersion === 1) {
 }
 ```
 
-**Icons.** Each rectangle is `{ x, y, width, height }` relative to the wallpaper canvas after accounting for zoom and anchor. The origin is the upper left. Multiply `x` and `width` by the canvas width and `y` and `height` by its height. The rectangles describe grid cells, which can reveal layout habits. They carry no names, paths, images or stable IDs. Avoid relying on order. A successful read with no visible icons returns `[]`. An inaccessible desktop or more than 512 items can yield `unavailable`.
+**Coordinates.** `display.workArea` gives the part of the current monitor’s work area visible in this player. Use it to keep a clock clear of the taskbar. Both the work area and `desktop.icons` use local canvas coordinates from 0 to 1, even across displays. The player accounts for zoom and anchor. From the top left, multiply `x` and `width` by the canvas width and `y` and `height` by its height.
+
+**Icons.** The rectangles describe grid cells, which can reveal layout habits. They carry no names, paths, images or stable IDs. Avoid relying on order. A successful read with no visible icons returns `[]`. An inaccessible desktop or more than 512 items can yield `unavailable`.
 
 ### Existing effect controls
 
@@ -139,8 +155,8 @@ On the first read after an upgrade, Rust binds existing custom trail, icon avoid
 ## Permissions and privacy
 
 1. A new import enables the optional keys declared in the HTML entry file. This applies to files and projects added in the app, built-in samples, CLI `import` and `.wallitor` packages. Packages carry the declaration without the author’s permission choices.
-2. Select the wallpaper and open **Personalize → Data permissions**. Turn off individual items or choose **Revoke all**. Wallitor immediately clears the affected snapshots and stops delivering new values. Scripts may retain values they already copied. Use the separate effect controls to stop sharing pointer or layout data. Turning audio spectrum or individual icon positions back on requires confirmation.
-3. Rust stores grants in `%LOCALAPPDATA%\Wallitor\permissions-v1.json`. They are scoped to the library, wallpaper ID, entry path and SHA-256 digest of the delivered content, including bundled CSS, JavaScript and other project files. Wallitor keeps your choices for existing entries, even if you turned everything off. A missing or damaged record blocks all six optional keys, including for older entries that never had a record. `config.json` cannot grant them.
+2. Select the wallpaper and open **Personalize → Data permissions**. Turn off individual items or choose **Revoke all**. Wallitor immediately clears the affected snapshots and stops delivering new values. Scripts may retain values they already copied. Use the separate effect controls to stop sharing pointer or layout data. Re-enabling `audio.spectrum`, `audio.beat` or `desktop.icons` requires confirmation.
+3. Rust stores grants in `%LOCALAPPDATA%\Wallitor\permissions-v1.json`. They are scoped to the library, wallpaper ID, entry path and SHA-256 digest of the delivered content, including bundled CSS, JavaScript and other project files. Wallitor keeps your choices for existing entries, even if you turned everything off. If the record is missing or damaged, all optional data stays off. This also applies to older entries without a record. `config.json` cannot grant them.
 4. A CLI `update` clears the old grants. Wallitor checks manual file edits the next time it reads the document or inspects permissions. If it detects changes, the old grants no longer apply. Neither case restores the import defaults. Review the new code, then turn the keys you want back on in the app.
 
 ## Preview and compatibility

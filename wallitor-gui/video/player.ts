@@ -1,4 +1,4 @@
-import { AutoPause } from './autoPause'
+import { AutoPause, type PauseSurface } from './autoPause'
 import { htmlSurface } from './html'
 import type { HtmlDocument } from './wallpaperApi'
 import { VideoFrames } from './videoFrames'
@@ -22,7 +22,7 @@ const formats: Record<string, string> = {
   flv: 'video/x-flv'
 }
 
-interface Surface extends Pick<HTMLVideoElement, 'paused' | 'play' | 'pause'> {
+interface Surface extends PauseSurface {
   readonly failed?: boolean
   prepare(): Promise<void>
   show(): void
@@ -328,7 +328,8 @@ export class WallpaperPlayer {
         next.startApi?.()
         this.configureLayout()
         this.syncMute()
-      }
+      },
+      next.nativeInputs ? next.pause.bind(next) : undefined
     )
     this.autoPause.setPolicy(request.autoPause)
     this.configureTrail()

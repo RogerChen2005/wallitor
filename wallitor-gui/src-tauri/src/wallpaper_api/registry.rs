@@ -1,6 +1,12 @@
-//! Fixed API registry. Only the trusted player polls. Script listeners cannot
-//! alter the permission set, drive native work, or increase sample rates.
-use super::{audio, geometry::Plane, preview::demo, system};
+//! Only active channels are sampled. A read is a single snapshot; a watch
+//! remains scheduled until its last listener leaves the private frame port.
+use super::{
+    audio,
+    catalog::{Channel, Permission},
+    geometry::Plane,
+    preview::demo,
+    system,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
@@ -8,21 +14,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-macro_rules! sensors {
-    ($($variant:ident => ($name:literal,$period:literal)),+ $(,)?)=>{
-        #[derive(Serialize,Deserialize,Clone,Copy,Debug,PartialEq,Eq,Ord,PartialOrd)]
-        pub enum Permission { $(#[serde(rename=$name)] $variant),+ }
-        const SENSORS:&[(&str,Permission,u64)]=&[$(($name,Permission::$variant,$period)),+];
-    }
-}
-sensors! {
-    Theme=>("system.theme",2000),
-    Language=>("system.language",5000),
-    Load=>("system.load",2000),
-    Power=>("system.power",5000),
-    Audio=>("audio.spectrum",50),
-    Icons=>("desktop.icons",2000),
-}
 pub(super) fn status(code: &str) -> Value {
     json!({"status":code,"value":null})
 }
@@ -34,7 +25,16 @@ pub(super) fn ready(value: impl Serialize) -> Value {
 #[serde(rename_all = "camelCase")]
 pub struct Batch {
     pub snapshots: Map<String, Value>,
+    // Zero means no timer. Paused, denied and event-only keys never poll.
     pub next_ms: u64,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Metrics {
+    pub reason: Option<String>,
+    pub target: Option<u32>,
+    pub actual: Option<f64>,
 }
 
 pub(super) struct Input<'a> {
@@ -43,145 +43,229 @@ pub(super) struct Input<'a> {
     pub paused: bool,
     pub hwnd: Option<usize>,
     pub frame: u64,
+    pub metrics: &'a Metrics,
+}
+
+#[cfg(test)]
+thread_local! {
+    static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl Input<'_> {
-    fn read(&self, key: &str, sensor: Permission) -> Value {
+    fn enabled(&self, key: Channel) -> bool {
+        let opts = self.options;
+        match key {
+            Channel::Layout => opts["icon_mode"] == "custom" || opts["sync_displays"] == true,
+            Channel::Trail | Channel::Cursor => {
+                opts["trail"]["kind"] == "custom" && opts["trail"]["opacity"].as_f64() != Some(0.)
+            }
+            _ => key.permission().is_none_or(|p| self.grants.contains(&p)),
+        }
+    }
+
+    fn read(&self, key: Channel, audio: &audio::Demand) -> Value {
+        #[cfg(test)]
+        READS.set(READS.get() + 1);
+        use Channel::*;
+        let opts = self.options;
+        match key {
+            Playback => return ready(json!({"paused":self.paused})),
+            Reason => {
+                let reason = if !self.paused {
+                    "playing"
+                } else {
+                    match self.metrics.reason.as_deref() {
+                        Some(v @ ("manual" | "fullscreen" | "maximized" | "battery")) => v,
+                        _ => "unknown",
+                    }
+                };
+                return ready(reason);
+            }
+            Fps if self.hwnd.is_some() => {
+                let target = self
+                    .metrics
+                    .target
+                    .filter(|n| matches!(n, 15 | 24 | 30 | 60))
+                    .unwrap_or(0);
+                let actual = self
+                    .metrics
+                    .actual
+                    .filter(|v| !self.paused && v.is_finite() && (0.0..=1000.).contains(v));
+                return ready(json!({"target":target,"actual":actual}));
+            }
+            Params => return ready(&opts["params"]),
+            Trail => {
+                let trail = &opts["trail"];
+                return ready(json!({
+                    "kind":"custom","color":trail["color"].as_str().unwrap_or("#70caff"),
+                    "duration":trail["duration"].as_f64().unwrap_or(420.).round(),
+                    "opacity":trail["opacity"].as_f64().unwrap_or(80.),
+                    "count":trail["count"].as_u64().unwrap_or(16)
+                }));
+            }
+            Cursor => {
+                return self
+                    .hwnd
+                    .map(|h| Plane::new(opts).point(h))
+                    .unwrap_or_else(|| ready(Value::Null))
+            }
+            Layout => {
+                return if let Some(h) = self.hwnd {
+                    Plane::new(opts).regions(h, false, opts)
+                } else {
+                    ready(
+                        json!({"viewport":{"x":0,"y":0,"width":1,"height":1},"timeOrigin":0,
+                    "occupiedAreas":if opts["icon_mode"]=="custom" {demo("desktop.icons",0)["value"].clone()}else{json!([])}}),
+                    )
+                }
+            }
+            _ => {}
+        }
         let Some(handle) = self.hwnd else {
-            return demo(key, self.frame);
+            return demo(key.key(), self.frame);
         };
-        use Permission::*;
-        let result = match sensor {
+        let result = match key {
+            Clock => return ready(json!({"unixMs":chrono::Utc::now().timestamp_millis()})),
             Theme => system::theme(),
             Language => system::language(),
-            Load => system::load(),
+            // CPU usage needs two observations, including for a single get().
+            Load => {
+                return system::load()
+                    .map(ready)
+                    .unwrap_or_else(|| status("pending"))
+            }
             Power => system::power(),
-            Audio => audio::sample(),
-            Icons => return Plane::new(self.options).regions(handle, true, self.options),
+            Audio => {
+                return audio
+                    .sample()
+                    .map(ready)
+                    .unwrap_or_else(|| status("pending"))
+            }
+            Icons => return Plane::new(opts).regions(handle, true, opts),
+            Beat => return audio.beat().map(ready).unwrap_or_else(|| status("pending")),
+            Accent => system::accent_color(),
+            TimeFormat => system::time_format(),
+            Accessibility => system::accessibility(),
+            Uptime => system::uptime(),
+            WorkArea => Plane::new(opts).work_area(handle),
+            Playback | Reason | Fps | Params | Cursor | Trail | Layout => unreachable!(),
         };
         result.map(ready).unwrap_or_else(|| status("unavailable"))
     }
 }
 
+struct Cached {
+    value: Value,
+    due: Option<Instant>,
+    pending_since: Option<Instant>,
+}
 #[derive(Default)]
 pub(super) struct Schedule {
-    last: BTreeMap<&'static str, (Value, Instant)>,
+    last: BTreeMap<Channel, Cached>,
+    watching: BTreeSet<Channel>,
     paused: bool,
+    audio: audio::Demand,
 }
-
 impl Schedule {
-    pub fn tick(&mut self, input: Input<'_>, refresh: bool) -> Batch {
+    pub fn tick(
+        &mut self,
+        input: Input<'_>,
+        refresh: bool,
+        watch: BTreeSet<Channel>,
+        once: BTreeSet<Channel>,
+    ) -> Batch {
         let mut out = Batch {
             snapshots: Map::new(),
-            next_ms: 1000,
+            next_ms: 0,
         };
-        let force = refresh || input.paused != self.paused || self.last.is_empty();
+        let force = refresh || self.paused != input.paused;
         self.paused = input.paused;
+        if force {
+            self.last.clear();
+        }
         let now = Instant::now();
-        let wall = chrono::Utc::now().timestamp_millis();
-        let mut publish =
-            |key: &'static str, enabled: bool, period: u64, read: &dyn Fn() -> Value| {
-                if !force {
-                    if let Some((_, due)) = self.last.get(key) {
-                        if *due > now {
-                            out.next_ms = out
-                                .next_ms
-                                .min(due.duration_since(now).as_millis() as u64 + 1);
-                            return;
-                        }
-                    }
-                }
-                let value = if !enabled {
+        let mut next: Option<Instant> = None;
+        let mut keep_audio = false;
+        for &key in watch.union(&once) {
+            let enabled = input.enabled(key);
+            let report = matches!(key, Channel::Playback | Channel::Reason | Channel::Fps);
+            let allowed = enabled && (!input.paused || report);
+            let repeat = allowed && !input.paused && watch.contains(&key);
+            let deliver = force || once.contains(&key) || !self.watching.contains(&key);
+            let cached = self.last.get(&key);
+            let sample = cached.is_none_or(|c| c.due.is_some_and(|due| due <= now));
+            if sample {
+                let mut value = if !enabled {
                     status("denied")
-                } else if input.paused && key != "playback" {
+                } else if !allowed {
                     status("paused")
                 } else {
-                    read()
+                    input.read(key, &self.audio)
                 };
-                let delay = if !enabled || input.paused {
-                    60000
-                } else if value["status"] == "pending" {
-                    100
-                } else {
-                    period
-                };
-                // A periodic Shell scan is asynchronous. Keep the previous
-                // geometry during that short wait, never across a reset.
-                if !force && value["status"] == "pending" {
-                    if let Some((previous, due)) = self.last.get_mut(key) {
-                        if previous["status"] == "ready" {
-                            *due = now + Duration::from_millis(delay);
-                            out.next_ms = out.next_ms.min(delay);
-                            return;
+                let mut waiting = None;
+                let mut delay = key.period();
+                if key == Channel::Clock {
+                    if let Some(ms) = value["value"]["unixMs"].as_i64() {
+                        delay = 1000 - ms.rem_euclid(1000) as u64;
+                    }
+                }
+                if value["status"] == "pending" {
+                    let start = cached.and_then(|c| c.pending_since).unwrap_or(now);
+                    if now.duration_since(start) >= Duration::from_secs(2) {
+                        value = status("unavailable");
+                    } else {
+                        waiting = Some(start);
+                        delay = if key == Channel::Load {
+                            key.period()
+                        } else {
+                            100
+                        };
+                        // Avoid flicker while a background shell scan finishes.
+                        if let Some(prior) =
+                            cached.filter(|p| repeat && !deliver && p.value["status"] == "ready")
+                        {
+                            value = prior.value.clone();
                         }
                     }
                 }
-                if force || self.last.get(key).is_none_or(|(prior, _)| prior != &value) {
-                    out.snapshots.insert(key.to_owned(), value.clone());
+                if deliver || cached.is_none_or(|p| p.value != value) {
+                    out.snapshots.insert(key.key().to_owned(), value.clone());
                 }
-                self.last
-                    .insert(key, (value, now + Duration::from_millis(delay)));
-                out.next_ms = out.next_ms.min(delay);
-            };
-        publish("playback", true, 60000, &|| {
-            ready(json!({"paused":input.paused}))
-        });
-        publish("clock", true, 1000 - wall.rem_euclid(1000) as u64, &|| {
-            if input.hwnd.is_some() {
-                ready(json!({"unixMs":wall}))
-            } else {
-                demo("clock", input.frame)
+                let due = (allowed && delay > 0).then(|| now + Duration::from_millis(delay));
+                self.last.insert(
+                    key,
+                    Cached {
+                        value,
+                        due,
+                        pending_since: waiting,
+                    },
+                );
+            } else if deliver {
+                out.snapshots
+                    .insert(key.key().to_owned(), self.last[&key].value.clone());
             }
-        });
-        let opts = input.options;
-        publish("params", true, 60000, &|| ready(&opts["params"]));
-        for &(key, sensor, period) in SENSORS {
-            publish(key, input.grants.contains(&sensor), period, &|| {
-                input.read(key, sensor)
-            });
-        }
-        let trail = &opts["trail"];
-        let custom = trail["kind"] == "custom" && trail["opacity"].as_f64() != Some(0.);
-        publish("trail", custom, 60000, &|| {
-            ready(json!({
-                "kind":"custom","color":trail["color"].as_str().unwrap_or("#70caff"),
-                "duration":trail["duration"].as_f64().unwrap_or(420.).round(),
-                "opacity":trail["opacity"].as_f64().unwrap_or(80.),
-                "count":trail["count"].as_u64().unwrap_or(16)
-            }))
-        });
-        publish(
-            "cursor",
-            custom && trail["opacity"].as_f64() != Some(0.),
-            34,
-            &|| {
-                input
-                    .hwnd
-                    .map(|h| Plane::new(opts).point(h))
-                    .unwrap_or_else(|| ready(Value::Null))
-            },
-        );
-        publish(
-            "layout",
-            opts["icon_mode"] == "custom" || opts["sync_displays"] == true,
-            2000,
-            &|| {
-                if let Some(handle) = input.hwnd {
-                    Plane::new(opts).regions(handle, false, opts)
-                } else {
-                    ready(
-                        json!({"viewport":{"x":0,"y":0,"width":1,"height":1},"timeOrigin":0,
-                "occupiedAreas":if opts["icon_mode"]=="custom" {demo("desktop.icons",0)["value"].clone()}else{json!([])}}),
-                    )
+            let entry = &self.last[&key];
+            if repeat || entry.value["status"] == "pending" {
+                if let Some(due) = entry.due {
+                    next = Some(next.map_or(due, |n| n.min(due)));
                 }
-            },
-        );
+                keep_audio |= matches!(key, Channel::Audio | Channel::Beat);
+            }
+        }
+        if !keep_audio {
+            self.audio.release();
+        }
+        self.watching = watch;
+        if let Some(due) = next {
+            out.next_ms = (due.saturating_duration_since(now).as_millis() as u64).max(1);
+        }
         out
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::catalog::ALL;
     use super::*;
     fn preview(grants: &BTreeSet<Permission>, paused: bool) -> Batch {
         Schedule::default().tick(
@@ -191,48 +275,148 @@ mod tests {
                 hwnd: None,
                 frame: 0,
                 options: &json!({"params":{}}),
+                metrics: &Metrics::default(),
             },
             true,
+            ALL.iter().copied().collect(),
+            BTreeSet::new(),
         )
     }
+
     #[test]
     fn no_implicit_permissions_or_stale_values() {
         let blocked = preview(&BTreeSet::new(), false);
-        for &(key, grant, _) in SENSORS {
-            assert_eq!(blocked.snapshots[key], status("denied"));
+        for &key in ALL {
+            let Some(grant) = key.permission() else {
+                continue;
+            };
+            assert_eq!(blocked.snapshots[key.key()], status("denied"));
             let set = BTreeSet::from([grant]);
             let only = preview(&set, false);
-            for &(other, flag, _) in SENSORS {
-                assert_eq!(only.snapshots[other]["status"] == "ready", flag == grant);
+            for &other in ALL {
+                if let Some(flag) = other.permission() {
+                    assert_eq!(
+                        only.snapshots[other.key()]["status"] == "ready",
+                        flag == grant
+                    );
+                }
             }
-            assert_eq!(preview(&set, true).snapshots[key], status("paused"));
+            assert_eq!(preview(&set, true).snapshots[key.key()], status("paused"));
         }
         assert_eq!(
             blocked.snapshots["playback"],
             ready(json!({"paused":false}))
         );
-        assert!(blocked.next_ms <= 1000);
     }
+
     #[test]
-    fn old_avoidance_does_not_grant_individual_rectangles() {
-        let options = json!({"params":{},"icon_mode":"custom"});
-        let data = Schedule::default().tick(
-            Input {
-                grants: &BTreeSet::new(),
-                paused: false,
-                hwnd: None,
-                frame: 0,
-                options: &options,
-            },
-            true,
+    fn only_active_readers_schedule_work() {
+        use Channel::*;
+        let grants = ALL.iter().filter_map(|k| k.permission()).collect();
+        let opt = json!({"icon_mode":"custom","params":{}});
+        let metrics = Metrics::default();
+        let input = |paused| Input {
+            grants: &grants,
+            options: &opt,
+            hwnd: None,
+            paused,
+            frame: 0,
+            metrics: &metrics,
+        };
+        let mut s = Schedule::default();
+        READS.set(0);
+        let idle = s.tick(input(false), true, BTreeSet::new(), BTreeSet::new());
+        assert_eq!(READS.get(), 0);
+        assert!(idle.snapshots.is_empty() && s.last.is_empty());
+        assert_eq!(idle.next_ms, 0);
+        let single = s.tick(
+            input(false),
+            false,
+            BTreeSet::new(),
+            BTreeSet::from([Theme]),
         );
-        assert_eq!(data.snapshots["desktop.icons"], status("denied"));
-        assert_eq!(data.snapshots["layout"]["status"], "ready");
+        assert_eq!(single.next_ms, 0);
+        assert_eq!(single.snapshots.len(), 1);
+        assert_eq!(s.last.len(), 1);
+        assert_eq!(READS.get(), 1);
+        let watch = BTreeSet::from([Beat, Layout]);
+        let running = s.tick(input(false), false, watch.clone(), BTreeSet::new());
+        assert_eq!(running.next_ms, 50);
+        assert!(!running.snapshots.contains_key("desktop.icons"));
+        assert_eq!(running.snapshots["layout"]["status"], "ready");
+        assert_eq!(READS.get(), 3);
+        let paused = s.tick(input(true), false, watch.clone(), BTreeSet::new());
+        assert_eq!(paused.next_ms, 0);
+        assert_eq!(paused.snapshots["audio.beat"], status("paused"));
+        let stopped = s.tick(input(false), false, BTreeSet::new(), BTreeSet::new());
+        assert_eq!(stopped.next_ms, 0);
+        assert!(stopped.snapshots.is_empty());
+        assert_eq!(READS.get(), 3);
+    }
+
+    #[test]
+    fn event_only_and_denied_keys_do_not_schedule_a_timer() {
+        let metrics = Metrics::default();
+        let grants = BTreeSet::new();
+        let input = || Input {
+            grants: &grants,
+            options: &Value::Null,
+            hwnd: Some(1),
+            paused: false,
+            frame: 0,
+            metrics: &metrics,
+        };
+        let watch = BTreeSet::from([
+            Channel::Reason,
+            Channel::Params,
+            Channel::Icons,
+            Channel::Audio,
+        ]);
+        let mut s = Schedule::default();
+        READS.set(0);
+        let batch = s.tick(input(), true, watch.clone(), BTreeSet::new());
+        assert_eq!(batch.next_ms, 0);
+        assert_eq!(batch.snapshots["audio.spectrum"], status("denied"));
+        assert_eq!(batch.snapshots["desktop.icons"], status("denied"));
+        assert_eq!(READS.get(), 2);
+        let repeat = s.tick(input(), false, watch, BTreeSet::new());
+        assert!(repeat.snapshots.is_empty());
+        assert_eq!(repeat.next_ms, 0);
+        assert_eq!(READS.get(), 2);
+    }
+
+    #[test]
+    fn playback_does_not_echo_untrusted_metrics() {
+        let grants = BTreeSet::new();
+        let metrics = Metrics {
+            reason: Some("window name".into()),
+            target: Some(75),
+            actual: Some(5000.),
+        };
+        let batch = Schedule::default().tick(
+            Input {
+                grants: &grants,
+                options: &Value::Null,
+                paused: true,
+                hwnd: Some(1),
+                frame: 0,
+                metrics: &metrics,
+            },
+            false,
+            BTreeSet::from([Channel::Reason, Channel::Fps]),
+            BTreeSet::new(),
+        );
+        assert_eq!(batch.snapshots["playback.reason"], ready("unknown"));
+        assert_eq!(
+            batch.snapshots["playback.fps"],
+            ready(json!({"target":0,"actual":null}))
+        );
+        assert_eq!(batch.next_ms, 0);
     }
 
     #[test]
     fn author_preview_is_a_fixed_rust_snapshot() {
-        let grants = SENSORS.iter().map(|s| s.1).collect();
+        let grants = ALL.iter().filter_map(|k| k.permission()).collect();
         let values = preview(&grants, false).snapshots;
         assert_eq!(
             values["audio.spectrum"]["value"]["bands"]

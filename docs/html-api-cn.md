@@ -1,8 +1,8 @@
 # Wallitor HTML 壁纸 API v1
 
-[English](html-api.md) · [TypeScript 类型声明](../skills/wallitor/wallitor.d.ts) · [HTML 项目与兼容事件](personalization.md#html-runtime-api)
+[English](html-api.md) · [TypeScript 类型声明](../skills/wallitor/wallitor.d.ts) · [接口清单](../skills/wallitor/schema.json) · [HTML 项目与兼容事件](personalization.md#html-runtime-api)
 
-从 Wallitor 1.4.0 开始，本地 HTML 壁纸可以通过 `window.wallitor` 读取数据。v1 的数据由 Rust 提供，JavaScript 只能读取已经送达当前页面的只读快照。无需安装依赖、联网或调用原生方法。
+从 Wallitor 1.4.0 开始，本地 HTML 壁纸可以通过 `window.wallitor` 读取 Rust 提供的播放状态和系统数据。接口只提供不可修改的快照，无需安装依赖或联网。
 
 ## 先做一个时钟
 
@@ -49,14 +49,14 @@
 </script>
 ```
 
-在 **添加壁纸 → 内置示例 → 潮汐时钟** 中选择 **添加到壁纸库**，即可试用[完整示例](https://github.com/r3turNO/wallitor/blob/main/examples/tide-clock.html)。它声明了全部六项可选数据，新导入时六项默认开启。彩色磨砂玻璃随系统主题切换明暗。时钟按 Windows 显示语言排版日期，显示 CPU、内存和电量，避开桌面图标，秒刻度随声音起伏。点击 **全部撤销** 后仍能显示时间。
+在 **添加壁纸 → 内置示例 → 潮汐时钟** 中选择 **添加到壁纸库**，即可试用[完整示例](https://github.com/r3turNO/wallitor/blob/main/examples/tide-clock.html)。它声明了 12 项可选数据中的 6 项，新导入时会开启这 6 项。彩色磨砂玻璃随系统主题切换明暗。时钟按 Windows 显示语言排版日期，显示 CPU、内存和电量，避开桌面图标，秒刻度随声音起伏。点击 **全部撤销** 后仍能显示时间。
 
 ## 声明所需数据
 
 在单文件 HTML 或目录项目根目录的 `index.html` 中，按上例写入一个内联 `<script type="application/json" id="wallitor-api">`。如果只显示时间，可以省略整个声明。JSON 正文最多 4,096 个 UTF-8 字节，仅包含两个字段。
 
 - `apiVersion` 为数字 `1`。
-- `uses` 为数组，从下文六个可选键中选取实际需要的键，区分大小写且不得重复。基础键和由已有特效控制的键无需写入。
+- `uses` 为数组，从下方可选数据表中选取实际需要的键。键名区分大小写且不得重复。请勿写入基础键或由已有特效控制的键。
 
 Rust 读取入口文件的原始内容。运行时修改 DOM 无法扩大读取范围。使用外部 `src`、重复声明、重复键、额外字段、未知键和不支持的版本都会导致声明无效。可编辑的壁纸参数继续放在独立的 `wallitor-properties` 脚本中。可用 `wallitor-gui.exe validate <文件或目录>` 离线检查源码。
 
@@ -65,8 +65,8 @@ Rust 读取入口文件的原始内容。运行时修改 DOM 无法扩大读取�
 | 成员 | 行为 |
 | --- | --- |
 | `apiVersion` | 整数 `1`，独立于应用版本。先检查 `window.wallitor?.apiVersion === 1`。 |
-| `get(key)` | 同步读取最近一次送达的快照，例如 `api.get('clock')`。 |
-| `subscribe(key, callback)` | 立即用当前快照调用一次回调，随后在更新时通知。返回的函数可移除该监听，重复清理也安全。 |
+| `get(key)` | 立即返回本地最新快照。首次读取可能返回 `pending`，播放器会按需请求一次采样。 |
+| `subscribe(key, callback)` | 立即用当前快照调用一次回调，随后在更新时通知。返回的函数用于退订，可以重复调用。 |
 
 快照形如 `{ status: 'ready', value: ... }`。快照及嵌套对象均不可修改。除 `ready` 外，所有状态的 `value` 都是 `null`。应先判断状态，因为 `cursor` 在 `ready` 时也可能返回空值。
 
@@ -79,7 +79,9 @@ Rust 读取入口文件的原始内容。运行时修改 DOM 无法扩大读取�
 | `paused` | 停止计时器并保留最后一帧，恢复后等待新采样。 |
 | `unsupported` | 当前运行环境无法识别这个键，跳过该效果。 |
 
-采样由受信任的播放器调度。读取和订阅均不会触发 IPC、申请权限、改变频率或启动采集。取消订阅只移除页面内的回调。下表列出正常播放时的目标频率，连续相同的值可能合并，主动刷新时也可能再次收到相同值。每批数据先全部写入缓存，再触发回调，因此可以在回调内用 `get` 读取其他键。
+桌面播放时按需采样。仅声明可选数据不会启动采集。首次订阅某个键时开始定期更新，效果结束时请调用返回的函数退订。最后一个订阅者退出后，播放器停止为这张壁纸定期采集该项数据。
+
+用 `get` 读取一次快照。若要在数据到达时立即更新画面，请使用 `subscribe`。连续调用 `get` 受原生采样间隔限制，逐帧轮询也不会提高更新频率。两种读取方式都无法更改权限。每批快照先全部写入缓存，再触发回调，内容未变时可能跳过通知。
 
 ## 数据键
 
@@ -88,8 +90,12 @@ Rust 读取入口文件的原始内容。运行时修改 DOM 无法扩大读取�
 | 键 | `ready` 时的值 | 更新时机 |
 | --- | --- | --- |
 | `clock` | `{ unixMs }`，Unix 毫秒时间戳。用 `new Date(value.unixMs)` 格式化。 | 每秒 |
-| `playback` | `{ paused }`，布尔值。暂停时仍为 `ready`。不含窗口标题、应用名和暂停原因。 | 播放状态变化时 |
+| `playback` | `{ paused }`，布尔值。暂停时仍为 `ready`。 | 播放状态变化时 |
+| `playback.reason` | `playing` 播放中、`manual` 手动暂停、`fullscreen` 全屏、`maximized` 最大化、`battery` 电池供电、`unknown` 原因未知。不含窗口标题或应用名。 | 原因变化时 |
+| `playback.fps` | `{ target, actual }`。帧率上限 `target` 为 `0`（不限）、`15`、`24`、`30` 或 `60` FPS。`actual` 为实测帧率或 `null`。 | 每秒 |
 | `params` | 参数名与取值组成的对象，已合并默认值和已保存的设置。未保存的预览改动通过 `wallitor:params` 获取。 | 加载和保存修改时 |
+
+订阅 `playback.fps` 后，播放器才开始测量 `actual`，即沙盒每秒调度 `requestAnimationFrame` 回调的帧数。测量时间不足一秒、没有帧回调或暂停时为 `null`。这个值无法反映 GPU 的实际呈现帧率。
 
 ### 可选数据
 
@@ -98,13 +104,21 @@ Rust 读取入口文件的原始内容。运行时修改 DOM 无法扩大读取�
 | 键 | `ready` 时的值 | 采样间隔 |
 | --- | --- | --- |
 | `system.theme` | Windows 应用使用的 `'dark'` 或 `'light'` 模式 | 2 秒 |
+| `system.accentColor` | Windows 强调色，格式为 `#RRGGBB` 字符串 | 2 秒 |
 | `system.language` | Windows 显示语言标签，如 `zh-CN` 或 `en-US`，独立于 Wallitor 界面语言 | 5 秒 |
+| `system.timeFormat` | Windows 时制偏好，`'12h'` 或 `'24h'` | 5 秒 |
+| `system.accessibility` | `{ highContrast, reducedMotion }`，两个布尔值，分别表示是否启用高对比度、是否偏好减少动画 | 2 秒 |
 | `system.load` | `{ cpu, memory }`，整机 CPU、内存使用率，各为 0 到 1，不含进程信息 | 2 秒 |
 | `system.power` | `{ source, battery }`。供电方式为 `'ac'`、`'battery'` 或 `'unknown'`。剩余电量为 0 到 1，无电池或电量未知时为 `null`。 | 5 秒 |
+| `system.uptime` | `{ seconds }`，Windows 启动后经过的整秒数 | 1 秒 |
+| `display.workArea` | `{ x, y, width, height }`，当前屏幕的可用工作区，按壁纸画布裁剪并归一化 | 2 秒 |
 | `audio.spectrum` | `{ bands, level }`。`bands` 是从低频到高频的 32 个频段强度，`level` 是整体强度，取值均为 0 到 1。 | 50 毫秒（20 Hz） |
+| `audio.beat` | `{ strength, bass }`，低频强度的上升量和当前低频强度，取值均为 0 到 1 | 50 毫秒（20 Hz） |
 | `desktop.icons` | 当前播放器范围内可见的桌面项矩形数组，每项一个，边缘按播放器范围裁剪 | 2 秒 |
 
-**音频。** Rust 通过 WASAPI 回环读取默认播放设备的混音，提取并量化频谱和整体强度用于可视化。数据可能反映通话和通知声。壁纸收不到麦克风输入、原始音频、相位和应用名称。强度表示声音信号的强弱，不能据此推断音量滑块的位置。
+**音频。** Rust 通过 WASAPI 回环分析默认播放设备的混音。做脉冲动画可声明 `audio.beat`，绘制频段柱状图可声明 `audio.spectrum`。两项权限独立，都可能反映通话和通知声。壁纸收不到麦克风输入、原始音频、相位和应用名称。`level` 表示信号强度，不能据此推断音量滑块的位置。
+
+`bass` 是最低三个频段量化后的平均强度。`strength` 只取相邻两次采样中 `bass` 的正向增量，首次采样和中断后重置为 `0`。可用它触发脉冲动画，无法直接读出每分钟节拍数（BPM）。
 
 想试一个强度计，可以把 `"audio.spectrum"` 加入已有的 `uses` 数组。将以下代码放在正文内的另一个脚本中。
 
@@ -120,7 +134,9 @@ if (window.wallitor?.apiVersion === 1) {
 }
 ```
 
-**图标。** 每项是 `{ x, y, width, height }`，坐标已经考虑缩放和锚点，以壁纸画布左上角为原点。把 `x` 和 `width` 乘以画布宽度，`y` 和 `height` 乘以画布高度，即可得到实际绘制区域。矩形描述图标占用的格子，可能反映用户的排列习惯。数据不含名称、路径、图像或稳定 ID，也不要依赖数组顺序。成功读取但没有可见图标时返回 `[]`。无法访问桌面或桌面项超过 512 个时可能返回 `unavailable`。
+**坐标。** `display.workArea` 返回当前显示器工作区与播放器可见区域的交集，可用来让时钟避开任务栏。工作区和 `desktop.icons` 都用当前画布的局部坐标，范围为 0 到 1，跨屏时也一样。坐标已考虑缩放和锚点，以画布左上角为原点。把 `x` 和 `width` 乘以画布宽度，`y` 和 `height` 乘以画布高度，即可得到实际绘制区域。
+
+**图标。** 矩形描述图标占用的格子，可能反映用户的排列习惯。数据不含名称、路径、图像或稳定 ID，也不要依赖数组顺序。成功读取但没有可见图标时返回 `[]`。无法访问桌面或桌面项超过 512 个时可能返回 `unavailable`。
 
 ### 已有特效控制的数据
 
@@ -139,8 +155,8 @@ if (window.wallitor?.apiVersion === 1) {
 ## 权限与隐私
 
 1. 通过应用、内置示例、CLI `import` 或 `.wallitor` 壁纸包新建壁纸条目时，只有 HTML 入口文件声明的可选数据默认开启。壁纸包保留源码中的声明，不携带作者的本机授权记录。
-2. 选中壁纸，打开 **个性化 → 数据权限**，可逐项关闭或点击 **全部撤销**。Wallitor 会立即清空对应快照并停止发送这些数据，无法收回脚本已复制的内容。若要停止共享鼠标和布局，请单独关闭对应特效。重新开启音频频谱或单个图标位置时需要确认。
-3. Rust 将授权保存在 `%LOCALAPPDATA%\Wallitor\permissions-v1.json`，按壁纸库和壁纸 ID 隔离。授权绑定入口路径及实际加载内容的 SHA-256 摘要，目录项目的 CSS、JavaScript 和其他资源也参与计算。已有条目保留原选择，包括全部关闭。授权记录缺失或损坏时，六项可选数据均不可用。旧壁纸没有记录也不会自动开启。`config.json` 不能授予这些权限。
+2. 选中壁纸，打开 **个性化 → 数据权限**，可逐项关闭或点击 **全部撤销**。Wallitor 会立即清空对应快照并停止发送这些数据，无法收回脚本已复制的内容。若要停止共享鼠标和布局，请单独关闭对应特效。重新开启 `audio.spectrum`、`audio.beat` 或 `desktop.icons` 时需要确认。
+3. Rust 将授权保存在 `%LOCALAPPDATA%\Wallitor\permissions-v1.json`，按壁纸库和壁纸 ID 隔离。授权绑定入口路径及实际加载内容的 SHA-256 摘要，目录项目的 CSS、JavaScript 和其他资源也参与计算。已有条目保留原选择，包括全部关闭。授权记录缺失或损坏时，所有可选数据均不可用。旧壁纸没有记录也不会自动开启。`config.json` 不能授予这些权限。
 4. CLI `update` 会清除旧授权。手动改动文件后，Wallitor 会在下次读取文档或检查权限时核对内容，一旦发现变化，旧授权即失效。两种情况都不会恢复导入时的默认值。请先审阅新代码，再到应用中手动开启需要的项。
 
 ## 预览与兼容性

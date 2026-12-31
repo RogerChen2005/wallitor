@@ -13,6 +13,13 @@ pub(super) struct Spectrum {
 }
 
 impl Spectrum {
+    /// Average the lowest three Mel bands, already quantized to 0..100.
+    /// No second FFT or raw audio history is needed for a beat visualizer.
+    pub(super) fn bass(self) -> u8 {
+        let sum = self.bands[..3].iter().map(|&x| u16::from(x)).sum::<u16>();
+        ((sum + 1) / 3) as u8
+    }
+
     pub(super) fn json(self) -> Value {
         json!({
             "bands": self.bands.map(|x| x as f64 / 100.0),
@@ -118,6 +125,17 @@ impl Analyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bass_uses_only_the_lowest_three_bands() {
+        let mut frame = Spectrum::default();
+        frame.bands[3..].fill(100);
+        assert_eq!(frame.bass(), 0);
+        frame.bands[..3].copy_from_slice(&[10, 32, 90]);
+        assert_eq!(frame.bass(), 44);
+        frame.bands[..3].fill(100);
+        assert_eq!(frame.bass(), 100);
+    }
 
     #[test]
     fn a_short_silent_packet_keeps_audio_in_the_same_window() {

@@ -8,12 +8,13 @@ import { languages, examples, pages } from './lib/catalog.js'
 import { generate } from './lib/documents.js'
 
 const read = (path) => readFileSync(path, 'utf8')
+const schemaPath = '../skills/wallitor/schema.json'
 const previewPolicy =
   "default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'"
 
 // Only the seven reviewed samples in the repository. Community files must
 // never go through this build pipeline or execute on the documentation site.
-function assets(out, documents) {
+function assets(out, documents, schema) {
   function file(dest, body) {
     const path = join(out, dest)
     mkdirSync(dirname(path), { recursive: true })
@@ -35,6 +36,7 @@ function assets(out, documents) {
   )
   copy('node_modules/minisearch/dist/umd/index.js', 'assets/minisearch.js')
   download('../skills/wallitor/wallitor.d.ts', 'wallitor.d.ts')
+  download(schemaPath, 'schema.json')
   download('../skills/wallitor/templates/clock.html', 'clock.html')
   file(
     'licenses.txt',
@@ -48,13 +50,14 @@ function assets(out, documents) {
       .join('\n\n') + '\n\nGitHub mark · Simple Icons (CC0-1.0)\n'
   )
   const frame = read('../wallitor-gui/video/frame.js')
+  const channels = schema.channels.map(({ key, periodMs }) => key + ':' + periodMs).join(',')
   const samples = read('../wallitor-gui/video/demoSnapshots.json')
   // No fetch calls are required, even when opened from a file: URL.
   file('assets/sample-data.js', 'window.wallitorDemo = ' + samples.trim() + ';\n')
   const prelude = `<!doctype html>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${previewPolicy}">
-<script data-fps="24">${frame}</script>
+<script data-fps="24" data-channels="${channels}">${frame}</script>
 `
   file('assets/prelude.js', 'window.wallitorPrelude = ' + JSON.stringify(prelude) + ';\n')
   for (const [id] of examples) {
@@ -108,16 +111,19 @@ export default async function (config) {
     '../wallitor-gui/video/demoSnapshots.json',
     '../skills/wallitor/templates/clock.html',
     '../skills/wallitor/wallitor.d.ts',
+    schemaPath,
     '../wallitor-gui/package.json'
   ]) {
     config.addWatchTarget(path)
   }
-  let documents
+  let documents, schema
   config.on('eleventy.before', () => {
+    schema = JSON.parse(read(schemaPath))
     documents = generate()
   })
   config.addGlobalData('documents', () => documents)
-  config.on('eleventy.after', ({ dir }) => assets(dir.output, documents))
+  config.addGlobalData('apiSchema', () => schema)
+  config.on('eleventy.after', ({ dir }) => assets(dir.output, documents, schema))
   config.setServerOptions({ showAllHosts: false })
   return { dir: { input: 'src', output: 'dist' }, templateFormats: ['njk'] }
 }

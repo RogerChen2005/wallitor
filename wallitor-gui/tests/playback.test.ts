@@ -46,6 +46,48 @@ afterEach(() => {
 })
 
 describe('automatic pause', () => {
+  it('sends only the primary cause to a paused scene without replaying or disclosing sources', async () => {
+    const video = mockVideo()
+    video.paused = false
+    const source = {
+      kind: 'fullscreen' as const,
+      pid: 42,
+      display: 'A',
+      title: 'Private title',
+      program: 'player.exe',
+      class: 'View'
+    }
+    const check = vi
+      .fn<() => Promise<WindowCoverage>>()
+      .mockResolvedValue({ ...both, sources: [source] })
+    const update = vi.fn()
+    const pause = new AutoPause(video, check, async () => unplugged, undefined, undefined, update)
+    const policy = { ...both, battery: true }
+    pause.setPolicy(policy)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(video.pause).toHaveBeenCalledExactlyOnceWith('fullscreen')
+    source.title = 'Another private title'
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(update).not.toHaveBeenCalled()
+    check.mockResolvedValueOnce(maximized).mockResolvedValueOnce(none)
+    await vi.advanceTimersByTimeAsync(2000)
+    pause.setPolicy({ ...policy, manual: true })
+    pause.setPolicy({ ...policy, manual: true })
+    expect(vi.getTimerCount()).toBe(0)
+    pause.setPolicy(policy)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(update.mock.calls).toEqual([['maximized'], ['battery'], ['manual'], ['fullscreen']])
+    expect(video.pause).toHaveBeenCalledOnce()
+    expect(video.play).not.toHaveBeenCalled()
+    pause.setPolicy(none)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(video.play).toHaveBeenCalledOnce()
+    pause.setPolicy({ ...none, manual: true })
+    expect(video.pause).toHaveBeenLastCalledWith('manual')
+    pause.dispose()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('holds a manual pause across stale checks and rechecks other causes before resuming', async () => {
     const video = mockVideo()
     video.paused = false

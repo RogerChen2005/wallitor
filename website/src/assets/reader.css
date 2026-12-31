@@ -240,6 +240,21 @@ pre code {
   width: 15px;
   height: 15px;
 }
+.api-index summary {
+  margin-top: 16px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.api-index .scroll-table {
+  margin: 10px 0;
+}
+.api-index td:first-child {
+  white-space: nowrap;
+}
+.api-index td:last-child {
+  min-width: 16em;
+}
 .pagination {
   display: flex;
   gap: 16px;

@@ -2,11 +2,11 @@
 
 ## HTML 壁纸数据权限
 
-1.4.0 的[只读 API](html-api-cn.md) 由 Rust 提供数据。新导入 HTML 壁纸时，入口文件声明的可选数据默认开启。例如，在 **添加壁纸 → 内置示例** 中添加「潮汐时钟」，它声明了系统主题、显示语言、系统负载、电源状态、音频频谱和单个图标位置。选中封面，在 **个性化 → 数据权限** 中关闭不想共享的项。动态预览使用模拟数据，桌面播放时才会收到获准的真实数据。
+1.4.0 的[只读 API](html-api-cn.md) 由 Rust 提供数据。新导入 HTML 壁纸时，入口文件声明的可选数据默认开启，页面实际读取或订阅时才采样。例如，在 **添加壁纸 → 内置示例** 中添加「潮汐时钟」，它只声明了其中 6 项，包括系统主题、显示语言、系统负载、电源状态、音频频谱和单个图标位置。选中封面，在 **个性化 → 数据权限** 中关闭不想共享的项。动态预览使用模拟数据，桌面播放时才会收到获准的真实数据。
 
-开关立即生效，无需点 **保存效果**。音频频谱可能反映通话和通知声，单个图标位置可能反映排列习惯，重新开启这两项时需要确认。点 **全部撤销** 会清空旧快照并停止共享可选数据，无法收回页面已经复制的值。自绘拖尾、由壁纸避让和跨屏联动仍需通过各自的开关手动开启。
+开关立即生效，无需点 **保存效果**。音频频谱和音频节拍可能反映通话和通知声，单个图标位置可能反映排列习惯。重新开启这三项时需要确认。点 **全部撤销** 会清空旧快照并停止共享可选数据，无法收回页面已经复制的值。自绘拖尾、由壁纸避让和跨屏联动仍需通过各自的开关手动开启。
 
-授权保存在 `%LOCALAPPDATA%\Wallitor\permissions-v1.json`，绑定本地壁纸库、壁纸 ID、入口和实际加载的文件内容。已有壁纸保留原选择，包括全部关闭。授权记录缺失或损坏时，六项均关闭。CLI `update` 或检测到文件内容变化后，旧授权失效，需核对新内容并手动开启所需权限。**由壁纸避让** 只共享合并区域，与单个图标位置 `desktop.icons` 分开控制。
+授权保存在 `%LOCALAPPDATA%\Wallitor\permissions-v1.json`，绑定本地壁纸库、壁纸 ID、入口和实际加载的文件内容。已有壁纸保留原选择，包括全部关闭。授权记录缺失或损坏时，所有可选数据均关闭。CLI `update` 或检测到文件内容变化后，旧授权失效，需核对新内容并手动开启所需权限。**由壁纸避让** 只共享合并区域，与单个图标位置 `desktop.icons` 分开控制。
 
 ## 试用自绘拖尾
 
@@ -84,7 +84,7 @@ resource/
 
 ## HTML runtime API
 
-For Wallitor 1.4.0 and later, see the [read-only `window.wallitor` API](html-api.md) and [TypeScript declarations](../skills/wallitor/wallitor.d.ts). Rust produces the v1 snapshots. New imports enable the optional keys declared in the HTML entry file. Turn off individual items or revoke them all under **Personalize → Data permissions**. Changes take effect immediately. The asset helper and events below retain their existing behavior. In particular, `wallitor:params` includes unsaved preview edits, while `window.wallitor.get('params')` reads the saved values merged with defaults.
+For Wallitor 1.4.0 and later, see the [read-only `window.wallitor` API](html-api.md) and [TypeScript declarations](../skills/wallitor/wallitor.d.ts). Rust samples optional data only when a page reads or subscribes to it. New imports enable the optional keys declared in the HTML entry file. Turn off individual items or revoke them all under **Personalize → Data permissions**. Changes take effect immediately. The asset helper and events below retain their existing behavior. In particular, `wallitor:params` includes unsaved preview edits, while `window.wallitor.get('params')` reads the saved values merged with defaults.
 
 Choose **HTML folder** to copy a project rooted at `index.html`. A single-file import copies only the selected HTML. Keep CSS, scripts, images and fonts inside the project. Use relative references such as `<link rel="stylesheet" href="./style.css">` and `<script src="./comet.js" defer></script>`. See [CLI usage and file limits](agent.md) and [package format](wallpaper-package.md).
 

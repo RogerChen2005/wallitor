@@ -29,6 +29,12 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+      - name: Check bilingual docs and the published wallpaper API schema
+        working-directory: website
+        run: |
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm test
       - name: Test window coverage and desktop attachment
         run: ../wallitor-core/tests/windows.ps1
       - name: Build matching x64 DLL

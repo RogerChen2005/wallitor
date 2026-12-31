@@ -36,7 +36,7 @@ uv run $preview $work --size 1280x720 --size 720x1280 --watch
 
 Edit the copy in `$work`. After each save, read the latest JSON line. Check `ok`, each view's `errors` and the PNG at `screenshot`. Inspect each image for blank areas and clipping. Stop with **Ctrl+C**.
 
-Preview runs in an offline browser with hardware acceleration disabled. The 1.4.0 development build uses fixed sample data here. Check actual [data permissions](api.md) during desktop playback.
+Preview runs in an offline browser with hardware acceleration disabled. In 1.4.0 and later the preview uses fixed sample data. Check actual [data permissions](api.md) during desktop playback.
 
 ## Import and keep the ID
 

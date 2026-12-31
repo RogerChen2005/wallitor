@@ -53,7 +53,7 @@ Use one declaration per page. The JSON body can contain up to 64 keys and occupy
 ## Preview and save changes
 
 - The `wallitor:params` event includes unsaved preview edits. **Save effects** or **Apply** writes the choices to `option.params` in `resource/<id>/config.json`. Keep key names stable across revisions so compatible choices carry over.
-- In the 1.4.0 development build, the [read-only API](api.md) exposes saved values merged with defaults through `get('params')`. Declare optional data separately in the `uses` array of `wallitor-api`. New imports enable the declared keys by default. Wallpaper controls cannot change these permissions.
+- In 1.4.0 and later, the [read-only API](api.md) exposes saved values merged with defaults through `get('params')`. Declare optional data separately in the `uses` array of `wallitor-api`. New imports enable declared keys by default. Sampling begins when the page reads or subscribes to a key. Wallpaper controls cannot change these permissions.
 
 ## HTML runtime API
 

@@ -2,7 +2,7 @@
 <section class="hero">
   <div class="sky" data-scene="{{ d.featuredScene.id }}"><img src="{{ r }}covers/{{ d.featuredScene.id }}.jpg" alt="" fetchpriority="high"></div>
   <div class="intro">
-    <div class="hero-title"><h1>{{ d.title }}</h1><span>v{{ d.version }} {{ '开发版' if zh else 'dev' }}</span></div>
+    <div class="hero-title"><h1>{{ d.title }}</h1><span>v{{ d.version }}</span></div>
     <p>{{ d.description }}</p>
     <div class="hero-actions">
       <a class="button primary" href="{{ link('getting-started') }}">{{ '快速开始' if zh else 'Quick start' }}{{ ico('arrow-right') }}</a>

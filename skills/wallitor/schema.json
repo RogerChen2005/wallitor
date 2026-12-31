@@ -1,0 +1,137 @@
+{
+  "apiVersion": 1,
+  "channels": [
+    {
+      "key": "clock",
+      "periodMs": 1000,
+      "scope": "base",
+      "type": "Readonly<{ unixMs: number }>"
+    },
+    {
+      "key": "params",
+      "periodMs": 0,
+      "scope": "base",
+      "type": "Readonly<Record<string, string | number | boolean>>"
+    },
+    {
+      "key": "playback",
+      "periodMs": 0,
+      "scope": "base",
+      "type": "Readonly<{ paused: boolean }>"
+    },
+    {
+      "key": "playback.reason",
+      "periodMs": 0,
+      "scope": "base",
+      "type": "'playing' | 'manual' | 'fullscreen' | 'maximized' | 'battery' | 'unknown'"
+    },
+    {
+      "key": "playback.fps",
+      "periodMs": 1000,
+      "scope": "base",
+      "type": "Readonly<{ target: number, actual: number | null }>"
+    },
+    {
+      "key": "layout",
+      "periodMs": 2000,
+      "scope": "effect",
+      "type": "Readonly<{ viewport: Rect, timeOrigin: number, occupiedAreas: readonly Rect[] }>"
+    },
+    {
+      "key": "cursor",
+      "periodMs": 34,
+      "scope": "effect",
+      "type": "Readonly<{ x: number, y: number }> | null"
+    },
+    {
+      "key": "trail",
+      "periodMs": 0,
+      "scope": "effect",
+      "type": "Readonly<{ kind: 'custom', color: string, duration: number, opacity: number, count: number }>"
+    },
+    {
+      "key": "system.theme",
+      "label": "permissionsTheme",
+      "periodMs": 2000,
+      "scope": "optional",
+      "type": "'light' | 'dark'"
+    },
+    {
+      "key": "system.language",
+      "label": "permissionsLanguage",
+      "periodMs": 5000,
+      "scope": "optional",
+      "type": "string"
+    },
+    {
+      "key": "system.load",
+      "label": "permissionsLoad",
+      "periodMs": 2000,
+      "scope": "optional",
+      "type": "Readonly<{ cpu: number, memory: number }>"
+    },
+    {
+      "key": "system.power",
+      "label": "permissionsPower",
+      "periodMs": 5000,
+      "scope": "optional",
+      "type": "Readonly<{ source: 'ac' | 'battery' | 'unknown', battery: number | null }>"
+    },
+    {
+      "key": "audio.spectrum",
+      "label": "permissionsAudio",
+      "periodMs": 50,
+      "scope": "optional",
+      "type": "Readonly<{ bands: Spectrum, level: number }>"
+    },
+    {
+      "key": "desktop.icons",
+      "label": "permissionsIcons",
+      "periodMs": 2000,
+      "scope": "optional",
+      "type": "readonly Rect[]"
+    },
+    {
+      "key": "system.accentColor",
+      "label": "permissionsAccent",
+      "periodMs": 2000,
+      "scope": "optional",
+      "type": "string"
+    },
+    {
+      "key": "system.timeFormat",
+      "label": "permissionsTimeFormat",
+      "periodMs": 5000,
+      "scope": "optional",
+      "type": "'12h' | '24h'"
+    },
+    {
+      "key": "system.accessibility",
+      "label": "permissionsAccessibility",
+      "periodMs": 2000,
+      "scope": "optional",
+      "type": "Readonly<{ highContrast: boolean, reducedMotion: boolean }>"
+    },
+    {
+      "key": "system.uptime",
+      "label": "permissionsUptime",
+      "periodMs": 1000,
+      "scope": "optional",
+      "type": "Readonly<{ seconds: number }>"
+    },
+    {
+      "key": "display.workArea",
+      "label": "permissionsWorkArea",
+      "periodMs": 2000,
+      "scope": "optional",
+      "type": "Rect"
+    },
+    {
+      "key": "audio.beat",
+      "label": "permissionsBeat",
+      "periodMs": 50,
+      "scope": "optional",
+      "type": "Readonly<{ strength: number, bass: number }>"
+    }
+  ]
+}
