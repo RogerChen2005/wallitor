@@ -1,0 +1,36 @@
+[package]
+name = "wallitor-workshop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+publish = false
+license = "MIT"
+
+[dependencies]
+argon2 = "0.5"
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
+rand = "0.10"
+ring = "0.17"
+rand_core = { version = "0.6", features = ["getrandom"] }
+semver = "1"
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "query", "multipart"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+clap = { version = "4", features = ["derive"] }
+cookie = "0.18"
+dom_query = { version = "0.30.1", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "derive", "migrate", "macros", "json"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+tower-http = { version = "0.6", features = ["fs"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+utoipa = { version = "6", features = ["uuid", "axum_extras"] }
+utoipa-axum = "0.3"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[profile.dev]
+debug = 0
