@@ -1,7 +1,7 @@
 export const permissionsZh = {
   permissionsTitle: '数据权限',
   permissionsImport:
-    '新添加的壁纸默认允许读取它声明的数据，可能包括播放音频的频谱、节拍和桌面图标位置。应用前可在「个性化 → 数据权限」中关闭。',
+    '默认开启图标避让、跨屏联动和指针位置，并允许读取声明的数据，如音频频谱和图标位置。应用前可在「个性化」的「壁纸属性」和「数据权限」中关闭。',
   permissionsHint:
     '开关立即生效，仅适用于此版本的壁纸。撤销后停止共享，无法收回壁纸已复制的数据。预览只使用模拟数据。',
   permissionsCount: '已允许 {granted}/{requested}',
@@ -45,7 +45,7 @@ export const permissionsZh = {
 export const permissionsEn: Record<keyof typeof permissionsZh, string> = {
   permissionsTitle: 'Data permissions',
   permissionsImport:
-    'New wallpapers can read the data they declare by default, including audio spectrum, beat activity and desktop icon positions if requested. Turn access off in Personalize → Data permissions before applying.',
+    'Icon avoidance, display sync, pointer position and declared data such as audio spectrum and icon positions are on by default. Review Wallpaper properties and Data permissions under Personalize before applying.',
   permissionsHint:
     'Changes apply immediately to this version of the wallpaper. Revoking access stops new data but cannot recall copies. Previews use simulated data only.',
   permissionsCount: '{granted}/{requested} allowed',

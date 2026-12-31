@@ -6,7 +6,8 @@ const cooldowns = new Map<string, number>()
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, Languages } from '@lucide/vue'
+import { ArrowLeft, CheckCircle2, Eye, EyeOff } from '@lucide/vue'
+import LanguageMenu from './LanguageMenu.vue'
 import logo from '../../../../wallitor-gui/src/assets/logo.svg'
 import {
   accountLocation, accountReturn, authenticate, refreshSession, resumePublication, session,
@@ -37,9 +38,6 @@ const pending = ref<'sending' | 'saving'>()
 const busy = computed(() => !!pending.value)
 const error = ref('')
 const status = ref('')
-const otherLanguage = computed(() => router.resolve({
-  name: mode, query: { ...route.query, lang: zh.value ? 'en' : undefined }
-}).href)
 const copy = computed(() => ({
   login: zh.value
     ? ['登录创意工坊', '登录后即可发布壁纸、评分和留言。', '登录']
@@ -178,9 +176,7 @@ onUnmounted(() => {
         <RouterLink class="account-back" :to="accountReturn(route)">
           <ArrowLeft :size="17" aria-hidden="true" />{{ zh ? '返回工坊' : 'Back to Workshop' }}
         </RouterLink>
-        <a class="account-language" :href="otherLanguage">
-          <Languages :size="17" aria-hidden="true" />{{ zh ? 'English' : '简体中文' }}
-        </a>
+        <LanguageMenu :lang="lang" />
       </div>
       <div class="account-content">
         <RouterLink :to="accountReturn(route)" class="account-brand">

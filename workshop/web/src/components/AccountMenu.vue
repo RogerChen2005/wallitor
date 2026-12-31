@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { LogOut, MailPlus } from '@lucide/vue'
+import { LogOut, MailPlus, Shield } from '@lucide/vue'
 import { accountLocation, session, signOut } from '../api/account'
+import HeaderMenu from './HeaderMenu.vue'
 
 const { lang } = defineProps<{ lang: 'zh' | 'en' }>()
 const zh = lang === 'zh'
@@ -20,80 +21,73 @@ async function logout() {
 </script>
 
 <template>
-  <div class="account-menu">
-    <template v-if="session">
+  <HeaderMenu v-if="session" class="account-menu" :label="(zh ? '账号 · ' : 'Account · ') + session.username">
+    <template #trigger>
+      <span class="avatar" aria-hidden="true">{{ session.username.slice(0,1).toUpperCase() }}</span>
+    </template>
+    <template #default="{ close }">
       <span class="account-username" :title="session.username">{{ session.username }}</span>
-      <RouterLink v-if="!session.hasEmail" class="account-bind" :to="accountLocation('bind', route)"
-        :aria-label="zh ? '绑定邮箱' : 'Link email'" :title="zh ? '绑定邮箱' : 'Link email'">
-        <MailPlus :size="17" aria-hidden="true" />
-        <span>{{ zh ? '绑定邮箱' : 'Link email' }}</span>
+      <RouterLink v-if="session.isAdmin" class="nav-admin"
+        :to="{ name:'admin', query:zh ? {} : {lang} }" @click="close">
+        <Shield :size="17" aria-hidden="true" />
+        {{ zh ? '管理后台' : 'Administration' }}
       </RouterLink>
-      <button class="account-logout" type="button" :aria-label="zh ? '退出' : 'Sign out'"
-        :title="zh ? '退出' : 'Sign out'" :disabled="busy" @click="logout">
+      <RouterLink v-if="!session.hasEmail" class="account-bind" :to="accountLocation('bind', route)" @click="close">
+        <MailPlus :size="17" aria-hidden="true" />
+        {{ zh ? '绑定邮箱' : 'Link email' }}
+      </RouterLink>
+      <button class="account-logout" type="button" :disabled="busy" @click="logout">
         <LogOut :size="17" aria-hidden="true" />
-        <span>{{ zh ? '退出' : 'Sign out' }}</span>
+        {{ zh ? '退出登录' : 'Sign out' }}
       </button>
       <span v-if="failed" class="account-error" role="alert">
         {{ zh ? '退出失败，请重试。' : 'Sign out failed. Try again.' }}
       </span>
     </template>
-    <RouterLink v-else-if="session === null" class="account-login" :to="accountLocation('login', route)">
-      {{ zh ? '登录' : 'Sign in' }}
-    </RouterLink>
-  </div>
+  </HeaderMenu>
+  <RouterLink v-else-if="session === null" class="account-login" :to="accountLocation('login', route)">
+    {{ zh ? '登录' : 'Sign in' }}
+  </RouterLink>
 </template>
 
 <style scoped>
-.account-menu, .account-login, .account-logout, .account-bind {
-  display:flex;
-  align-items:center;
-  gap:.45rem;
-}
-.account-menu {
-  position:relative;
-  max-width:276px;
-  font-size:.9rem;
-  white-space:nowrap;
+.avatar {
+  display:grid;
+  place-items:center;
+  width:30px;
+  height:30px;
+  border-radius:50%;
+  color:var(--blue);
+  background:var(--tint);
+  font-size:.92rem;
+  font-weight:800;
 }
 .account-username {
+  display:block;
+  width:clamp(176px,20vw,238px);
+  padding:8px 11px 11px;
+  margin-bottom:5px;
+  border-bottom:1px solid var(--line);
   overflow:hidden;
+  white-space:nowrap;
   text-overflow:ellipsis;
-  max-width:min(10vw, 8rem);
   color:var(--ink);
-  font-weight:650;
+  font-weight:750;
 }
-.account-login, .account-logout, .account-bind {
+.account-login {
   border-radius:10px;
-  min-height:36px;
-  padding:8px;
-}
-.account-login, .account-bind {
-  background:var(--tint);
-  color:var(--blue);
+  padding:6px 12px;
+  font-size:.9rem;
   font-weight:700;
+  color:var(--text);
+  border:1px solid var(--line);
 }
-.account-login {padding:6px 15px}
-.account-bind {font-size:.86rem}
-.account-logout {color:var(--muted)}
-.account-logout:hover, .account-login:hover, .account-bind:hover {
-  color:var(--blue);
-  background:var(--soft);
-}
+.account-login:hover {color:var(--blue);background:var(--soft)}
 .account-logout:disabled {cursor:default; opacity:.65}
 .account-error {
-  position:absolute;
-  right:0;
-  top:100%;
-  padding:8px;
-  background:var(--surface);
+  display:block;
+  padding:8px 11px;
   color:light-dark(#b22828,#ffabab);
-  border-radius:8px;
-  box-shadow:0 2px 12px #0c193c20;
+  font-size:.82rem;
 }
-@media (max-width:1350px) {
-  .account-bind span, .account-logout span {display:none}
-  .account-username {max-width:8vw}
-}
-@media (max-width:640px) {.account-menu {gap:0}}
-@media (max-width:480px) {.account-username {display:none}}
 </style>

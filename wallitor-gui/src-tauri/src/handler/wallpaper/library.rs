@@ -387,6 +387,60 @@ mod tests {
     use super::*;
 
     #[test]
+    fn desktop_defaults_bind_on_first_import_without_a_manifest_and_stay_revoked() {
+        use crate::wallpaper_api::Permissions;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("library");
+        let project = tmp.path().join("project");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&project).unwrap();
+        let page = project.join("index.html");
+        fs::write(&page, "<script src='main.js'></script>").unwrap();
+        fs::write(project.join("main.js"), "void 0").unwrap();
+        for media in [&page, &project] {
+            let id = import(&root, super::super::tests::add_info(media)).unwrap();
+            let (dir, config) = open_entry(&root, &id).unwrap();
+            let entry = config.info.entry_point;
+            let review = || {
+                let _guard = writer();
+                let doc = html_document(&root, &id, &entry).unwrap();
+                let permissions = Permissions::inspect(&root, &id, &entry, &doc).unwrap();
+                (doc, permissions)
+            };
+            let (doc, initial) = review();
+            assert!(initial.requested.is_empty() && initial.granted.is_empty());
+            assert_eq!(doc.options["icon_mode"], "custom");
+            assert_eq!(doc.options["sync_displays"], true);
+            assert_eq!(doc.options["pointer"], true);
+            assert_eq!(initial, Permissions::for_import(&entry, &doc).unwrap());
+            assert_ne!(initial, Permissions::for_document(&entry, &doc).unwrap());
+
+            if media.is_dir() {
+                let asset = dir.join("res/project/main.js");
+                fs::write(&asset, "void 1").unwrap();
+                let (changed, revoked) = review();
+                assert_ne!(revoked.digest, initial.digest);
+                assert_eq!(
+                    revoked,
+                    Permissions::for_document(&entry, &changed).unwrap()
+                );
+                fs::write(asset, "void 0").unwrap();
+                assert_eq!(review().1, Permissions::for_document(&entry, &doc).unwrap());
+            } else {
+                let disabled = serde_json::from_value(json!({
+                    "mute":true, "icon_mode":"off", "sync_displays":false, "pointer":false
+                }))
+                .unwrap();
+                set_options(&root, &id, &entry, disabled).unwrap();
+                favorite(&root, &id, true).unwrap();
+                let (saved, revoked) = review();
+                assert_eq!(Value::Object(saved.options), json!({"params":{}}));
+                assert_eq!(revoked, Permissions::for_document(&entry, &doc).unwrap());
+            }
+        }
+    }
+
+    #[test]
     fn only_new_imports_enable_declared_data_and_never_restore_revocations() {
         use crate::wallpaper_api::Permissions;
         let tmp = tempfile::tempdir().unwrap();

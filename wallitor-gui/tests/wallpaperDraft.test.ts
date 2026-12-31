@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { nextTick, ref } from 'vue'
 import { useWallpaperDraft } from '@/ts/wallpaperDraft'
-import { editableStyle } from '@/ts/properties'
+import { editableStyle, resetEffects } from '@/ts/properties'
 import { completion, sizeLabel } from '@/ts/progress'
 import { filterWallpapers } from '@/ts/library'
 import type { Cell } from '@/ts/types'
@@ -18,6 +18,31 @@ function cell(): Cell {
     }
   }
 }
+
+it('keeps desktop properties separate from authored parameters and visual resets', () => {
+  const { config } = cell()
+  config.properties!.pointer = { type: 'toggle', label: 'Pointer', default: true }
+  const draft = editableStyle(config)
+  expect(draft.params.pointer).toBe(true)
+  expect(draft).toMatchObject({ icon_mode: 'off', sync_displays: false, pointer: false })
+  draft.icon_mode = 'custom'
+  draft.sync_displays = true
+  draft.params.pointer = false
+  draft.zoom = 2
+  expect(resetEffects(config, draft)).toMatchObject({
+    zoom: 1,
+    icon_mode: 'custom',
+    sync_displays: true,
+    pointer: false,
+    params: { pointer: true }
+  })
+  config.option = { mute: true, icon_mode: 'custom', pointer: true, sync_displays: true }
+  const saved = editableStyle(config)
+  expect(saved.pointer).toBe(true)
+  saved.pointer = false
+  expect(resetEffects(config, saved).pointer).toBe(false)
+  expect(config.option.pointer).toBe(true)
+})
 
 it('shares a pending style across views and preserves it on metadata-only refreshes', async () => {
   const inspected = ref(cell())

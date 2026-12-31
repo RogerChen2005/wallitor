@@ -8,7 +8,7 @@ Wallitor 支持把一张壁纸导出为 `.wallitor` 文件。视频和单文件 
 - 目录项目会包含项目目录中所有符合条件的文件，包括没有被页面引用的资源。分享前请检查文件名、脚本、图片和文字中的敏感信息。
 - 只导入可信来源的壁纸。校验和导入阶段不会运行脚本，预览或应用时 HTML 会执行 JavaScript。
 - 从 1.4.0 起，包内源码保留[只读 API](html-api-cn.md) 声明，不包含本机授权记录。导入会按新壁纸处理，默认开启入口声明的可选数据。请在应用壁纸前到 **个性化 → 数据权限** 中逐项关闭不需要的数据或全部撤销。
-- 从 1.3.4 起，导出时会从包内移除自绘拖尾、由壁纸避让和跨屏联动的授权，不改变本机设置。即使包中指定了这些选项，导入时也会重置为关闭。确认代码可信后，可在[个性化](personalization.md)中逐项开启。 从 1.4.1 起，独立的指针位置授权（`option.pointer`）也会在导入和导出时移除。
+- 包内的授权记录不随导入和导出转移。导入 HTML 时，Wallitor 为新副本默认开启指针位置、跨屏联动和图标避让。包中已有的 **压暗图标背景** 会保留。自绘拖尾需手动开启。可在[个性化 → 壁纸属性](personalization.md)中调整。
 - 内置拖尾和 **压暗图标背景** 由播放器绘制，可随包保留。若接收方使用 1.3.4 之前的版本，请在导出前关闭压暗效果，旧版可能拒绝包含新字段的包。
 
 ## Package layout
@@ -52,6 +52,6 @@ $exe = (Resolve-Path .\wallitor-gui.exe).Path
 & $exe validate .\Moonlight.wallitor | ConvertFrom-Json
 ```
 
-Since 1.3.4, export and import clear permissions for custom trails, icon avoidance and display sync. In the package, `option.trail.kind` falls back from `custom` to `off`, `option.icon_mode` keeps only `dim`, and `option.sync_displays` is omitted. Export leaves local permissions intact. Import creates a new entry with these permissions off. In 1.4.1 and later, both directions also strip the independent pointer grant (`option.pointer`).
+Export strips local grants for custom trails, icon avoidance, display sync and pointer position. The package retains host-side dimming when selected. On import the host enables pointer position, display sync and icon avoidance for the new HTML entry unless dimming takes the place of icon avoidance. Custom trails stay off. Export leaves the original wallpaper unchanged.
 
 In 1.4.0+, packages retain [HTML API](html-api.md) declarations in the source. Local grants stay on the device. A newly imported copy enables the optional keys declared in its entry file. Before applying it, review **Personalize → Data permissions** and turn off individual items or revoke them all. Only preview or apply trusted HTML. See [local agents and HTML controls](agent.md) for command examples.

@@ -33,7 +33,7 @@ Sizes follow the labels on the linked GitHub assets. Compare setup with setup an
 
 New imports enable only the optional keys declared in the HTML entry file. Rust samples them on demand. Turn off individual items or revoke them all under **Personalize → Data permissions**.
 
-**1.3.4** · Add a fresh copy of [Harbor breeze](examples/fishing-village.html) to adjust depth of field and camera parallax. Try [Bloom](examples/bloom.html) with **Desktop icons → Adapt scene** to bend the ribbons around icons. Enable **Sync displays** to line up the scene across monitors. Both options are off by default. See [wallpaper controls](docs/personalization.md) for details about what each wallpaper can receive.
+**1.3.4** · Add a fresh copy of [Harbor breeze](examples/fishing-village.html) to adjust depth of field and camera parallax. Try [Bloom](examples/bloom.html) with **Desktop icons → Adapt scene** to bend the ribbons around icons. Enable **Sync displays** to line up the scene across monitors. See [wallpaper controls](docs/personalization.md) for details about what each wallpaper can receive.
 
 **1.3.3** · Select a [desktop host](docs/desktop-host.md), check each display for possible interference, or [preview HTML projects](docs/agent.md) in several viewport sizes. To run the optional preview from the installation folder with uv and Edge, use this command.
 
@@ -61,7 +61,7 @@ The seven examples are available in the **Workshop**. New installations start wi
 
 [Tide Clock](examples/tide-clock.html) follows the Windows theme and can show CPU and memory usage. With audio spectrum enabled, the updated glass rings pulse to the bass and the second marks display the spectrum. **Live preview** uses simulated data. A standalone browser can open the [example files](examples) but has no Wallitor API.
 
-The updated [Harbor Breeze](examples/fishing-village.html) renders in-focus objects at the display's physical resolution up to 4K UHD. Turn on **Personalize → Allow wallpaper to read pointer position** and set parallax above zero. You can keep trails off or add a built-in trail. The scene drifts automatically when the pointer leaves the desktop.
+The updated [Harbor Breeze](examples/fishing-village.html) renders in-focus objects at the display's physical resolution up to 4K UHD. Check **Personalize → Wallpaper properties → Pointer position** and set parallax above zero. You can keep trails off or add a built-in trail. The scene drifts automatically when the pointer leaves the desktop.
 
 [![Tide Clock with a simulated spectrum and system readings](wallitor-gui/src/assets/examples/tide-clock.jpg)](examples/tide-clock.html)
 
@@ -158,7 +158,7 @@ In the app and on the [Workshop website](https://wallitor.cast1e.top/workshop/?l
 
 For a project with multiple files, build the site locally using relative paths (for Vite, run `vite build --base ./`). Zip the static output, select the HTML entry and publish. Put scripts, styles, images and fonts under the entry directory. The server packages supported files as a [version 2 .wallitor project](docs/wallpaper-package.md). Review the archive for private files before publishing.
 
-The Workshop-enabled Windows installer registers the browser link. Portable users can browse the **Workshop** tab or paste a copied Workshop link into **Add wallpaper**. To use a trusted mirror, enter its HTTPS base URL in the Workshop source dialog. Leave the field blank to restore the official service. Startup checks cover linked wallpapers from the active source only. Wallitor asks before installing updates. See the [implementation and Axum walkthrough](workshop/README.md) for the API and tests.
+The Workshop-enabled Windows installer registers the browser link. Portable users can browse the **Workshop** tab or paste a copied Workshop link into **Add wallpaper**. To use a trusted mirror, enter its HTTPS base URL in the Workshop source dialog. Leave the field blank to restore the official service. Click **Publish** in the top-right corner of the desktop Workshop to open the submission page in your default browser. Startup checks cover linked wallpapers from the active source only. Wallitor asks before installing updates. See the [Workshop overview](workshop/README.md) for the API and tests.
 
 ## Wallpaper projects and customization
 
@@ -168,7 +168,7 @@ Enlarge the window to keep the display map and wallpaper details on the right. S
 
 - Adjust zoom, position and HTML controls. Videos also support volume, playback speed and fit.
 - For HTML wallpapers, **Data permissions** lists the optional data the page requests. Each switch takes effect immediately. Wallitor asks for confirmation when you turn **Audio spectrum**, **Audio beat** or **Individual icon positions** back on. See [privacy and revocation](docs/html-api.md#permissions-and-privacy) and the [TypeScript declarations](skills/wallitor/wallitor.d.ts).
-- Pointer access and cursor trails default to off. Light, Stardust and Fireflies work with HTML or video and never grant the page access on their own. HTML receives coordinates only with explicit pointer access or a visible **Drawn by wallpaper** trail. The player shares up to 30 desktop samples per second and stops sampling for a paused wallpaper. Shared packages require a fresh opt-in. See [personalization and HTML events](docs/personalization.md).
+- New HTML imports enable **Adapt scene**, **Sync displays** and **Pointer position** under **Personalize → Wallpaper properties**. Existing wallpapers keep their settings. Trails start off. A visible **Drawn by wallpaper** trail needs pointer access even if the independent switch is off. The player shares up to 30 desktop samples per second and stops sampling for a paused wallpaper. See [personalization and HTML events](docs/personalization.md).
 - Select multiple items to favorite, move into logical folders, add to a queue or delete. Review the list before deleting. Wallitor skips wallpapers currently playing. Choose sequential, shuffle or daily schedules in local time. Global shortcuts can show Wallitor, pause or resume, mute or skip.
 
 ### HTML projects

@@ -6,13 +6,7 @@ use std::{
     ptr,
     time::{Duration, Instant},
 };
-use windows_sys::{
-    core::w,
-    Win32::{
-        Networking::WinHttp::*,
-        UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
-    },
-};
+use windows_sys::{core::w, Win32::Networking::WinHttp::*};
 
 mod silent;
 
@@ -257,30 +251,15 @@ pub enum GitHubPage {
 pub fn open_github(page: GitHubPage) -> Result<(), &'static str> {
     let (url, error) = match page {
         GitHubPage::Repository => (
-            w!("https://github.com/r3turNO/wallitor"),
+            "https://github.com/r3turNO/wallitor",
             "wallitor:openRepositoryFailed",
         ),
         GitHubPage::Releases => (
-            w!("https://github.com/r3turNO/wallitor/releases/latest"),
+            "https://github.com/r3turNO/wallitor/releases/latest",
             "wallitor:openReleaseFailed",
         ),
     };
-    // SAFETY: both destinations are static, NUL-terminated HTTPS URLs.
-    // Never pass a URL supplied by the webview or release metadata to the shell.
-    let result = unsafe {
-        ShellExecuteW(
-            ptr::null_mut(),
-            w!("open"),
-            url,
-            ptr::null(),
-            ptr::null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    if result as isize <= 32 {
-        return Err(error);
-    }
-    Ok(())
+    crate::browser::open_https(url, error)
 }
 
 #[cfg(test)]

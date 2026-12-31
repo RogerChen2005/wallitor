@@ -3,14 +3,30 @@ import { computed } from 'vue'
 import { t } from '@/i18n'
 import type { wpConfig } from '@/ts/types'
 import { drawsCustomTrail, type Personalization } from '@/ts/personalization'
-import { editableStyle } from '@/ts/properties'
-import { RotateCcw, ChevronDown, ChevronRight } from '@lucide/vue'
-import { ElOption, ElSelect, ElSwitch } from 'element-plus'
+import { resetEffects } from '@/ts/properties'
+import { RotateCcw, ChevronDown, ChevronRight, Info } from '@lucide/vue'
+import { ElOption, ElSelect, ElSwitch, ElTooltip } from 'element-plus'
 import RangeControl from './RangeControl.vue'
 
 defineProps<{ config: wpConfig; disabled?: boolean }>()
 const style = defineModel<Required<Personalization>>({ required: true })
 const customPointer = computed(() => drawsCustomTrail(style.value.trail))
+const iconHint = computed(() => {
+  if (style.value.icon_mode === 'off') return ''
+  return t(style.value.icon_mode === 'dim' ? 'dimHint' : 'layoutHintCustom')
+})
+const interactions = computed(
+  () =>
+    [
+      { key: 'sync_displays', label: t('syncScreens'), hint: t('syncScreensHint'), locked: false },
+      {
+        key: 'pointer',
+        label: t('allowPointer'),
+        hint: t(customPointer.value ? 'customPointerHint' : 'pointerHint'),
+        locked: customPointer.value
+      }
+    ] as const
+)
 const dimensions = [
   ['zoom', 'scaleZoom', 1, 3, 0.05],
   ['x', 'anchorX', 0, 100, 1],
@@ -31,7 +47,7 @@ const trail = [
         type="button"
         :aria-label="t('resetStyle')"
         :title="t('resetStyle')"
-        @click="style = editableStyle(config, true)"
+        @click="style = resetEffects(config, style)"
       >
         <RotateCcw :size="17" />
       </button>
@@ -61,46 +77,93 @@ const trail = [
         </ElSelect>
       </div>
     </template>
-    <template v-if="config.properties && Object.keys(config.properties).length">
-      <h3>{{ t('customParams') }}</h3>
-      <template v-for="(property, key) in config.properties" :key="key">
-        <RangeControl
-          v-if="property.type === 'range'"
-          :model-value="Number(style.params[key])"
-          :label="property.label"
-          :min="property.min"
-          :max="property.max"
-          :step="property.step"
-          @update:model-value="style.params[key] = $event"
-        />
-        <div v-else-if="property.type === 'select'" class="choice">
-          <span>{{ property.label }}</span>
+    <details class="properties">
+      <summary><ChevronRight />{{ t('wallpaperProperties') }}</summary>
+      <div class="property-list">
+        <div class="choice">
+          <ElTooltip
+            :content="iconHint"
+            :disabled="!iconHint"
+            placement="top-start"
+            popper-class="property-hint"
+          >
+            <span :tabindex="iconHint ? 0 : undefined"
+              >{{ t('iconsMode') }} <Info v-if="iconHint" :size="14"
+            /></span>
+          </ElTooltip>
           <ElSelect
-            v-model="style.params[key]"
-            :aria-label="property.label"
+            v-model="style.icon_mode"
+            :aria-label="t('iconsMode')"
+            :aria-description="iconHint"
             :disabled="disabled"
             :suffix-icon="ChevronDown"
           >
+            <ElOption value="off" :label="t('off')" />
+            <ElOption value="dim" :label="t('dimIcons')" />
             <ElOption
-              v-for="value in property.options"
-              :key="value"
-              :value="value"
-              :label="value"
+              v-if="config.info.media_type === 'html'"
+              value="custom"
+              :label="t('layoutCustom')"
             />
           </ElSelect>
         </div>
-        <label v-else>
-          <span>{{ property.label }}</span>
-          <input v-if="property.type === 'color'" v-model="style.params[key]" type="color" />
-          <input
-            v-else-if="property.type === 'toggle'"
-            v-model="style.params[key]"
-            type="checkbox"
-            role="switch"
+
+        <template v-if="config.info.media_type === 'html'">
+          <div v-for="property in interactions" :key="property.key" class="choice">
+            <ElTooltip :content="property.hint" placement="top-start" popper-class="property-hint">
+              <span tabindex="0">{{ property.label }} <Info :size="14" /></span>
+            </ElTooltip>
+            <ElSwitch
+              :model-value="property.locked || style[property.key]"
+              :aria-label="property.label"
+              :aria-description="property.hint"
+              :disabled="disabled || property.locked"
+              @update:model-value="style[property.key] = $event === true"
+            />
+          </div>
+        </template>
+        <template v-for="(property, key) in config.properties" :key="key">
+          <RangeControl
+            v-if="property.type === 'range'"
+            :model-value="Number(style.params[key])"
+            :label="property.label"
+            :min="property.min"
+            :max="property.max"
+            :step="property.step"
+            @update:model-value="style.params[key] = $event"
           />
-        </label>
-      </template>
-    </template>
+          <div v-else-if="property.type === 'select'" class="choice">
+            <span>{{ property.label }}</span>
+            <ElSelect
+              v-model="style.params[key]"
+              :aria-label="property.label"
+              :disabled="disabled"
+              :suffix-icon="ChevronDown"
+            >
+              <ElOption
+                v-for="value in property.options"
+                :key="value"
+                :value="value"
+                :label="value"
+              />
+            </ElSelect>
+          </div>
+          <div v-else-if="property.type === 'toggle'" class="choice">
+            <span>{{ property.label }}</span>
+            <ElSwitch
+              :model-value="style.params[key] === true"
+              :aria-label="property.label"
+              :disabled="disabled"
+              @update:model-value="style.params[key] = $event === true"
+            />
+          </div>
+          <label v-else-if="property.type === 'color'">
+            <span>{{ property.label }}</span>
+            <input v-model="style.params[key]" type="color" />
+          </label>
+        </template>
+      </div>
+    </details>
     <details>
       <summary><ChevronRight />{{ t('framing') }}</summary>
       <RangeControl
@@ -114,43 +177,6 @@ const trail = [
         :unit="key === 'zoom' ? '×' : '%'"
       />
     </details>
-    <div class="choice">
-      <span>{{ t('iconsMode') }}</span>
-      <ElSelect
-        v-model="style.icon_mode"
-        :aria-label="t('iconsMode')"
-        :disabled="disabled"
-        :suffix-icon="ChevronDown"
-      >
-        <ElOption value="off" :label="t('off')" />
-        <ElOption value="dim" :label="t('dimIcons')" />
-        <ElOption
-          v-if="config.info.media_type === 'html'"
-          value="custom"
-          :label="t('layoutCustom')"
-        />
-      </ElSelect>
-    </div>
-    <p v-if="style.icon_mode !== 'off'" class="hint">
-      {{ t(style.icon_mode === 'dim' ? 'dimHint' : 'layoutHintCustom') }}
-    </p>
-    <div v-if="config.info.media_type === 'html'" class="choice">
-      <span>{{ t('syncScreens') }}</span>
-      <ElSwitch v-model="style.sync_displays" :aria-label="t('syncScreens')" :disabled="disabled" />
-    </div>
-    <p v-if="style.sync_displays" class="hint">{{ t('syncScreensHint') }}</p>
-    <template v-if="config.info.media_type === 'html'">
-      <div class="choice pointer">
-        <span>{{ t('allowPointer') }}</span>
-        <ElSwitch
-          :model-value="customPointer || style.pointer"
-          :aria-label="t('allowPointer')"
-          :disabled="disabled || customPointer"
-          @update:model-value="style.pointer = $event === true"
-        />
-      </div>
-      <p class="hint">{{ t(customPointer ? 'customPointerHint' : 'pointerHint') }}</p>
-    </template>
     <div class="choice">
       <span>{{ t('cursorTrail') }}</span>
       <ElSelect
@@ -186,12 +212,20 @@ const trail = [
   </div>
 </template>
 <style scoped>
-.hint {
-  color: var(--muted);
-  line-height: 1.5;
-  font-size: 12px;
-  margin: 0;
+:global(.property-hint) {
+  max-width: min(280px, 75vw);
+  line-height: 1.55;
 }
+.property-list .choice > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.property-list .choice > span svg {
+  color: var(--muted);
+  flex: none;
+}
+.property-list,
 .effects {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -231,11 +265,6 @@ details[open] summary svg {
 details > .range-control {
   margin-top: 6px;
 }
-h3 {
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-}
 strong {
   font-size: 16px;
 }
@@ -247,9 +276,6 @@ strong {
 label > span {
   max-width: 48%;
   overflow-wrap: anywhere;
-}
-.choice.pointer > span {
-  max-width: none;
 }
 input {
   margin: 0;
@@ -266,6 +292,7 @@ input:disabled {
   cursor: not-allowed;
 }
 input:focus-visible,
+.choice > span:focus-visible,
 summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -288,34 +315,6 @@ input[type='color']::-webkit-color-swatch-wrapper {
 input[type='color']::-webkit-color-swatch {
   border-radius: 50%;
   border-color: var(--bd-color);
-}
-@media (forced-colors: none) {
-  input[type='checkbox'] {
-    appearance: none;
-    width: 40px;
-    height: 20px;
-    border-radius: 10px;
-    border: 1px solid var(--muted);
-    padding: 3px;
-    background: var(--surface);
-  }
-  input[type='checkbox']::before {
-    content: '';
-    display: block;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    background: var(--muted);
-    transition: transform 150ms ease-out;
-  }
-  input[type='checkbox']:checked {
-    background: var(--el-color-primary);
-    border-color: var(--el-color-primary);
-  }
-  input[type='checkbox']:checked::before {
-    background: white;
-    transform: translateX(20px);
-  }
 }
 .section {
   border-top: 1px solid var(--bd-color);

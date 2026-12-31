@@ -178,7 +178,9 @@ def verify_email(dialog: Locator, inbox: Inbox, email: str, purpose: str):
 
 @contextmanager
 def smtp_settings(admin: Page, inbox: Inbox):
+    admin.locator(".account-menu summary").click()
     admin.locator(".nav-admin").click()
+    expect(admin.locator(".account-menu .menu-panel")).to_be_hidden()
     expect(admin.locator(".admin-stats .plot")).to_have_count(7)
     admin.locator(".admin-smtp-tab").click()
     form = admin.locator(".smtp-form")
@@ -251,11 +253,13 @@ def sign_in(page: Page, account: tuple[str, str], *, register: Inbox | None = No
     form.locator(".account-submit").click()
     form.wait_for(state="hidden")
     expect(page.locator(".account-username")).to_have_text(account[0])
+    expect(page.locator(".account-username")).to_be_hidden()
     if register:
         expect(page.locator(".account-bind")).to_have_count(0)
 
 
 def bind_admin_email(page: Page, inbox: Inbox, password: str):
+    page.locator(".account-menu summary").click()
     page.locator(".account-bind").click()
     dialog = page.locator(ACCOUNT)
     verify_email(dialog, inbox, "admin-" + secrets.token_hex(6) + "@example.invalid", "绑定")
@@ -282,6 +286,7 @@ def reset_password(page: Page, inbox: Inbox, account: tuple[str, str]) -> tuple[
 
 
 def sign_out(page: Page):
+    page.locator(".account-menu summary").click()
     page.locator(".account-logout").click()
     expect(page.locator(".nav-mine")).to_have_count(0)
     expect(page.locator(".review-login")).to_be_visible()
@@ -320,12 +325,23 @@ def download_version(page: Page, work_id: str, version: str) -> bytes:
 def exercise(page: Page, inbox: Inbox) -> tuple[str, str]:
     author = ("author_" + secrets.token_hex(6), secrets.token_urlsafe(24))
     reader = ("reader_" + secrets.token_hex(6), secrets.token_urlsafe(24))
-    page.goto(BASE)
+    # A desktop handoff must survive sign-in/registration and be consumed once.
+    page.goto(BASE + "?publish=new")
+    expect(page.locator(".account-forgot")).to_be_visible()
+    assert parse_qs(urlsplit(page.url).query)["publish"] == ["new"]
     expect(page.locator(".nav-mine")).to_have_count(0)
     sign_in(page, author, register=inbox)
     expect(page.locator(".nav-admin")).to_have_count(0)
-    page.locator(".publish-new").click()
     dialog = page.locator("dialog.publish-dialog[open]")
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    page.goto(BASE + "?publish=new")
+    expect(dialog).to_be_visible()
+    assert "publish" not in parse_qs(urlsplit(page.url).query)
+    page.reload()
+    expect(page.locator(".publish-new")).to_be_enabled()
+    expect(dialog).to_have_count(0)
+    page.locator(".publish-new").click()
     dialog.locator("input[name=title]").fill(TITLE)
     dialog.locator("textarea[name=description]").fill("Workshop browser test")
     expect(dialog.locator("input[name=version]")).to_have_value("1.0.0")
@@ -453,6 +469,20 @@ def local_page(browser, failures: list) -> Page:
     return page
 
 
+def check_admin_actions(page: Page):
+    page.goto(BASE + "admin/?lang=en")
+    action = page.locator(".admin-remove").first
+    expect(action).to_be_visible()
+    for width in (1440, 1001, 700, 390, 320):
+        page.set_viewport_size({"width": width, "height": 850})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        assert action.evaluate("""button => {
+            const range = document.createRange()
+            range.selectNodeContents(button.lastChild)
+            return range.getClientRects().length === 1 && button.scrollWidth <= button.clientWidth
+        }"""), width
+
+
 def main():
     credentials = (os.environ["WALLITOR_TEST_ADMIN"], os.environ["WALLITOR_TEST_PASSWORD"])
     failures = []
@@ -470,6 +500,7 @@ def main():
                 work_id, author = exercise(guest, inbox)
                 moderate(admin, guest, work_id, author)
                 assert inbox.messages.empty(), "Unexpected outgoing mail"
+            check_admin_actions(admin)
             assert not failures, failures
             print("PASS themed SMTP, accounts, ratings, ZIP entry, deep links, desktop downloads and moderation")
         finally:

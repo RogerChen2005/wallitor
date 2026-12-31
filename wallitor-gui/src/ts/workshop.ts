@@ -139,7 +139,7 @@ function confirmRelease(result: Release, previous?: Source) {
         ? t('workshopAccess', { permissions: names.join(locale.value === 'en' ? ', ' : '、') })
         : t('workshopNoAccess')
     ),
-    previous || names.length ? h('p', t(previous ? 'workshopRevoke' : 'workshopDefaults')) : null
+    h('p', t(previous ? 'workshopRevoke' : 'workshopDefaults'))
   ])
   return ElMessageBox.confirm(message, t(previous ? 'workshopUpdate' : 'workshopImport'), {
     confirmButtonText: previous ? t('startUpdate', { version: result.version }) : t('addLibrary'),
