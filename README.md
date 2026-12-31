@@ -158,7 +158,7 @@ In the app and on the [Workshop website](https://wallitor.cast1e.top/workshop/?l
 
 For a project with multiple files, build the site locally using relative paths (for Vite, run `vite build --base ./`). Zip the static output, select the HTML entry and publish. Put scripts, styles, images and fonts under the entry directory. The server packages supported files as a [version 2 .wallitor project](docs/wallpaper-package.md). Review the archive for private files before publishing.
 
-The Workshop-enabled Windows installer registers the browser link. Portable users can browse the **Workshop** tab or paste a copied Workshop link into **Add wallpaper**. To use a trusted mirror, enter its HTTPS base URL in the Workshop source dialog. Leave the field blank to restore the official service. To publish from the desktop, choose **Workshop → … → Publish in browser**. Startup checks cover linked wallpapers from the active source only. Wallitor asks before installing updates. See the [Workshop overview](workshop/README.md) for the API and tests.
+The Workshop-enabled Windows installer registers the browser link. Portable users can browse the **Workshop** tab or paste a copied Workshop link into **Add wallpaper**. To use a trusted mirror, enter its HTTPS base URL in the Workshop source dialog. Leave the field blank to restore the official service. Click **Publish** in the top-right corner of the desktop Workshop to open the submission page in your default browser. Startup checks cover linked wallpapers from the active source only. Wallitor asks before installing updates. See the [Workshop overview](workshop/README.md) for the API and tests.
 
 ## Wallpaper projects and customization
 

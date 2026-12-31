@@ -1,17 +1,8 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu, ElMessage } from 'element-plus'
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Ellipsis,
-  ExternalLink,
-  SearchX,
-  Server,
-  WifiOff
-} from '@lucide/vue'
+import { ElButton, ElMessage } from 'element-plus'
+import { ArrowLeft, ArrowRight, Check, SearchX, Server, Upload, WifiOff } from '@lucide/vue'
 import { invoke } from '@tauri-apps/api/core'
 import WorkshopSpotlight from '../../../workshop/shared/WorkshopSpotlight.vue'
 import TagFilter from '../../../workshop/shared/TagFilter.vue'
@@ -98,19 +89,15 @@ function refreshView() {
   else homePage.refresh()
 }
 
-async function workshopAction(action: string) {
-  if (installing.value) return
-  if (action === 'source') {
-    editing.value = true
-  } else if (action === 'publish' && source.value) {
-    try {
-      await invoke('open_workshop_publish', {
-        expectedBaseUrl: source.value,
-        english: lang.value === 'en'
-      })
-    } catch (error) {
-      ElMessage.error(errorMessage(error))
-    }
+async function publish() {
+  if (installing.value || !source.value) return
+  try {
+    await invoke('open_workshop_publish', {
+      expectedBaseUrl: source.value,
+      english: lang.value === 'en'
+    })
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
   }
 }
 
@@ -143,29 +130,26 @@ onUnmounted(() => {
         >{{ t('workshopBrowse') }}</ElButton
       >
       <template #actions>
-        <ElDropdown
-          trigger="click"
-          placement="bottom-end"
+        <button
+          class="icon-button source"
+          type="button"
+          :aria-label="t('workshopSource')"
+          :title="source ? t('workshopSource') + ' · ' + source : t('workshopSource')"
           :disabled="installing"
-          @command="workshopAction"
+          @click="editing = true"
         >
-          <ElButton
-            :icon="Ellipsis"
-            :disabled="installing"
-            :title="t('viewMore')"
-            :aria-label="t('viewMore')"
-          />
-          <template #dropdown>
-            <ElDropdownMenu>
-              <ElDropdownItem command="publish" :icon="ExternalLink" :disabled="!source">
-                {{ t('workshopPublish') }}
-              </ElDropdownItem>
-              <ElDropdownItem command="source" :icon="Server">{{
-                t('workshopSource')
-              }}</ElDropdownItem>
-            </ElDropdownMenu>
-          </template>
-        </ElDropdown>
+          <Server />
+        </button>
+        <ElButton
+          class="publish"
+          type="primary"
+          :icon="Upload"
+          :title="t('workshopPublishHint')"
+          :aria-description="t('workshopPublishHint')"
+          :disabled="installing || !source"
+          @click="publish"
+          >{{ t('workshopPublish') }}</ElButton
+        >
       </template>
     </LibraryToolbar>
     <div v-if="!source" class="state" role="status">
@@ -312,7 +296,14 @@ onUnmounted(() => {
 }
 .workshop :deep(.toolbar .search) {
   width: clamp(246px, 26vw, 326px);
-  flex-shrink: 0;
+}
+.source {
+  color: var(--muted);
+}
+.publish {
+  height: 38px;
+  border-radius: 11px;
+  font-weight: 600;
 }
 .catalog {
   flex: 1;

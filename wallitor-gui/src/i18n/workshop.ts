@@ -1,6 +1,7 @@
 export const workshopZh = {
   workshop: '创意工坊',
-  workshopPublish: '在浏览器中发布',
+  workshopPublish: '发布',
+  workshopPublishHint: '在默认浏览器中打开投稿页',
   workshopPublishError: '无法打开投稿页，请检查默认浏览器。',
   workshopSource: '工坊源',
   workshopSourceTitle: '配置工坊源',
@@ -52,7 +53,8 @@ export const workshopZh = {
 
 export const workshopEn: Record<keyof typeof workshopZh, string> = {
   workshop: 'Workshop',
-  workshopPublish: 'Publish in browser',
+  workshopPublish: 'Publish',
+  workshopPublishHint: 'Open the submission page in your default browser',
   workshopPublishError: 'Could not open the submission page. Check your default browser.',
   workshopSource: 'Source',
   workshopSourceTitle: 'Workshop source',
