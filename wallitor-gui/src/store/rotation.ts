@@ -261,11 +261,12 @@ export function createRotation(host: RotationHost) {
       if (starting || (next.enabled && scheduled)) {
         const current = resolve(ids).find((item) => item.path === host.pathFor(id))
         try {
-          if (scheduled) {
-            if (paused || (host.settings.value.pause_battery && (await host.onBattery())))
-              retry = 15_000
+          if (scheduled || !current) {
+            // A new queue's first switch is due on resume, before its first full interval.
+            if (paused) retry = 0
+            else if (host.settings.value.pause_battery && (await host.onBattery())) retry = 15_000
             else retry = await applyDue(id, next)
-          } else if (!current) await playNext(id, next)
+          }
           // Identical paths on independent screens don't imply mirrored audio
           // or hotplug state. Keep the current item when adopting this layout.
           else if (id === 'all') await host.apply(id, current)
