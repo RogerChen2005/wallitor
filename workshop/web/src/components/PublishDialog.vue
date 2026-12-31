@@ -79,6 +79,19 @@ watch(resumePublication, requested => {
   if (session.value) open()
 }, { immediate: true })
 
+// The desktop client opens this URL in the user's own browser. Consume the
+// intent once, after cookie lookup, without sending files or credentials.
+watch([() => route.query.publish, session], async ([intent, user]) => {
+  if (wallpaper || route.name !== 'home' || intent !== 'new' || user === undefined) return
+  if (!user) {
+    await router.replace(accountLocation('login', route, 'new'))
+    return
+  }
+  const query = { ...route.query }
+  delete query.publish
+  if (!await router.replace({ name: 'home', query })) await open()
+}, { immediate: true })
+
 async function inspectFile() {
   entry.value = fileError.value = error.value = ''
   entries.value = []

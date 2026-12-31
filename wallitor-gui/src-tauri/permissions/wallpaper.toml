@@ -19,6 +19,7 @@ commands.allow = [
     "take_workshop_link",
     "workshop_source",
     "set_workshop_source",
+    "open_workshop_publish",
     "workshop_home",
     "workshop_catalog",
     "workshop_tags",

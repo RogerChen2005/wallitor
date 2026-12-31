@@ -297,13 +297,15 @@ h2 { font-size:1.28rem; margin-right:auto }
 .admin-search:focus-within { border-color:var(--blue); box-shadow:0 0 0 3px var(--tint) }
 .reload { padding:12px }
 .admin-list { border-block:1px solid var(--line) }
-.admin-row { display:grid; grid-template-columns:auto minmax(0,1fr) 90px 100px 104px; padding:14px 0; gap:20px; align-items:center }
+.admin-row { display:grid; grid-template-columns:auto minmax(0,1fr) minmax(90px,max-content) minmax(100px,max-content) max-content; padding:14px 0; gap:20px; align-items:center }
 .admin-row + .admin-row { border-top:1px solid var(--line) }
 .admin-row img { border-radius:9px; object-fit:cover; background:var(--soft) }
 .work strong, .work small { display:block }
 .visibility { border-radius:7px; background:var(--tint); color:var(--blue); font-size:.8rem; padding:3px 9px; width:fit-content }
 .visibility.removed { background:var(--soft); color:var(--muted) }
-.admin-row button { justify-self:end }
+.admin-row button, .visibility { white-space:nowrap }
+.admin-row button { justify-self:end; min-width:7.25em; justify-content:center }
+.admin-row button svg { flex:none }
 .admin-remove, .admin-error { color:var(--danger) }
 .admin-remove:enabled:hover { color:var(--danger); background:color-mix(in srgb,var(--danger) 10%, transparent) }
 .admin-restore, .admin-notice, .admin-state button { color:var(--blue) }
@@ -320,7 +322,7 @@ dialog div { justify-content:flex-end; flex-wrap:wrap }
   .admin-row img {width:76px; height:48px}
   .visibility {grid-column:2}
   .download-total {grid-column:1; grid-row:2}
-  .admin-row button {padding:8px; grid-column:3; grid-row:1 / 3}
+  .admin-row button {padding:8px; min-width:0; grid-column:3; grid-row:1 / 3}
   .admin-tools h2 {width:100%}
   .admin-search {flex:1; min-width:0}
 }
@@ -330,6 +332,12 @@ dialog div { justify-content:flex-end; flex-wrap:wrap }
   figure {padding-inline:9px}
   time {font-size:.69rem}
   .admin-tabs button {font-size:.84rem; padding-inline:9px}
+}
+@media(max-width:400px) {
+  .admin-row {grid-template-columns:76px minmax(0,1fr) max-content; column-gap:8px}
+  .admin-row .work {grid-column:2 / -1}
+  .admin-row button {grid-row:2; padding:6px 3px; gap:5px}
+  .visibility {padding-inline:6px}
 }
 @media(prefers-reduced-motion:no-preference) {
   .plot i {animation:rise .4s cubic-bezier(.2,.85,.4,1)}

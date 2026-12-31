@@ -1,8 +1,18 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElButton } from 'element-plus'
-import { ArrowLeft, ArrowRight, Check, SearchX, Server, WifiOff } from '@lucide/vue'
+import { ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu, ElMessage } from 'element-plus'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Ellipsis,
+  ExternalLink,
+  SearchX,
+  Server,
+  WifiOff
+} from '@lucide/vue'
+import { invoke } from '@tauri-apps/api/core'
 import WorkshopSpotlight from '../../../workshop/shared/WorkshopSpotlight.vue'
 import TagFilter from '../../../workshop/shared/TagFilter.vue'
 import WorkshopCard from '../../../workshop/shared/WorkshopCard.vue'
@@ -88,6 +98,22 @@ function refreshView() {
   else homePage.refresh()
 }
 
+async function workshopAction(action: string) {
+  if (installing.value) return
+  if (action === 'source') {
+    editing.value = true
+  } else if (action === 'publish' && source.value) {
+    try {
+      await invoke('open_workshop_publish', {
+        expectedBaseUrl: source.value,
+        english: lang.value === 'en'
+      })
+    } catch (error) {
+      ElMessage.error(errorMessage(error))
+    }
+  }
+}
+
 readSource()
 onUnmounted(() => {
   read++
@@ -117,9 +143,29 @@ onUnmounted(() => {
         >{{ t('workshopBrowse') }}</ElButton
       >
       <template #actions>
-        <ElButton :icon="Server" :disabled="installing" :title="source" @click="editing = true">{{
-          t('workshopSource')
-        }}</ElButton>
+        <ElDropdown
+          trigger="click"
+          placement="bottom-end"
+          :disabled="installing"
+          @command="workshopAction"
+        >
+          <ElButton
+            :icon="Ellipsis"
+            :disabled="installing"
+            :title="t('viewMore')"
+            :aria-label="t('viewMore')"
+          />
+          <template #dropdown>
+            <ElDropdownMenu>
+              <ElDropdownItem command="publish" :icon="ExternalLink" :disabled="!source">
+                {{ t('workshopPublish') }}
+              </ElDropdownItem>
+              <ElDropdownItem command="source" :icon="Server">{{
+                t('workshopSource')
+              }}</ElDropdownItem>
+            </ElDropdownMenu>
+          </template>
+        </ElDropdown>
       </template>
     </LibraryToolbar>
     <div v-if="!source" class="state" role="status">

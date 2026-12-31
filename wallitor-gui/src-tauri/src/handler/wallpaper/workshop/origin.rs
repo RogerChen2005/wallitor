@@ -85,9 +85,42 @@ pub(crate) fn set_workshop_source(base_url: String) -> Result<String, String> {
     save(&get_absolute_path("workshop.json")?, &base_url)
 }
 
+fn publish_url(base: &str, expected: &str, english: bool) -> Result<String, String> {
+    if base != expected {
+        return Err(MISMATCH.into());
+    }
+    let language = if english { "&lang=en" } else { "" };
+    Ok(format!("{base}/workshop/?publish=new{language}"))
+}
+
+#[tauri::command]
+pub(crate) fn open_workshop_publish(
+    expected_base_url: String,
+    english: bool,
+) -> Result<(), String> {
+    // Use only the validated on-disk source. The UI's copy is a stale-view check.
+    let url = publish_url(&workshop_source()?, &expected_base_url, english)?;
+    crate::browser::open_https(&url, "wallitor:workshopPublishError").map_err(String::from)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn publishing_stays_on_the_selected_source_and_keeps_its_prefix() {
+        assert_eq!(
+            publish_url(HOST, HOST, false).unwrap(),
+            format!("{HOST}/workshop/?publish=new")
+        );
+        let base = normalize("https://mirror.example/wallitor/").unwrap();
+        assert_eq!(
+            publish_url(&base, &base, true).unwrap(),
+            "https://mirror.example/wallitor/workshop/?publish=new&lang=en"
+        );
+        assert_eq!(publish_url(HOST, &base, true).unwrap_err(), MISMATCH);
+    }
+
     #[test]
     fn normalizes_https_bases_and_keeps_bad_edits_out_of_preferences() {
         let temp = tempfile::tempdir().unwrap();

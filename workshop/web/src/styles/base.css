@@ -16,18 +16,19 @@ button, a {text-decoration:none; cursor:pointer}
 button {border:0;background:none;padding:0}
 
 .workshop-header {border-bottom:1px solid var(--line); background:var(--paper)}
-.site-head,.brand,.options,.locale,.theme,.page-nav,.page-nav a,.header-search,.header-search button {display:flex;align-items:center}
-.site-head {width:min(100% - 2 * var(--page-pad),1240px); min-height:76px; margin:auto; gap:clamp(14px,2.3vw,36px)}
+.site-head,.brand,.options,.preferences,.theme,.page-nav,.page-nav a,.header-search,.header-search button {display:flex;align-items:center}
+.site-head {width:min(100% - 2 * var(--page-pad),1240px); min-height:76px; margin:auto; gap:clamp(18px,2.3vw,36px)}
 .site-head a,.site-head button {flex-shrink:0; white-space:nowrap}
 .brand {font-size:1.28rem;font-weight:800;gap:10px;letter-spacing:-.045em}
 .page-nav {gap:clamp(10px,1.6vw,26px);font-size:.93rem;font-weight:660;color:var(--text)}
 .page-nav a {gap:4px;position:relative;padding:10px 0;transition:color .2s}
 .page-nav a:hover,.page-nav .router-link-active {color:var(--blue)}
 .page-nav .router-link-active::after {content:'';position:absolute;inset:auto 12% 0;height:3px;border-radius:5px;background:currentColor}
-.options {gap:10px}
-.locale,.theme {color:var(--text);padding:7px;gap:5px;font-size:.86rem;border-radius:8px}
-.locale:hover,.theme:hover {background:var(--soft)}
-.header-search {margin-left:auto;flex:0 1 325px;min-width:145px;gap:9px;background:var(--surface);border:1px solid var(--line);padding:0 12px;border-radius:12px;color:var(--muted);transition:border-color .18s,box-shadow .18s}
+.options {gap:13px}
+.preferences {gap:3px}
+.theme {color:var(--text);padding:9px;border-radius:10px}
+.theme:hover {background:var(--soft);color:var(--blue)}
+.header-search {container-type:inline-size;margin-left:auto;flex:0 1 325px;min-width:145px;gap:9px;background:var(--surface);border:1px solid var(--line);padding:0 12px;border-radius:12px;color:var(--muted);transition:border-color .18s,box-shadow .18s}
 .header-search:focus-within {border-color:var(--blue);box-shadow:0 0 0 3px var(--tint)}
 .header-search input {min-width:0;flex:1;height:39px;border:none;outline:none;background:transparent;color:var(--ink);font-size:.88rem}
 .header-search input::placeholder {color:var(--muted)}
@@ -35,12 +36,14 @@ button {border:0;background:none;padding:0}
 .header-search kbd {white-space:nowrap;font:600 .72rem/1.6 'Manrope Variable',sans-serif;background:var(--paper);border:1px solid var(--line);border-radius:5px;padding:0 5px}
 .header-search button {padding:5px}
 .header-search :is(button:hover,button:focus-visible){color:var(--ink)}
-@media(max-width:1180px){
-  .site-head {gap:14px}
-  .options {gap:5px}
-  .header-search kbd,.locale span {display:none}
+@container (max-width:225px){
+  .header-search kbd {display:none}
 }
-@media(max-width:1080px){
+@media(max-width:1150px){
+  .site-head {gap:19px}
+  .options {gap:8px}
+}
+@media(max-width:1000px){
   .site-head {display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:'brand search options' 'nav nav nav';gap:4px 20px;padding-top:14px}
   .brand {grid-area:brand}
   .options {grid-area:options}
@@ -50,16 +53,18 @@ button {border:0;background:none;padding:0}
 @media(max-width:720px){
   .site-head {grid-template-columns:auto 1fr;grid-template-areas:'brand options' 'search search' 'nav nav';padding-top:10px;gap:6px}
   .brand {font-size:1.07rem;gap:6px}
-  .options {justify-content:flex-end;gap:3px}
+  .options {justify-content:flex-end;gap:6px}
   .header-search {width:100%;margin-top:5px}
   .header-search input {font-size:16px;height:36px}
-  .page-nav {font-size:.87rem;gap:16px}
-  .locale,.theme {padding:5px}
+  .page-nav {font-size:.87rem;gap:clamp(10px,4vw,20px);flex-wrap:wrap}
+  .preferences {gap:0}
+  .theme {padding:8px}
 }
 @media(max-width:560px){
   .brand {font-size:0;gap:0}
   .brand img {width:29px;height:29px}
-  .options {flex-wrap:wrap}
+  .options {gap:4px}
+  .site-head .locale .menu-panel {inset-inline:0 auto}
 }
 @media(max-width:360px){
   .page-nav {gap:10px}
@@ -77,11 +82,3 @@ button {border:0;background:none;padding:0}
   *,*::after,*::before {animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
 .open-help {font-size:.88rem;color:var(--muted);line-height:1.7}
-@media(max-width:1280px){
-  .site-head:has(.nav-mine) .header-search kbd {display:none}
-  .site-head:has(.nav-mine) {gap:14px}
-}
-@media(max-width:720px){
-  .page-nav:has(.nav-mine) {gap:12px;flex-wrap:wrap}
-  .page-nav:has(.nav-admin) .docs {display:none}
-}

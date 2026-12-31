@@ -1,4 +1,5 @@
 mod agent;
+mod browser;
 mod cursor;
 mod desktop_layout;
 mod diagnostics;
@@ -74,6 +75,7 @@ pub fn run() -> ExitCode {
         workshop_link::take_workshop_link,
         handler::wallpaper::workshop::workshop_source,
         handler::wallpaper::workshop::set_workshop_source,
+        handler::wallpaper::workshop::open_workshop_publish,
         handler::wallpaper::workshop::workshop_home,
         handler::wallpaper::workshop::workshop_catalog,
         handler::wallpaper::workshop::workshop_tags,
@@ -187,6 +189,7 @@ mod tests {
             ("take_workshop_link", false),
             ("workshop_source", false),
             ("set_workshop_source", false),
+            ("open_workshop_publish", false),
             ("workshop_home", false),
             ("workshop_catalog", false),
             ("workshop_tags", false),
