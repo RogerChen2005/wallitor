@@ -172,10 +172,10 @@ Stop the video on every display before updating. Paused video players can still 
 
 ## HTML 参数 / HTML controls
 
-用户在 **个性化** 中分别授权鼠标坐标、图标占用区域和跨屏信息。`wallitor-properties` 只能声明壁纸参数。请让页面在未授权或没有事件时也能正常绘制。
+新导入的 HTML 壁纸默认开启指针位置、图标避让和跨屏联动，用户可在 **个性化 → 壁纸属性** 中关闭。`wallitor-properties` 只能声明壁纸参数。请让页面在未授权或没有事件时也能正常绘制。
 
 - 从 1.4.1 起，订阅 [`playback.viewport`](html-api-cn.md#只绘制可见区域) 获取播放器物理像素宽高和缩放后的可见区域。按输出尺寸分配画布，不要再乘设备像素比或壁纸缩放倍数。
-- 视差等交互建议订阅 `cursor`，由用户在 **个性化 → 允许壁纸读取指针位置** 中授权。无需打开拖尾。自绘拖尾使用 `wallitor:cursor`。由壁纸避让和跨屏联动使用 `wallitor:layout`，收到 `null` 时清除旧数据。图标区域已换算为本地坐标，跨屏场景才需要按 `viewport` 投影。见[事件与代码示例](personalization.md#html-runtime-api)。
+- 视差等交互建议订阅 `cursor`，由用户在 **个性化 → 壁纸属性 → 指针位置** 中控制。无需打开拖尾。自绘拖尾使用 `wallitor:cursor`。由壁纸避让和跨屏联动使用 `wallitor:layout`，收到 `null` 时清除旧数据。图标区域已换算为本地坐标，跨屏场景才需要按 `viewport` 投影。见[事件与代码示例](personalization.md#html-runtime-api)。
 - `preview.py` 不提供真实桌面数据，多个 `--size` 只测试各自的构图。可用应用内的动态预览测试模拟图标。验证跨屏效果时，由用户开启 **跨屏联动** 并通过 **多屏同图** 应用到实际屏幕。
 
 单文件 HTML 或 HTM 使用 UTF-8 编码，最大 20 MiB。选择单文件时，将 CSS 和脚本内联，嵌入图片、字体等资源。目录项目可引用本地资源。两种页面都在沙盒中执行，无法依赖外部请求或应用接口。仅导入可信内容。
@@ -212,6 +212,6 @@ if ($LASTEXITCODE -ne 0 -or !$saved.ok) { throw $saved.error }
 & $exe validate $bundle | ConvertFrom-Json
 ```
 
-`.wallitor` 打包一份媒体或整个 HTML 项目、可选自定义封面、名称、描述、标签和个性化选项。包不含本机授权记录。导入会创建新 ID，默认开启 HTML 入口声明的 v1 可选数据。指针位置、自绘拖尾、由壁纸避让和跨屏联动仍需手动开启。自动生成的视频封面、个人收藏、文件夹、队列、屏幕布局和本地路径不写入包。视频上限为 2 GiB，单文件 HTML 和封面各 20 MiB。发布前请检查媒体、目录资源、封面和文字本身是否含敏感信息。
+`.wallitor` 打包一份媒体或整个 HTML 项目、可选自定义封面、名称、描述、标签和个性化选项。包不含本机授权记录。导入会创建新 ID，默认开启 HTML 入口声明的 v1 可选数据。指针位置、图标避让和跨屏联动按新导入规则处理。自绘拖尾需手动开启。自动生成的视频封面、个人收藏、文件夹、队列、屏幕布局和本地路径不写入包。视频上限为 2 GiB，单文件 HTML 和封面各 20 MiB。发布前请检查媒体、目录资源、封面和文字本身是否含敏感信息。
 
 The [package format](wallpaper-package.md) uses version 1 for single HTML files and videos, version 2 for directories with `project/index.html` and relative assets. The importer checks media and options before publishing a new library entry. The supported video extensions are MP4, WebM, MKV, TS and FLV. Playback depends on local codec support. Import only trusted HTML because it runs JavaScript when displayed.

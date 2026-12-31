@@ -181,21 +181,21 @@ if (window.wallitor?.apiVersion === 1) {
 
 ### Existing effect controls
 
-Leave these keys out of `uses`. The corresponding wallpaper settings control access independently of **Data permissions**. Wallitor preserves existing 1.3.x effect choices for their original purposes. Custom trails, **Adapt scene** and **Sync displays** still require opt-in. **Adapt scene** shares merged regions independently of `desktop.icons`.
+Leave these keys out of `uses`. The corresponding wallpaper settings control access independently of **Data permissions**. Wallitor preserves existing 1.3.x effect choices for their original purposes. New HTML imports enable **Adapt scene**, **Sync displays** and **Pointer position** under **Personalize → Wallpaper properties**. Custom trails require opt-in. **Adapt scene** shares merged regions independently of `desktop.icons`.
 
 On the first read after an upgrade, Rust binds existing custom trail, icon avoidance and display sync choices to the files it sees. Check the source first if you edited those files before upgrading. Later source changes invalidate these grants. If a setting still appears enabled, review the new content and switch that effect off and back on to allow it again.
 
 | Key | Ready value | When available |
 | --- | --- | --- |
 | `trail` | `{ kind: 'custom', color, duration, opacity, count }`. Color is `#RRGGBB`, duration is in ms and opacity is a percentage. | **Drawn by wallpaper** with nonzero opacity, on changes |
-| `cursor` | Normalized local `{ x, y }` or `null` when outside this wallpaper or over another window | **Allow wallpaper to read pointer position** (1.4.1+) or **Drawn by wallpaper** with nonzero opacity, up to about 30 Hz |
+| `cursor` | Normalized local `{ x, y }` or `null` when outside this wallpaper or over another window | **Wallpaper properties → Pointer position** (1.4.1+) or **Drawn by wallpaper** with nonzero opacity, up to about 30 Hz |
 | `layout` | `{ viewport, timeOrigin, occupiedAreas }` | **Adapt scene** or **Sync displays**, about every 2 s |
 
 **Adapt scene** supplies merged local rectangles in `occupiedAreas`. Otherwise this array is empty. **Dim behind icons** alone never enables this channel. **Sync displays** supplies a normalized scene rectangle in `viewport` and a shared Unix start time in milliseconds in `timeOrigin`. Without sync, the viewport covers the full scene and the origin is `0`. See [layout examples](personalization.md#layout-events).
 
 ### Pointer interaction without a trail
 
-For parallax, subscribe to `cursor` and enable **Personalize → Allow wallpaper to read pointer position**. This opt-in is off by default, including after an upgrade. It works with trails off, with a built-in trail, or at zero opacity. Use automatic motion in your animation loop whenever `pointer` below is `null`.
+For parallax, subscribe to `cursor` and check **Personalize → Wallpaper properties → Pointer position**. Upgrading the app preserves existing choices. It works with trails off, with a built-in trail, or at zero opacity. Use automatic motion in your animation loop whenever `pointer` below is `null`.
 
 ```js
 let pointer = null
@@ -212,7 +212,7 @@ The older `wallitor:cursor` event remains reserved for custom trails. To stop sh
 ## Permissions and privacy
 
 1. A new import enables the optional keys declared in the HTML entry file. This applies to files and projects added in the app, Workshop downloads, CLI `import` and `.wallitor` packages. Packages carry the declaration without the author’s permission choices.
-2. Select the wallpaper and open **Personalize → Data permissions**. Turn off individual items or choose **Revoke all**. Wallitor immediately clears the affected snapshots and stops delivering new values. Scripts may retain values they already copied. Use the separate effect controls to stop sharing pointer or layout data. Re-enabling `audio.spectrum`, `audio.beat` or `desktop.icons` requires confirmation.
+2. Select the wallpaper and open **Personalize → Data permissions**. Turn off individual items or choose **Revoke all**. Wallitor immediately clears the affected snapshots and stops delivering new values. Scripts may retain values they already copied. Review **Wallpaper properties** and the custom trail setting to stop sharing pointer or layout data. Re-enabling `audio.spectrum`, `audio.beat` or `desktop.icons` requires confirmation.
 3. Rust stores grants in `%LOCALAPPDATA%\Wallitor\permissions-v1.json`. They are scoped to the library, wallpaper ID, entry path and SHA-256 digest of the delivered content, including bundled CSS, JavaScript and other project files. Wallitor keeps your choices for existing entries, even if you turned everything off. If the record is missing or damaged, all optional data stays off. This also applies to older entries without a record. `config.json` cannot grant them.
 4. A CLI `update` clears the old grants. Wallitor checks manual file edits the next time it reads the document or inspects permissions. If it detects changes, the old grants no longer apply. Neither case restores the import defaults. Review the new code, then turn the keys you want back on in the app.
 
