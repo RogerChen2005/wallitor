@@ -198,6 +198,27 @@ describe('rotation queues', () => {
     scope.stop()
   })
 
+  it('uses edits made to a deferred first item and clears the start after a manual skip', async () => {
+    const { rotation, paths, apply, scope } = setup()
+    rotation.setPaused(true)
+    await rotation.saveQueue(start)
+    await rotation.saveQueue({ ...start, ids: ['c', 'a', 'b'] })
+    rotation.setPaused(false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(paths.get('A')).toBe('/library/c')
+    await rotation.saveQueue({ ...start, enabled: false })
+    paths.clear()
+    rotation.setPaused(true)
+    await rotation.saveQueue(start)
+    rotation.setPaused(false)
+    await rotation.advanceQueue()
+    expect(paths.get('A')).toBe('/library/a')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(paths.get('A')).toBe('/library/b')
+    expect(apply).toHaveBeenCalledTimes(3)
+    scope.stop()
+  })
+
   it('restores connected queues once and defers decoding on battery power', async () => {
     const { rotation, paths, settings, connected, onBattery, scope } = setup({ A: start, B: start })
     connected.delete('B')

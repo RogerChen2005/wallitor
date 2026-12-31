@@ -478,6 +478,35 @@ describe('wallpaper library', () => {
     }
   )
 
+  it('does not replay a denied pointer grant into a concurrent library scan', async () => {
+    const store = useWallpaperStore()
+    const config = {
+      ...cell.config,
+      info: { ...cell.config.info, media_type: 'html' as const, entry_point: 'index.html' },
+      option: { mute: true, pointer: false }
+    }
+    store.wpList = [{ ...cell, config }]
+    const source = store.wpList[0]!
+    let finish!: (snapshot: string) => void
+    const scan = new Promise<string>((resolve) => {
+      finish = resolve
+    })
+    api.invoke.mockReturnValueOnce(scan).mockRejectedValueOnce(new Error('write failed'))
+    const loading = store.loadWallpapers()
+    await expect(store.saveStyle(source, { mute: true, pointer: true })).rejects.toThrow(
+      'write failed'
+    )
+    finish(
+      JSON.stringify({
+        files: { [cell.path]: { 'config.json': 'config' } },
+        configs: { [cell.path]: config }
+      })
+    )
+    await loading
+    expect(source.config.option.pointer).toBe(false)
+    expect(store.wpList[0]?.config.option.pointer).toBe(false)
+  })
+
   it('leaves the entire selection in place on a failed folder write', async () => {
     const store = useWallpaperStore()
     store.wpList = [cell, other].map((item) => ({
@@ -1233,9 +1262,16 @@ describe('multi-display playback', () => {
     await store.saveQueue({ ...playlist, enabled: false })
   })
 
-  it.each(['manual', 'battery'])(
-    'adopts a delayed scheduled mirror after a %s pause without restarting it twice',
-    async (pause) => {
+  it.each([
+    ['manual', 'schedule'],
+    ['battery', 'schedule'],
+    ['manual', 'sequential'],
+    ['battery', 'sequential'],
+    ['manual', 'shuffle'],
+    ['battery', 'shuffle']
+  ] as const)(
+    'adopts a delayed mirror after a %s pause in %s mode without skipping the current item',
+    async (pause, mode) => {
       vi.useFakeTimers()
       vi.setSystemTime(new Date(2026, 3, 7, 9))
       const { store, requests } = simulatePlayers()
@@ -1251,8 +1287,11 @@ describe('multi-display playback', () => {
       }
       await store.saveQueue({
         ...playlist,
-        mode: 'schedule',
-        times: { [playlist.ids[0]]: '00:00', [playlist.ids[1]]: '12:00' }
+        mode,
+        times:
+          mode === 'schedule'
+            ? { [playlist.ids[0]]: '00:00', [playlist.ids[1]]: '12:00' }
+            : undefined
       })
       expect(requests).toHaveLength(2)
       if (pause === 'manual') await store.togglePlayback('pause')
