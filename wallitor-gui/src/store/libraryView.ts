@@ -14,8 +14,7 @@ export interface LibraryScope {
   folder?: string
 }
 
-// Page-local filters and sorting. Only the underlying wallpapers and saved
-// preferences are shared between the library, favorites and an open folder.
+// Filters, sorting and selection are local to each library, favorites or folder view.
 export function useLibraryView(scope: LibraryScope = {}) {
   const store = useWallpaperStore()
   const query = ref('')
@@ -58,6 +57,19 @@ export function useLibraryView(scope: LibraryScope = {}) {
       locale.value
     )
   )
+  // The queue follows pick order, even when a filter hides earlier choices.
+  const selection = reactive(new Set<string>())
+  const byPath = computed(() => new Map(collection.value.map((item) => [item.path, item])))
+  const picked = computed(() => [...selection].flatMap((path) => byPath.value.get(path) ?? []))
+  watch(collection, () => {
+    for (const path of selection) if (!byPath.value.has(path)) selection.delete(path)
+  })
+  function selectMatches() {
+    const remove = items.value.every((item) => selection.has(item.path))
+    for (const item of items.value)
+      if (remove) selection.delete(item.path)
+      else selection.add(item.path)
+  }
   function resetFilters() {
     filters.value = { type: 'all', favorites: false, tag: '' }
     query.value = ''
@@ -71,6 +83,9 @@ export function useLibraryView(scope: LibraryScope = {}) {
     tags,
     filtered,
     items,
+    selection,
+    picked,
+    selectMatches,
     resetFilters
   })
 }

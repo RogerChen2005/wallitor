@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWallpaperStore } from '@/store'
 import { useLibraryView } from '@/store/libraryView'
@@ -213,6 +214,33 @@ describe('library pages', () => {
     expect(library.sort).toBe('newest')
     expect(favorites.tags).toEqual(['Green', 'Night'])
     expect(folder.tags).toEqual(['Blue', 'Night'])
+  })
+
+  it('keeps click order and appends filtered matches in display order', () => {
+    const library = useLibraryView()
+    library.selection.add(cell.path)
+    library.filters.favorites = true
+    library.sort = 'name'
+    library.selectMatches()
+    expect(library.picked.map((item) => item.config.name)).toEqual(['Clouds', 'Forest', 'Stars'])
+
+    library.resetFilters()
+    library.selection.delete(cell.path)
+    library.selection.add(cell.path)
+    expect(library.picked.map((item) => item.config.name)).toEqual(['Forest', 'Stars', 'Clouds'])
+  })
+
+  it('resolves picks against the refreshed collection and drops missing entries', async () => {
+    const store = useWallpaperStore()
+    const library = useLibraryView()
+    library.selection.add('loose')
+    library.selection.add(other.path)
+    library.selection.add(cell.path)
+    store.wpList = [cell, { ...cell, path: 'loose' }]
+    await nextTick()
+    expect(library.picked.map((item) => item.path)).toEqual(['loose', cell.path])
+    expect(library.picked[0]).toBe(store.wpList[1])
+    expect(library.selection.has(other.path)).toBe(false)
   })
 
   it('clears filters without leaving favorites, a folder or the unfiled collection', () => {
