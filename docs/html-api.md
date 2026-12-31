@@ -79,7 +79,7 @@ A snapshot has the form `{ status: 'ready', value: ... }`. Snapshots and their n
 | `paused` | Stop timers and keep the last frame. Wait for a fresh sample on resume. |
 | `unsupported` | Unknown key. Skip the effect on this runtime. |
 
-Desktop sampling is demand-driven. Declaring an optional key alone does not start sampling. The first subscriber starts updates for that key. Call the returned function when the effect stops. Once the last subscriber leaves, the player stops periodic sampling for this wallpaper and key.
+Desktop sampling is demand-driven. Declarations and grants only determine access. Sampling requires `get`, `subscribe`, or a corresponding legacy event listener. The first subscription starts updates at the key's interval or on relevant events. Call the returned function when the effect stops. Once the last subscriber leaves, the player stops periodic sampling for this wallpaper and key. Pausing stops polling. Resuming refreshes the data.
 
 Use `get` for a one-time read and `subscribe` when you need the result as soon as it arrives. Repeated `get` calls are limited to the native sampling interval, so polling on every frame cannot speed up updates. Neither method changes permissions. The player caches a whole batch before running callbacks and may skip unchanged values.
 
@@ -119,6 +119,8 @@ List each key you need in `uses`. A new import enables those keys by default. Du
 **Sound.** Rust analyzes the default playback device’s mix through WASAPI loopback. Declare `audio.beat` for a pulse or `audio.spectrum` for frequency bands. The two keys have separate permissions. Either can reflect calls and alerts. Neither provides microphone input, raw audio, phase information or app names. `level` measures signal strength independently of the volume slider.
 
 `bass` averages the lowest three quantized frequency bands. `strength` measures the positive change in `bass` since the previous sample. It starts at `0` and resets after an interruption. Use it to animate pulses. It does not measure beats per minute.
+
+All displays share one audio stream. Wallitor stops capturing for these channels when no wallpaper reads audio. In the development build, beat-only requests analyze just the low frequencies. If any wallpaper requests the full spectrum, beat readers reuse the same transform. For a pulse effect, subscribing to `audio.beat` alone is sufficient.
 
 To display a meter, add `"audio.spectrum"` to the existing `uses` array. Run this in a separate script after the body has started.
 

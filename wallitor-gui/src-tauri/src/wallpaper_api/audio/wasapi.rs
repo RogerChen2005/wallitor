@@ -1,6 +1,6 @@
 //! The only device opened is the default multimedia render endpoint. Mix
 //! format, packets and device identity stay within this COM apartment.
-use super::spectrum::{Analyzer, Spectrum};
+use super::spectrum::{Analyzer, Frame, Mode};
 use std::{
     ptr,
     time::{Duration, Instant},
@@ -200,7 +200,7 @@ impl Stream {
         }
     }
 
-    pub(super) fn read(&mut self) -> Option<Spectrum> {
+    pub(super) fn read(&mut self, mode: Mode) -> Option<Frame> {
         // SAFETY: confined to the owning thread. A nonempty packet is always
         // released before the next GetBuffer, even on unexpected frame data.
         unsafe {
@@ -250,9 +250,9 @@ impl Stream {
             // Some devices stop delivering loopback packets completely when idle.
             if !received {
                 self.analyzer.clear();
-                return Some(Spectrum::default());
+                return Some(Frame::silent(mode));
             }
-            Some(self.analyzer.analyze())
+            Some(self.analyzer.analyze(mode))
         }
     }
 }

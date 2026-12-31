@@ -1,10 +1,10 @@
 //! All authorized players share one loopback stream. Capture never happens on
-//! a webview thread, and the shared cache contains only a quantized spectrum.
+//! a webview thread. Beat-only demand needs only the lowest three bands.
 mod spectrum;
 mod wasapi;
 
 use serde_json::{json, Value};
-use spectrum::Spectrum;
+use spectrum::{Frame, Mode};
 use std::{
     cell::Cell,
     collections::BTreeMap,
@@ -55,29 +55,34 @@ struct State {
     worker: Option<JoinHandle<()>>,
     generation: u64,
     next_id: u64,
-    leases: BTreeMap<u64, Instant>,
-    latest: Option<(Instant, Spectrum)>,
+    leases: BTreeMap<u64, (Instant, Mode)>,
+    latest: Option<(Instant, Frame)>,
 }
 
 impl State {
-    fn active(&mut self, now: Instant) -> bool {
-        self.leases.retain(|_, t| now.duration_since(*t) < LEASE);
-        !self.leases.is_empty()
+    fn active(&mut self, now: Instant) -> Option<Mode> {
+        self.leases
+            .retain(|_, (t, _)| now.duration_since(*t) < LEASE);
+        // A full transform already includes the bass needed for beat readers.
+        self.leases.values().map(|&(_, mode)| mode).max()
     }
 
-    fn refresh(&mut self, id: u64, now: Instant) -> Option<(Instant, Spectrum)> {
-        if !self.active(now) {
+    fn refresh(&mut self, id: u64, now: Instant, mode: Mode) -> Option<(Instant, Frame)> {
+        if self.active(now).is_none() {
             // Discard in-flight reads from a worker delayed across a long
             // suspension even if new demand arrives before that worker wakes.
             self.generation = self.generation.wrapping_add(1);
             self.latest = None;
         }
-        self.leases.insert(id, now);
-        self.latest.filter(|(t, _)| now.duration_since(*t) < FRESH)
+        self.leases.insert(id, (now, mode));
+        self.latest.filter(|(t, frame)| {
+            now.duration_since(*t) < FRESH
+                && (mode == Mode::Beat || matches!(frame, Frame::Spectrum(_)))
+        })
     }
 
     fn release(&mut self, id: u64, now: Instant) {
-        if self.leases.remove(&id).is_some() && !self.active(now) {
+        if self.leases.remove(&id).is_some() && self.active(now).is_none() {
             self.latest = None;
             if let Some(worker) = &self.worker {
                 worker.thread().unpark();
@@ -94,24 +99,29 @@ static STATE: Mutex<State> = Mutex::new(State {
     latest: None,
 });
 
-/// One lease per player schedule, shared by its two audio channels. Creating
+/// One lease per player and audio channel. Creating
 /// the schedule does not start the stream. Only authorized reads renew it.
 #[derive(Default)]
 pub(super) struct Demand {
-    id: Cell<Option<u64>>,
+    spectrum: Cell<Option<u64>>,
+    beat: Cell<Option<u64>>,
     last_beat: Cell<Option<Beat>>,
 }
 
 impl Demand {
     // Never wait for WASAPI or start a second worker while one is blocked.
-    fn current(&self) -> Option<(Instant, Spectrum)> {
+    fn current(&self, mode: Mode) -> Option<(Instant, Frame)> {
         let mut state = STATE.lock().ok()?;
-        let id = self.id.get().unwrap_or_else(|| {
+        let lease = match mode {
+            Mode::Spectrum => &self.spectrum,
+            Mode::Beat => &self.beat,
+        };
+        let id = lease.get().unwrap_or_else(|| {
             state.next_id = state.next_id.wrapping_add(1);
-            self.id.set(Some(state.next_id));
+            lease.set(Some(state.next_id));
             state.next_id
         });
-        let latest = state.refresh(id, Instant::now());
+        let latest = state.refresh(id, Instant::now(), mode);
         if state.worker.as_ref().is_none_or(JoinHandle::is_finished) {
             state.latest = None;
             let generation = state.generation;
@@ -125,29 +135,40 @@ impl Demand {
     }
 
     pub(super) fn sample(&self) -> Option<Value> {
-        self.current().map(|(_, frame)| frame.json())
+        match self.current(Mode::Spectrum)? {
+            (_, Frame::Spectrum(frame)) => Some(frame.json()),
+            (_, Frame::Beat(_)) => None,
+        }
     }
 
     pub(super) fn beat(&self) -> Option<Value> {
         let beat = self
-            .current()
+            .current(Mode::Beat)
             .map(|(time, frame)| Beat::next(self.last_beat.get(), time, frame.bass()));
         self.last_beat.set(beat);
         beat.map(Beat::json)
     }
 
-    pub(super) fn release(&self) {
-        let Some(id) = self.id.take() else { return };
-        self.last_beat.set(None);
-        if let Ok(mut state) = STATE.lock() {
-            state.release(id, Instant::now());
+    pub(super) fn retain(&self, spectrum: bool, beat: bool) {
+        let release = |lease: &Cell<Option<u64>>| {
+            let Some(id) = lease.take() else { return };
+            if let Ok(mut state) = STATE.lock() {
+                state.release(id, Instant::now());
+            }
+        };
+        if !spectrum {
+            release(&self.spectrum);
+        }
+        if !beat {
+            release(&self.beat);
+            self.last_beat.set(None);
         }
     }
 }
 
 impl Drop for Demand {
     fn drop(&mut self) {
-        self.release();
+        self.retain(false, false);
     }
 }
 
@@ -162,16 +183,19 @@ fn run(generation: u64) {
     loop {
         let start = Instant::now();
         let Ok(mut state) = STATE.lock() else { return };
-        if state.generation != generation || !state.active(start) {
+        let Some(mode) = state
+            .active(start)
+            .filter(|_| state.generation == generation)
+        else {
             state.latest = None;
             return;
-        }
+        };
         drop(state);
         if stream.is_none() && start >= retry_at {
             stream = wasapi::Stream::open();
             retry_at = Instant::now() + RETRY;
         }
-        let reading = stream.as_mut().and_then(wasapi::Stream::read);
+        let reading = stream.as_mut().and_then(|s| s.read(mode));
         if reading.is_none() {
             // A disconnected endpoint, changed default, or a failed read
             // releases the old stream. Retrying is limited by the lease.
@@ -179,7 +203,7 @@ fn run(generation: u64) {
         }
         let Ok(mut state) = STATE.lock() else { return };
         let now = Instant::now();
-        if state.generation != generation || !state.active(now) {
+        if state.generation != generation || state.active(now).is_none() {
             state.latest = None;
             return;
         }
@@ -197,14 +221,18 @@ mod tests {
     fn lease_expires_and_never_replays_old_samples() {
         let mut state = State::default();
         let start = Instant::now();
-        assert!(!state.active(start));
-        assert!(state.refresh(1, start).is_none());
+        assert_eq!(state.active(start), None);
+        assert!(state.refresh(1, start, Mode::Spectrum).is_none());
         assert_eq!(state.generation, 1);
-        state.latest = Some((start, Spectrum::default()));
-        assert!(state.refresh(1, start + PERIOD).is_some());
-        assert!(state.refresh(1, start + PERIOD * 5).is_none());
-        assert!(!state.active(start + PERIOD * 5 + LEASE));
-        assert!(state.refresh(1, start + PERIOD * 5 + LEASE).is_none());
+        state.latest = Some((start, Frame::silent(Mode::Spectrum)));
+        assert!(state.refresh(1, start + PERIOD, Mode::Spectrum).is_some());
+        assert!(state
+            .refresh(1, start + PERIOD * 5, Mode::Spectrum)
+            .is_none());
+        assert_eq!(state.active(start + PERIOD * 5 + LEASE), None);
+        assert!(state
+            .refresh(1, start + PERIOD * 5 + LEASE, Mode::Spectrum)
+            .is_none());
         assert_eq!(state.generation, 2);
         assert!(state.latest.is_none());
     }
@@ -213,20 +241,35 @@ mod tests {
     fn players_share_one_capture_until_the_last_reader_releases_it() {
         let mut state = State::default();
         let now = Instant::now();
-        state.refresh(7, now);
-        state.latest = Some((now, Spectrum::default()));
-        assert!(state.refresh(8, now).is_some());
-        assert!(state.refresh(8, now).is_some());
+        state.refresh(7, now, Mode::Spectrum);
+        state.latest = Some((now, Frame::silent(Mode::Spectrum)));
+        assert!(state.refresh(8, now, Mode::Beat).is_some());
+        assert!(state.refresh(8, now, Mode::Beat).is_some());
+        assert_eq!(state.active(now), Some(Mode::Spectrum));
         assert_eq!(state.leases.len(), 2);
         state.release(7, now);
         state.release(7, now);
-        assert!(state.active(now));
+        assert_eq!(state.active(now), Some(Mode::Beat));
         assert!(state.latest.is_some());
         state.release(8, now);
-        assert!(!state.active(now));
+        assert_eq!(state.active(now), None);
         assert!(state.latest.is_none());
-        assert!(state.refresh(9, now).is_none());
+        assert!(state.refresh(9, now, Mode::Beat).is_none());
         assert_eq!(state.generation, 2);
+    }
+
+    #[test]
+    fn spectrum_starts_pending_after_beat_only_and_expires_independently() {
+        let mut state = State::default();
+        let now = Instant::now();
+        state.refresh(1, now, Mode::Beat);
+        state.latest = Some((now, Frame::Beat(56)));
+        assert_eq!(state.active(now), Some(Mode::Beat));
+        assert!(state.refresh(2, now, Mode::Spectrum).is_none());
+        assert_eq!(state.active(now), Some(Mode::Spectrum));
+        state.refresh(1, now + PERIOD, Mode::Beat);
+        assert_eq!(state.active(now + LEASE), Some(Mode::Beat));
+        assert_eq!(state.active(now + LEASE + PERIOD), None);
     }
 
     #[test]

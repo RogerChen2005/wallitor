@@ -185,7 +185,8 @@ impl Schedule {
         }
         let now = Instant::now();
         let mut next: Option<Instant> = None;
-        let mut keep_audio = false;
+        let mut keep_spectrum = false;
+        let mut keep_beat = false;
         for &key in watch.union(&once) {
             let enabled = input.enabled(key);
             let report = matches!(key, Channel::Playback | Channel::Reason | Channel::Fps);
@@ -203,7 +204,17 @@ impl Schedule {
                     input.read(key, &self.audio)
                 };
                 let mut waiting = None;
-                let mut delay = key.period();
+                // A preview has no HWND. Only these fixtures change with
+                // frame time. Option and permission changes force a refresh.
+                let mut delay = if input.hwnd.is_none()
+                    && !matches!(
+                        key,
+                        Channel::Clock | Channel::Uptime | Channel::Load | Channel::Audio
+                    ) {
+                    0
+                } else {
+                    key.period()
+                };
                 if key == Channel::Clock {
                     if let Some(ms) = value["value"]["unixMs"].as_i64() {
                         delay = 1000 - ms.rem_euclid(1000) as u64;
@@ -249,12 +260,11 @@ impl Schedule {
                 if let Some(due) = entry.due {
                     next = Some(next.map_or(due, |n| n.min(due)));
                 }
-                keep_audio |= matches!(key, Channel::Audio | Channel::Beat);
+                keep_spectrum |= key == Channel::Audio;
+                keep_beat |= key == Channel::Beat;
             }
         }
-        if !keep_audio {
-            self.audio.release();
-        }
+        self.audio.retain(keep_spectrum, keep_beat);
         self.watching = watch;
         if let Some(due) = next {
             out.next_ms = (due.saturating_duration_since(now).as_millis() as u64).max(1);
@@ -339,7 +349,7 @@ mod tests {
         assert_eq!(single.snapshots.len(), 1);
         assert_eq!(s.last.len(), 1);
         assert_eq!(READS.get(), 1);
-        let watch = BTreeSet::from([Beat, Layout]);
+        let watch = BTreeSet::from([Audio, Layout]);
         let running = s.tick(input(false), false, watch.clone(), BTreeSet::new());
         assert_eq!(running.next_ms, 50);
         assert!(!running.snapshots.contains_key("desktop.icons"));
@@ -347,11 +357,41 @@ mod tests {
         assert_eq!(READS.get(), 3);
         let paused = s.tick(input(true), false, watch.clone(), BTreeSet::new());
         assert_eq!(paused.next_ms, 0);
-        assert_eq!(paused.snapshots["audio.beat"], status("paused"));
+        assert_eq!(paused.snapshots["audio.spectrum"], status("paused"));
         let stopped = s.tick(input(false), false, BTreeSet::new(), BTreeSet::new());
         assert_eq!(stopped.next_ms, 0);
         assert!(stopped.snapshots.is_empty());
         assert_eq!(READS.get(), 3);
+    }
+
+    #[test]
+    fn preview_static_channels_wait_for_refresh_without_polling() {
+        use Channel::*;
+        let grants = ALL.iter().filter_map(|k| k.permission()).collect();
+        let opt = json!({"icon_mode":"custom","trail":{"kind":"custom"},"params":{}});
+        let metrics = Metrics::default();
+        let input = || Input {
+            grants: &grants,
+            options: &opt,
+            hwnd: None,
+            paused: false,
+            frame: 0,
+            metrics: &metrics,
+        };
+        let mut s = Schedule::default();
+        let watch = BTreeSet::from([Beat, Cursor, Layout, Icons, Theme, Power, Fps]);
+        READS.set(0);
+        let first = s.tick(input(), false, watch.clone(), BTreeSet::new());
+        assert_eq!(first.next_ms, 0);
+        assert_eq!(first.snapshots.len(), watch.len());
+        assert!(first.snapshots.values().all(|v| v["status"] == "ready"));
+        let idle = s.tick(input(), false, watch.clone(), BTreeSet::new());
+        assert_eq!(idle.next_ms, 0);
+        assert!(idle.snapshots.is_empty());
+        assert_eq!(READS.get(), watch.len());
+        let refresh = s.tick(input(), true, watch, BTreeSet::new());
+        assert_eq!(refresh.snapshots, first.snapshots);
+        assert_eq!(refresh.next_ms, 0);
     }
 
     #[test]

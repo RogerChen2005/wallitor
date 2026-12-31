@@ -1,10 +1,39 @@
-//! One trailing Hann-windowed transform per update. PCM, phases and transforms
-//! stay on the capture thread. Band strengths are reduced to integer percents.
+//! One trailing Hann window per update. PCM and transforms stay on the
+//! capture thread. Only a quantized spectrum or bass level leaves it.
 use rustfft::{algorithm::Radix4, num_complex::Complex32, Fft, FftDirection};
 use serde_json::{json, Value};
 use std::f32::consts::TAU;
 
 const BANDS: usize = 32;
+
+// The full transform serves both types of reader when leases overlap.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Mode {
+    Beat,
+    Spectrum,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Frame {
+    Beat(u8),
+    Spectrum(Spectrum),
+}
+
+impl Frame {
+    pub(super) fn silent(mode: Mode) -> Self {
+        match mode {
+            Mode::Beat => Self::Beat(0),
+            Mode::Spectrum => Self::Spectrum(Spectrum::default()),
+        }
+    }
+
+    pub(super) fn bass(self) -> u8 {
+        match self {
+            Self::Beat(bass) => bass,
+            Self::Spectrum(frame) => frame.bass(),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(super) struct Spectrum {
@@ -35,7 +64,7 @@ fn percent(amplitude: f32) -> u8 {
 }
 
 pub(super) struct Analyzer {
-    fft: Radix4<f32>,
+    fft: Option<Radix4<f32>>,
     samples: Vec<f32>,
     cursor: usize,
     hann: Vec<f32>,
@@ -49,8 +78,6 @@ impl Analyzer {
         // About 43 ms at 48 kHz. A power-of-two transform avoids shipping
         // a planner for arbitrary sizes in the wallpaper executable.
         let size = (rate as usize / 30).next_power_of_two().clamp(512, 8192);
-        let fft = Radix4::new(size, FftDirection::Forward);
-        let scratch = vec![Complex32::default(); fft.get_inplace_scratch_len()];
         let hann = (0..size)
             .map(|i| 0.5 - 0.5 * (TAU * i as f32 / size as f32).cos())
             .collect();
@@ -61,12 +88,12 @@ impl Analyzer {
             ((hz * size as f32 / rate as f32).round() as usize).clamp(1, size / 2)
         });
         Self {
-            fft,
+            fft: None,
             samples: vec![0.0; size],
             cursor: 0,
             hann,
             bins: vec![Complex32::default(); size],
-            scratch,
+            scratch: Vec::new(),
             edges,
         }
     }
@@ -96,7 +123,7 @@ impl Analyzer {
         self.cursor = (self.cursor + 1) & (self.samples.len() - 1);
     }
 
-    pub(super) fn analyze(&mut self) -> Spectrum {
+    pub(super) fn analyze(&mut self, mode: Mode) -> Frame {
         let size = self.samples.len();
         let mut energy = 0.0;
         for (i, bin) in self.bins.iter_mut().enumerate() {
@@ -106,10 +133,18 @@ impl Analyzer {
         }
         let level = percent((energy / size as f32).sqrt());
         if level == 0 {
-            return Spectrum::default();
+            return Frame::silent(mode);
         }
-        self.fft
-            .process_with_scratch(&mut self.bins, &mut self.scratch);
+        if mode == Mode::Beat {
+            return Frame::Beat(self.low_bands());
+        }
+        let fft = self.fft.get_or_insert_with(|| {
+            let fft = Radix4::new(size, FftDirection::Forward);
+            self.scratch
+                .resize(fft.get_inplace_scratch_len(), Complex32::default());
+            fft
+        });
+        fft.process_with_scratch(&mut self.bins, &mut self.scratch);
         let bands = std::array::from_fn(|i| {
             let peak_power = self.bins[self.edges[i]..self.edges[i + 1]]
                 .iter()
@@ -118,13 +153,56 @@ impl Analyzer {
             // Hann coherent gain 1/2, single-sided amplitude gain 2.
             percent(4.0 * peak_power.sqrt() / size as f32)
         });
-        Spectrum { bands, level }
+        Frame::Spectrum(Spectrum { bands, level })
+    }
+
+    fn low_bands(&self) -> u8 {
+        // RustFFT computes all bins. A beat reader only needs the first
+        // three Mel bands. Their upper edge is <= 242.5 Hz and the bin
+        // spacing is >= 15 Hz, so the exclusive end rounds to at most 16.
+        // Use Goertzel on the same window, with f64 for the near-DC poles.
+        const N: usize = 16;
+        let size = self.bins.len();
+        let coefficient: [f64; N] =
+            std::array::from_fn(|i| 2.0 * (std::f64::consts::TAU * i as f64 / size as f64).cos());
+        let mut a = [0.; N];
+        let mut b = [0.; N];
+        // Half a window shifts odd bins by pi and leaves even bins unchanged.
+        // Fold opposite samples together to halve the recurrence count.
+        let (first, second) = self.bins.split_at(size / 2);
+        for (x, y) in first.iter().zip(second) {
+            let even = f64::from(x.re) + f64::from(y.re);
+            let odd = f64::from(x.re) - f64::from(y.re);
+            for i in 0..N {
+                let sample = if i % 2 == 0 { even } else { odd };
+                let next = sample + coefficient[i] * a[i] - b[i];
+                b[i] = a[i];
+                a[i] = next;
+            }
+        }
+        let mut low = Spectrum::default();
+        for i in 0..3 {
+            let peak = (self.edges[i]..self.edges[i + 1])
+                .map(|j| a[j] * a[j] + b[j] * b[j] - coefficient[j] * a[j] * b[j])
+                .fold(0.0_f64, f64::max);
+            low.bands[i] = percent(4.0 * peak.sqrt() as f32 / size as f32);
+        }
+        low.bass()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Analyzer {
+        fn full(&mut self) -> Spectrum {
+            let Frame::Spectrum(frame) = self.analyze(Mode::Spectrum) else {
+                panic!()
+            };
+            frame
+        }
+    }
 
     #[test]
     fn bass_uses_only_the_lowest_three_bands() {
@@ -138,15 +216,37 @@ mod tests {
     }
 
     #[test]
+    fn beat_only_avoids_fft_and_matches_the_full_spectrum() {
+        for rate in [
+            8_000, 16_000, 32_000, 44_100, 48_000, 96_000, 128_000, 192_000,
+        ] {
+            let mut analyzer = Analyzer::new(rate);
+            assert_eq!(analyzer.analyze(Mode::Beat), Frame::Beat(0));
+            for hz in [56., 122., 215., 880., 3450.] {
+                for i in 0..analyzer.samples.len() + 63 {
+                    analyzer.push((TAU * i as f32 * hz / rate as f32).sin() * 0.6);
+                }
+                let Frame::Beat(low) = analyzer.analyze(Mode::Beat) else {
+                    panic!()
+                };
+                if hz == 56. {
+                    assert!(analyzer.fft.is_none());
+                }
+                assert!(low.abs_diff(analyzer.full().bass()) <= 1);
+            }
+        }
+    }
+
+    #[test]
     fn a_short_silent_packet_keeps_audio_in_the_same_window() {
         let mut analyzer = Analyzer::new(48_000);
         for i in 0..2048 {
             analyzer.push((TAU * i as f32 / 32.0).sin());
         }
         analyzer.silence(480);
-        assert!(analyzer.analyze().level > 0);
+        assert!(analyzer.full().level > 0);
         analyzer.silence(2048);
-        assert_eq!(analyzer.analyze(), Spectrum::default());
+        assert_eq!(analyzer.full(), Spectrum::default());
     }
 
     #[test]
@@ -158,7 +258,7 @@ mod tests {
                 for i in 0..analyzer.samples.len() + 63 {
                     analyzer.push((TAU * i as f32 * hz / rate as f32).sin() * 0.6);
                 }
-                let frame = analyzer.analyze();
+                let frame = analyzer.full();
                 let peak = frame
                     .bands
                     .iter()
@@ -181,12 +281,12 @@ mod tests {
         for _ in 0..3000 {
             analyzer.push(f32::NAN);
         }
-        assert_eq!(analyzer.analyze(), Spectrum::default());
+        assert_eq!(analyzer.full(), Spectrum::default());
         for _ in 0..3000 {
             analyzer.push(1.0);
         }
         analyzer.clear();
-        let frame = analyzer.analyze().json();
+        let frame = analyzer.full().json();
         assert_eq!(frame.as_object().unwrap().len(), 2);
         assert_eq!(frame["level"], 0.0);
         let bands = frame["bands"].as_array().unwrap();
