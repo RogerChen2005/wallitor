@@ -53,6 +53,18 @@ pub struct Opt {
 }
 
 impl Opt {
+    // Only new HTML entries get these defaults. Missing options in a stored
+    // config can be explicit revocations; do not fill them in when reading.
+    fn enable_html_defaults(&mut self) {
+        // A package can retain host-side dimming, but cannot turn on a
+        // custom trail or supply its own desktop grants.
+        self.extra
+            .entry("icon_mode")
+            .or_insert(Value::from("custom"));
+        self.extra.insert("sync_displays".into(), Value::Bool(true));
+        self.extra.insert("pointer".into(), Value::Bool(true));
+    }
+
     // Desktop permissions belong to the reviewed source on this computer.
     // Host-only dimming and ordinary visual preferences can travel with it.
     fn reset_script_grants(&mut self) {
@@ -488,11 +500,15 @@ fn import_with_source(
     publish_folder(root, folder, config)
 }
 
-fn publish_folder(root: &Path, folder: &Path, config: Config) -> io::Result<String> {
+fn publish_folder(root: &Path, folder: &Path, mut config: Config) -> io::Result<String> {
+    let html = config.info.media_type == "html";
+    if html {
+        config.option.enable_html_defaults();
+    }
     save_json(&folder.join("config.json"), &config)?;
     // Bind defaults to the staged copy using the same snapshot as the player.
     // Build it outside the writer lock, including for imported packages.
-    let defaults = if config.info.media_type == "html" {
+    let defaults = if html {
         let entry = config.info.entry_point.clone();
         let source = config.workshop.clone();
         let doc = html_document_in(folder, config).map_err(io::Error::other)?;
@@ -500,7 +516,7 @@ fn publish_folder(root: &Path, folder: &Path, config: Config) -> io::Result<Stri
             source.verify(&doc.bytes).map_err(io::Error::other)?;
         }
         Some(
-            crate::wallpaper_api::Permissions::for_document(&entry, &doc)
+            crate::wallpaper_api::Permissions::for_import(&entry, &doc)
                 .map_err(io::Error::other)?,
         )
     } else {

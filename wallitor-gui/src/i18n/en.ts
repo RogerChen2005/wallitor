@@ -75,7 +75,7 @@ export default {
   anchorX: 'Horizontal',
   anchorY: 'Vertical',
   cursorTrail: 'Cursor trail',
-  allowPointer: 'Allow wallpaper to read pointer position',
+  allowPointer: 'Pointer position',
   pointerHint:
     'Shares the relative position over this wallpaper only. Clicks, keystrokes and movement over other windows stay private.',
   customPointerHint:
@@ -87,7 +87,7 @@ export default {
   trailOpacity: 'Opacity',
   trailDuration: 'Duration',
   trailCount: 'Particles',
-  customParams: 'Wallpaper parameters',
+  wallpaperProperties: 'Wallpaper properties',
   resetStyle: 'Reset effects',
   saveStyle: 'Save effects',
   styleSaved: 'Wallpaper effects saved',
@@ -101,8 +101,7 @@ export default {
   startsAt: 'Start time for {name}',
   selectPrompt: 'Select a wallpaper to preview it',
   viewMore: 'More actions',
-  packageTrust:
-    'Only import trusted packages. HTML wallpapers can run scripts and read declared data by default, including audio spectrum, beat activity and desktop icon positions if requested. Turn access off in Personalize → Data permissions before applying.',
+  packageTrust: 'Only import trusted packages. HTML wallpapers can run scripts. {access}',
   saveChangesHint: 'Applying also saves effects',
   screenMap: 'Display layout',
   readOnlyPreview: 'Could not preview this wallpaper',

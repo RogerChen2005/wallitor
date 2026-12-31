@@ -53,7 +53,7 @@ pub(crate) fn declaration(input: &[u8]) -> Result<Option<BTreeSet<Permission>>, 
     Ok(Some(uses))
 }
 
-// Personalization grants are independent of the manifest's import defaults.
+// Desktop properties are independent of the manifest's optional channels.
 // Keep the old "cursor" field bound exclusively to the custom trail setting.
 #[derive(Serialize, Deserialize, Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct Legacy {
@@ -194,6 +194,17 @@ impl Permissions {
         })
     }
 
+    // Bind the host's staged defaults to the exact payload, even for pages
+    // without a wallitor-api declaration. Never import a custom trail grant.
+    pub(crate) fn for_import(entry: &str, doc: &HtmlDocument) -> Result<Self, &'static str> {
+        let mut permissions = Self::for_document(entry, doc)?;
+        permissions.legacy = Legacy {
+            cursor: false,
+            ..Legacy::for_options(&doc.options)
+        };
+        Ok(permissions)
+    }
+
     // Only the publication of a new library item may set defaults. A missing
     // record at read time can also mean a replacement or a lost grant store.
     pub(crate) fn enable_import_defaults(
@@ -201,9 +212,6 @@ impl Permissions {
         root: &Path,
         id: &str,
     ) -> Result<(), &'static str> {
-        if self.requested.is_empty() {
-            return Ok(());
-        }
         let digest = self.digest.clone();
         self.persist(root, id, &digest, self.requested.clone())
     }
@@ -221,11 +229,12 @@ impl Permissions {
             digest,
         } = Self::for_document(entry, doc)?;
         if let Some((file, mut all)) = file.and_then(|f| load(f).ok().map(|entries| (f, entries))) {
-            // Pointer sharing was introduced after the grant store. Even if
-            // config.json says true, only an explicit opt-in can authorize it.
-            let configured = Legacy {
-                pointer: false,
-                ..Legacy::for_options(&doc.options)
+            // A pointer setting identifies a post-1.3.x config. Losing its
+            // grant store must not cause a legacy migration of the defaults.
+            let configured = if doc.options.contains_key("pointer") {
+                Legacy::default()
+            } else {
+                Legacy::for_options(&doc.options)
             };
             match all.remove(index) {
                 Some(old) if old.digest == digest => {
@@ -379,7 +388,7 @@ mod tests {
             bytes: b"<canvas>".to_vec(),
             entry: 0..8,
             options: serde_json::from_value(serde_json::json!({
-                "pointer":true,"trail":{"kind":"stars"}
+                "pointer":true,"trail":{"kind":"stars"},"sync_displays":true,"icon_mode":"custom"
             }))
             .unwrap(),
         };
@@ -404,6 +413,8 @@ mod tests {
         assert_eq!(replaced.update(on, on), off);
         replaced.filter(&mut doc.options);
         assert!(!doc.options.contains_key("pointer"));
+        assert!(!doc.options.contains_key("sync_displays"));
+        assert!(!doc.options.contains_key("icon_mode"));
     }
 
     #[test]

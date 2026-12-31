@@ -1,5 +1,7 @@
 export const workshopZh = {
   workshop: '创意工坊',
+  workshopPublish: '在浏览器中发布',
+  workshopPublishError: '无法打开投稿页，请检查默认浏览器。',
   workshopSource: '工坊源',
   workshopSourceTitle: '配置工坊源',
   workshopSourceUrl: '站点地址（Base URL）',
@@ -35,8 +37,10 @@ export const workshopZh = {
   workshopTrust: 'HTML 壁纸可以运行脚本，请仅安装可信的作品。',
   workshopAccess: '声明的数据权限为{permissions}。',
   workshopNoAccess: '此版本未声明可选数据权限。',
-  workshopDefaults: '首次导入将默认允许上述权限。应用前可在「个性化 → 数据权限」中关闭。',
-  workshopRevoke: '更新会撤销原有数据权限。如需使用，请在「个性化 → 数据权限」中重新授权。',
+  workshopDefaults:
+    '新壁纸默认开启图标避让、跨屏联动和指针位置，并允许读取声明的数据。应用前可在「个性化」的「壁纸属性」和「数据权限」中关闭。',
+  workshopRevoke:
+    '更新会撤销原有授权。如有需要，可在「个性化」的「壁纸属性」和「数据权限」中重新开启。',
   workshopSaveFirst: '请先保存个性化设置再更新。',
   workshopRefresh: '壁纸已保存，请刷新壁纸库确认。若旧版仍在运行，请退出 Wallitor 后重新打开。',
   workshopInvalid: '工坊链接或作品无效，请粘贴完整的作品链接或 UUID。',
@@ -48,6 +52,8 @@ export const workshopZh = {
 
 export const workshopEn: Record<keyof typeof workshopZh, string> = {
   workshop: 'Workshop',
+  workshopPublish: 'Publish in browser',
+  workshopPublishError: 'Could not open the submission page. Check your default browser.',
   workshopSource: 'Source',
   workshopSourceTitle: 'Workshop source',
   workshopSourceUrl: 'Base URL',
@@ -89,9 +95,9 @@ export const workshopEn: Record<keyof typeof workshopZh, string> = {
   workshopAccess: 'This version requests access to {permissions}.',
   workshopNoAccess: 'This version requests no optional data.',
   workshopDefaults:
-    'Import grants these permissions by default. Turn them off in Personalize → Data permissions before applying.',
+    'New imports enable icon avoidance, display sync, pointer position and declared data by default. Review Wallpaper properties and Data permissions under Personalize before applying.',
   workshopRevoke:
-    'Updating revokes previous permissions. Allow access again in Personalize → Data permissions if needed.',
+    'Updating revokes previous access. Review Wallpaper properties and Data permissions under Personalize to enable it again.',
   workshopSaveFirst: 'Save your personalization changes before updating.',
   workshopRefresh:
     'Wallpaper saved. Refresh the library to check it. If the previous version is still running, exit and reopen Wallitor.',

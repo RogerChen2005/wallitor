@@ -361,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn project_round_trip_preserves_relative_assets_and_never_grants_desktop_access() {
+    fn project_round_trip_preserves_assets_and_keeps_desktop_grants_local() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("lib");
         fs::create_dir(&root).unwrap();
@@ -390,9 +390,9 @@ mod tests {
         let (folder, mut config) = open_entry(&root, &id).unwrap();
         assert_eq!(config.info.entry_point, PROJECT_INDEX);
         assert_eq!(config.option.extra["trail"]["kind"], "off");
-        assert!(!config.option.extra.contains_key("icon_mode"));
-        assert!(!config.option.extra.contains_key("sync_displays"));
-        assert!(!config.option.extra.contains_key("pointer"));
+        assert_eq!(config.option.extra["icon_mode"], "custom");
+        assert_eq!(config.option.extra["sync_displays"], true);
+        assert_eq!(config.option.extra["pointer"], true);
         assert_eq!(config.option.extra["trail"]["color"], "#82ceee");
         // An Agent update may have switched the entry point. Export just that tree.
         let project = folder.join("res/project-42");
@@ -439,7 +439,8 @@ mod tests {
     fn format_one_stays_single_file_and_disables_html_custom_trails() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("page.wallitor");
-        let options = json!({"mute":true,"trail":{"kind":"custom"},"icon_mode":"custom","sync_displays":true,"pointer":true});
+        // Package choices cannot override the host's fresh import policy.
+        let options = json!({"mute":true,"trail":{"kind":"custom"},"icon_mode":"off","sync_displays":false,"pointer":false});
         package(
             &path,
             1,
@@ -450,9 +451,9 @@ mod tests {
         let id = import(dir.path(), &path).unwrap();
         let (_, config) = open_entry(dir.path(), &id).unwrap();
         assert_eq!(config.option.extra["trail"]["kind"], "off");
-        assert!(!config.option.extra.contains_key("icon_mode"));
-        assert!(!config.option.extra.contains_key("sync_displays"));
-        assert!(!config.option.extra.contains_key("pointer"));
+        assert_eq!(config.option.extra["icon_mode"], "custom");
+        assert_eq!(config.option.extra["sync_displays"], true);
+        assert_eq!(config.option.extra["pointer"], true);
         let output = dir.path().join("out.wallitor");
         export(dir.path(), &id, &output).unwrap();
         assert!(open_archive(&output)
@@ -610,6 +611,8 @@ mod tests {
         assert!(!config.favorite && config.folder.is_empty());
         assert_eq!(config.option.extra["speed"], 1.5);
         assert_eq!(config.option.extra["icon_mode"], "dim");
+        assert!(!config.option.extra.contains_key("sync_displays"));
+        assert!(!config.option.extra.contains_key("pointer"));
         assert_eq!(library::thumbnail(&folder).unwrap(), b"old");
         assert_eq!(read_media(&root, &id).unwrap(), b"video");
     }

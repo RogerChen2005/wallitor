@@ -85,11 +85,15 @@ async function importPackage() {
       filters: [{ name: t('packageLabel'), extensions: ['wallitor'] }]
     })
     if (!path || disposed) return
-    const proceed = await ElMessageBox.confirm(t('packageTrust'), t('importWallpaper'), {
-      confirmButtonText: t('importWallpaper'),
-      cancelButtonText: t('cancel'),
-      closeIcon: X
-    }).catch(() => false)
+    const proceed = await ElMessageBox.confirm(
+      t('packageTrust', { access: t('permissionsImport') }),
+      t('importWallpaper'),
+      {
+        confirmButtonText: t('importWallpaper'),
+        cancelButtonText: t('cancel'),
+        closeIcon: X
+      }
+    ).catch(() => false)
     if (!proceed) return
     await invoke('import_package', { path })
     await store.loadWallpapers()

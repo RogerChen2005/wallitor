@@ -340,7 +340,7 @@ mod tests {
     fn only_active_readers_schedule_work() {
         use Channel::*;
         let grants = ALL.iter().filter_map(|k| k.permission()).collect();
-        let opt = json!({"icon_mode":"custom","params":{}});
+        let opt = json!({"icon_mode":"custom","sync_displays":true,"pointer":true,"params":{}});
         let metrics = Metrics::default();
         let input = |paused| Input {
             grants: &grants,

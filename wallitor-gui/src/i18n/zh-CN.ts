@@ -71,7 +71,7 @@ export default {
   anchorX: '水平位置',
   anchorY: '垂直位置',
   cursorTrail: '鼠标拖尾',
-  allowPointer: '允许壁纸读取指针位置',
+  allowPointer: '指针位置',
   pointerHint: '仅共享指针在桌面壁纸上的相对位置，不共享点击、按键或其他窗口内的移动。',
   customPointerHint:
     '「由壁纸绘制」需要读取指针位置。切换拖尾样式或将不透明度设为 0% 后，可单独设置此权限。',
@@ -82,7 +82,7 @@ export default {
   trailOpacity: '不透明度',
   trailDuration: '持续时间',
   trailCount: '粒子数量',
-  customParams: '壁纸参数',
+  wallpaperProperties: '壁纸属性',
   resetStyle: '恢复默认效果',
   saveStyle: '保存效果',
   styleSaved: '已保存该壁纸的个性化设置',
@@ -96,8 +96,7 @@ export default {
   startsAt: '{name} 的开始时间',
   selectPrompt: '选择一张壁纸查看效果',
   viewMore: '更多操作',
-  packageTrust:
-    '仅导入可信的壁纸包。HTML 壁纸可运行脚本，默认允许读取它声明的数据，可能包括播放音频的频谱、节拍和桌面图标位置。应用前可在「个性化 → 数据权限」中关闭。',
+  packageTrust: '仅导入可信的壁纸包。HTML 壁纸可运行脚本。{access}',
   saveChangesHint: '应用时一并保存效果',
   screenMap: '屏幕布局',
   readOnlyPreview: '预览失败，请检查壁纸文件',
