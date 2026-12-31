@@ -334,12 +334,13 @@ export default {
   bloom: 'Bloom',
   tideClock: 'Tide Clock',
   tideClockHint:
-    'Frosted glass floats around the clock. Enable audio spectrum to turn the second marks into a waveform.',
+    'Enable audio spectrum to pulse the glass rings with the bass, move the glass panels and spheres, and turn the second marks into a waveform.',
   bloomHint: 'Light flows along undulating 3D ribbons. Adjust the tint, speed and brightness.',
   gargantua: 'Gargantua',
   gargantuaHint: 'Starlight bends around a black hole as a golden disk swirls along its horizon.',
   harbor: 'Harbor breeze',
-  harborHint: 'Fishing boats drift beneath red roofs. Adjust depth of field and camera parallax.',
+  harborHint:
+    'Adjust depth of field and parallax. For pointer tracking, set Cursor trail to Drawn by wallpaper with opacity above 0%.',
   stream: 'Spring fishing',
   streamHint: 'Cherry petals drift downstream as an angler waits for a bite.',
   aurora: 'Aurora lake',

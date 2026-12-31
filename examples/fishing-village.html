@@ -6,7 +6,7 @@
   <title>海风渔村 · Fishing Village</title>
   <style>
     html,body { margin:0; overflow:hidden; background:#65cef0 }
-    canvas { display:block; width:100vw; height:100vh; image-rendering:pixelated }
+    canvas { display:block; width:100vw; height:100vh }
   </style>
   <script type="application/json" id="wallitor-properties">
   {
@@ -28,13 +28,20 @@ function rand(n=1) {
   return n*(seed>>>0)/4294967296
 }
 const pick = a => a[floor(rand(a.length))]
-let W,H,X,Y,F,S,ctx,sea,reflection,planes,lighting
+let W,H,X,Y,F,S,ctx,sea,reflection,waterScale,planes,lighting
 let depth=68,parallax=55,mirror=false
 function surface(w=W,h=H) {
   const c = document.createElement('canvas')
   c.width = w
   c.height = h
   return c.getContext('2d')
+}
+// Keep all camera and geometry calculations in output pixels. Only layers
+// whose detail is already softened by the lens can use smaller textures.
+function scaledSurface(w,h,scale) {
+  const brush=surface(Math.ceil(w*scale),Math.ceil(h*scale))
+  brush.scale(brush.canvas.width/w,brush.canvas.height/h)
+  return brush
 }
 function grad(y1,y2,colors) {
   const g=ctx.createLinearGradient(0,y1,0,y2)
@@ -737,15 +744,16 @@ function plane(z,draw,blur,bounds,bob=0,reflect=true) {
   const x=floor(max(0,bounds[0])-margin), y=floor(max(0,bounds[1])-margin)
   const w=Math.ceil(min(W,bounds[2])-x+margin),h=Math.ceil(min(H,bounds[3])-y+margin)
   if(w<=0 || h<=0)return
-  ctx=surface(w,h)
+  const scale=radius>1.5?max(.25,1.5/radius):1
+  ctx=scaledSurface(w,h,scale)
   ctx.translate(-x,-y)
   ctx.lineJoin='round'
   ctx.lineCap='round'
   draw()
   let canvas=ctx.canvas
   if(radius>.3){
-    const lens=surface(w,h)
-    lens.filter='blur('+radius+'px)'
+    const lens=surface(canvas.width,canvas.height)
+    lens.filter='blur('+radius*scale+'px)'
     lens.drawImage(canvas,0,0)
     canvas=lens.canvas
   }
@@ -756,15 +764,15 @@ function plane(z,draw,blur,bounds,bob=0,reflect=true) {
     const endSeed=seed
     seed=startSeed
     mirror=true
-    ctx=surface(Math.ceil(w/2),Math.ceil((H-Y)/2))
-    ctx.setTransform(.5,0,0,-.5,-x*.5,Y*.5)
+    ctx=surface(Math.ceil(w*waterScale),reflection.canvas.height)
+    ctx.setTransform(waterScale,0,0,-waterScale,-x*waterScale,Y*waterScale)
     ctx.lineJoin='round'
     draw()
     reflected=ctx.canvas
     mirror=false
     seed=endSeed
   }
-  planes.push({z,x,y,canvas,bob,reflected})
+  planes.push({z,x,y,w,h,canvas,bob,reflected})
 }
 function boatLayer(x,z,angle,size,paint,blur,bob,tender=false){
   const [u,v]=P(x,0,z),r=F*size/z
@@ -792,12 +800,16 @@ function sunAndShade() {
   ctx.fillRect(-.5,-.46,1,1)
   ctx.restore()
 }
+function outputSize(width,height,dpr) {
+  // Match physical pixels through UHD, including Windows display scaling.
+  // Bound both area and the longest side on ultrawide and tiled displays.
+  const scale=min(dpr||1,sqrt(3840*2160/max(1,width*height)),5120/max(1,width,height))
+  return [max(2,round(width*scale)),max(2,round(height*scale))]
+}
 function resize() {
-  // A small internal pixel grid gives the miniatures crisp stepped contours.
-  const scale=min(max(devicePixelRatio||1,800/max(innerWidth,innerHeight,1)),
-    sqrt(1050000/max(1,innerWidth*innerHeight)),2100/max(innerWidth,innerHeight,1))
-  W=view.canvas.width=max(2,round(innerWidth*scale))
-  H=view.canvas.height=max(2,round(innerHeight*scale))
+  const [width,height]=outputSize(innerWidth,innerHeight,devicePixelRatio)
+  W=view.canvas.width=width
+  H=view.canvas.height=height
   X=W*.5
   Y=round(H*.335)
   F=min(H*1.05,max(H*.77,W*.525))
@@ -805,7 +817,10 @@ function resize() {
   S=F/940
   seed=2749
   planes=[]
-  reflection=surface(Math.ceil(W/2),Math.ceil((H-Y)/2))
+  // Ripples distort the reflected image. Use one resolution for the whole
+  // pass, including the offsets, so the waterline never drifts from a hull.
+  waterScale=min(.5,sqrt(720000/(W*(H-Y))))
+  reflection=surface(Math.ceil(W*waterScale),Math.ceil((H-Y)*waterScale))
   plane(120,background,4.6,[0,0,W,Y+14],0,false)
   sea=surface(W,H-Y)
   ctx=sea
@@ -833,7 +848,7 @@ function resize() {
     ctx.translate(F*.095,F*.06)
     garden(true,true)
   },7.5,[0,H-F*.27,W,H],0,false)
-  lighting=surface()
+  lighting=scaledSurface(W,H,.25)
   ctx=lighting
   sunAndShade()
   paint()
@@ -867,24 +882,57 @@ function shimmer(t){
     }
   }
 }
+// Desktop and preview both forward local coordinates through the authorized
+// custom trail channel. Only a standalone browser page can use DOM input.
+const standalone=!window.wallitor&&window.top===window
+let pointer=null,pan=0,lift=.072
+function aim(x,y) {
+  pointer=x>=0&&x<=1&&y>=0&&y<=1?{pan:x-.5,lift:(.5-y)*.32}:null
+}
+function fromHost({detail}) {
+  aim(detail?.x,detail?.y)
+}
+function fromCanvas(event) {
+  if(event.type==='pointermove')aim(event.clientX/innerWidth,event.clientY/innerHeight)
+  else pointer=null
+}
+function watchPointer(enabled) {
+  const listen=enabled?'addEventListener':'removeEventListener'
+  if(standalone){
+    view.canvas[listen]('pointermove',fromCanvas)
+    view.canvas[listen]('pointerleave',fromCanvas)
+  }else window[listen]('wallitor:cursor',fromHost)
+  if(!enabled)pointer=null
+}
 let last=0,t=0,pending=0
 function animate(now) {
   requestAnimationFrame(animate)
-  if(!planes||document.hidden||now-last<47) return
-  t+=min(90,now-last)*.001
+  if(!planes||document.hidden) return
+  const dx=(pointer?pointer.pan:.5*sin(t*.24))-pan
+  const dy=(pointer?pointer.lift:.072*cos(t*.32))-lift
+  const moving=pointer&&abs(dx)+abs(dy)>.001
+  if(now-last<(moving?32:47))return
+  const dt=min(90,now-last)*.001
+  t+=dt
   last=now
+  // Track the pointer within the cached overscan, easing back to the
+  // original drift when it leaves the display or access is revoked.
+  const ease=1-Math.exp(-dt*8)
+  pan+=dx*ease
+  lift+=dy*ease
   paint()
 }
 function paint(){
-  const camera=.005*parallax*sin(t*.24),rise=.00072*parallax*cos(t*.32)
+  const camera=.01*parallax*pan,rise=.01*parallax*lift
   const dh=H-Y
   reflection.clearRect(0,0,W,dh)
   for(const obj of planes) {
     obj.dx=obj.x-F*camera/obj.z
     obj.dy=obj.y+F*(rise+obj.bob*sin(t*1.5+obj.z))/obj.z
-    if(obj.reflected)reflection.drawImage(obj.reflected,obj.dx*.5,(obj.dy-obj.y)*.5)
+    if(obj.reflected)reflection.drawImage(obj.reflected,obj.dx*waterScale,(obj.dy-obj.y)*waterScale)
   }
-  view.drawImage(planes[0].canvas,planes[0].dx,planes[0].dy)
+  const sky=planes[0]
+  view.drawImage(sky.canvas,sky.dx,sky.dy,sky.w,sky.h)
   view.drawImage(sea.canvas,0,Y)
   const rows=min(dh,195)
   for(let row=0;row<rows;row++){
@@ -892,16 +940,16 @@ function paint(){
     const dx=F*(.0004+.0036*d)*(sin(row*1.71+t*2.2)+sin(row*.23-t)+.75*cos(row*2.5+t*.8))
     const dy=S*(.24+2*d)*sin(row*.49+t)
     view.globalAlpha=.55-.095*d+.055*cos(row*2.6+t)
-    view.drawImage(reflection.canvas,0,(y+dy)*.5,W*.5,h*.5,dx,Y+y,W,h)
+    view.drawImage(reflection.canvas,0,(y+dy)*waterScale,W*waterScale,h*waterScale,dx,Y+y,W,h)
   }
   view.globalAlpha=1
   shimmer(t)
   for(let i=1;i<planes.length;i++){
     const obj=planes[i]
-    view.drawImage(obj.canvas,obj.dx,obj.dy)
+    view.drawImage(obj.canvas,obj.dx,obj.dy,obj.w,obj.h)
   }
   gulls(t)
-  view.drawImage(lighting.canvas,0,0)
+  view.drawImage(lighting.canvas,0,0,W,H)
 }
 let lensTimer
 function rebuild(){
@@ -909,17 +957,32 @@ function rebuild(){
   cancelAnimationFrame(pending)
   pending=requestAnimationFrame(resize)
 }
+// Changing display scale can leave the CSS viewport unchanged. Re-arm the
+// resolution query for the new monitor instead of polling it on every frame.
+function watchResolution(){
+  window.matchMedia?.('(resolution: '+devicePixelRatio+'dppx)').addEventListener('change',()=>{
+    watchResolution()
+    queueResize()
+  },{once:true})
+}
+function queueResize(){
+  if(!planes)return rebuild()
+  clearTimeout(lensTimer)
+  lensTimer=setTimeout(rebuild,140)
+}
 window.addEventListener('wallitor:params',({detail})=>{
   if(Number.isFinite(detail?.parallax))parallax=max(0,min(100,detail.parallax))
+  watchPointer(parallax>0)
   const value=Number.isFinite(detail?.depth)?max(0,min(100,detail.depth)):68
   if(value!==depth){
     depth=value
-    clearTimeout(lensTimer)
-    if(planes)lensTimer=setTimeout(rebuild,140)
-    else rebuild()
+    queueResize()
   }
 })
-window.addEventListener('resize',rebuild)
+// The host sends saved parameters on load. Do not subscribe before then.
+if(standalone)watchPointer(true)
+window.addEventListener('resize',queueResize)
+watchResolution()
 rebuild()
 requestAnimationFrame(animate)
 </script>

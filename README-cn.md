@@ -52,7 +52,9 @@ uv run .\skills\wallitor\scripts\preview.py .\skills\wallitor\templates\comet --
 
 ### 内置壁纸
 
-选择 **添加到壁纸库** 即可复制示例及封面。试试[潮汐时钟](examples/tide-clock.html)，让彩色磨砂玻璃随 Windows 主题切换明暗，显示 CPU 和内存使用率。秒刻度随音频频谱起伏。**动态预览** 使用模拟数据。在独立浏览器中也能打开[示例文件](examples)，但无法读取 Wallitor API。
+选择 **添加到壁纸库** 即可复制示例及封面。[潮汐时钟](examples/tide-clock.html) 会随 Windows 主题切换明暗，显示 CPU 和内存使用率。开启音频频谱后，新版示例的玻璃环随低音律动，秒刻度显示频谱。**动态预览** 使用模拟数据。在浏览器中单独打开[示例文件](examples)无法读取 Wallitor 的系统数据。
+
+新版[海风渔村](examples/fishing-village.html) 支持鼠标视差，主体可按屏幕物理分辨率绘制，最高支持 4K UHD。在 **个性化 → 鼠标拖尾** 选择 **由壁纸绘制**，让不透明度和镜头视差都大于零。鼠标离开屏幕后恢复自动运镜。已导入的壁纸是独立副本，可下载最新 HTML 重新导入。
 
 [![潮汐时钟中的模拟频谱和系统读数](wallitor-gui/src/assets/examples/tide-clock.jpg)](examples/tide-clock.html)
 
