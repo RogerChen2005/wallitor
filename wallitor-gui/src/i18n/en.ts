@@ -108,6 +108,13 @@ export default {
   readOnlyPreview: 'Could not preview this wallpaper',
   bulkQueue: 'Add to queue',
   bulkFavorite: 'Add to favorites',
+  bulkDelete: 'Delete selected',
+  bulkDeletePrompt:
+    'Permanently delete {count} and their files from the library? Your original files will be kept.',
+  bulkPlaying: 'Skipped because playback is active · {count}',
+  bulkHidden: 'Included outside the current filter · {count}',
+  bulkDeleted: 'Deleted {count}',
+  bulkResult: 'Deleted {deleted} · Skipped {skipped} · Failed {failed}',
   trayLaunch: 'Start minimized to the tray',
   paused: 'Paused',
   partPaused: 'Paused on some displays',

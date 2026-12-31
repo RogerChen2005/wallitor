@@ -404,6 +404,126 @@ describe('language preferences', () => {
 })
 
 describe('wallpaper library', () => {
+  it('deduplicates confirmed paths, skips missing and replaced entries, and continues past individual failures', async () => {
+    const store = useWallpaperStore()
+    const locked = { ...cell, path: cell.path + '2' }
+    const denied = { ...cell, path: cell.path + '3' }
+    const missing = { ...cell, path: cell.path + '4' }
+    const changed = { ...cell, path: cell.path + '5' }
+    const replacement = {
+      ...changed,
+      config: { ...cell.config, info: { ...cell.config.info, entry_point: 'new.mp4' } }
+    }
+    const retained = [locked, denied, replacement]
+    store.wpList = [cell, other, ...retained]
+    api.invoke
+      .mockResolvedValueOnce(true)
+      .mockRejectedValueOnce('wallitor:deleteFile')
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          files: Object.fromEntries(retained.map((item) => [item.path, {}])),
+          configs: Object.fromEntries(retained.map((item) => [item.path, item.config]))
+        })
+      )
+    const result = await store.deleteWallpapers([
+      cell,
+      locked,
+      missing,
+      changed,
+      { ...cell },
+      denied,
+      other
+    ])
+    expect(result).toEqual({
+      deleted: [cell, other],
+      skipped: [missing, changed],
+      failed: [locked, denied]
+    })
+    expect(api.invoke.mock.calls).toEqual([
+      ['del_folder', { id: '1700000000' }],
+      ['del_folder', { id: '17000000002' }],
+      ['del_folder', { id: '17000000003' }],
+      ['del_folder', { id: '17000000009' }],
+      ['read_resource_dir']
+    ])
+    expect(store.wpList.map((item) => item.path)).toEqual(retained.map((item) => item.path))
+    expect(store.busy).toBe(false)
+  })
+
+  it('prevents concurrent playback, settings changes, scans and duplicate deletion until the final scan finishes', async () => {
+    const store = useWallpaperStore()
+    store.wpList = [cell, other]
+    let finish!: (value: string) => void
+    const scan = new Promise<string>((resolve) => {
+      finish = resolve
+    })
+    api.invoke.mockResolvedValueOnce(true).mockReturnValueOnce(scan)
+    const deleting = store.deleteWallpapers([cell])
+    expect(store.busy).toBe(true)
+    await expect(store.deleteWallpapers([other])).rejects.toThrow('稍后')
+    await expect(store.deleteWallpaper(other)).rejects.toThrow('稍后')
+    await expect(store.loadSettings()).rejects.toThrow('稍后')
+    await expect(store.applyWallpaper(other)).rejects.toThrow('稍后')
+    expect(await store.loadWallpapers()).toBe(false)
+    expect(api.invoke).toHaveBeenCalledTimes(2)
+    finish('{"files":{}}')
+    expect((await deleting).deleted).toEqual([cell])
+    expect(store.busy).toBe(false)
+  })
+
+  it('does not remove entries from an in-flight scan or a stale library', async () => {
+    const store = useWallpaperStore()
+    store.wpList = [cell]
+    api.invoke.mockRejectedValueOnce('wallitor:readLibrary')
+    const scan = store.loadWallpapers()
+    await expect(store.deleteWallpapers([cell])).rejects.toThrow('稍后')
+    expect(await scan).toBe(false)
+    await expect(store.deleteWallpapers([cell])).rejects.toThrow('资源库')
+    expect(api.invoke.mock.calls).toEqual([['read_resource_dir']])
+  })
+
+  it('keeps confirmed deletions, schedules and cover cleanup consistent even if persistence and refresh fail', async () => {
+    const store = useWallpaperStore()
+    const removed = { ...cell, img: 'blob:removed' }
+    const retained = { ...other, img: 'blob:retained' }
+    store.wpList = [removed, retained]
+    store.settings.queues.B = {
+      mode: 'schedule',
+      enabled: true,
+      interval: 1,
+      ids: ['1700000000', '17000000009'],
+      times: { '1700000000': '08:00', '17000000009': '10:00' }
+    }
+    const release = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    try {
+      api.invoke
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false)
+        .mockRejectedValueOnce('wallitor:readLibrary')
+      const result = await store.deleteWallpapers([removed])
+      expect(result.deleted).toEqual([removed])
+      expect(result.failed).toEqual([])
+      expect(result.warning).toContain('设置')
+      expect(result.warning).toContain('资源库')
+      expect(store.layoutSaveFailed).toBe(true)
+      expect(store.wpList).toEqual([retained])
+      expect(store.settings.queues.B).toMatchObject({
+        ids: ['17000000009'],
+        times: { '17000000009': '10:00' },
+        enabled: false
+      })
+      expect(store.settings.queues.B.times).toEqual({ '17000000009': '10:00' })
+      expect(release.mock.calls).toEqual([['blob:removed']])
+      await store.rememberLayout()
+      expect(store.layoutSaveFailed).toBe(false)
+      expect(api.invoke).toHaveBeenLastCalledWith('set_settings', { settings: store.settings })
+    } finally {
+      release.mockRestore()
+    }
+  })
+
   it('passes a directory ID for deletion, not the Windows path, and refreshes', async () => {
     const store = useWallpaperStore()
     api.invoke.mockResolvedValueOnce(true).mockResolvedValueOnce('{"files":{}}')
@@ -961,6 +1081,81 @@ describe('multi-display playback', () => {
     await store.refreshDisplays()
     expect(requests).toMatchObject([{ displayId: 'B', id: playlist.ids[1], mute: true }])
   })
+
+  it('saves all affected queues and disconnected layouts together and never removes a failed item', async () => {
+    setActivePinia(createPinia())
+    const { store } = simulatePlayers()
+    const [first, second] = playlist.ids
+    const saved = { id: second, mute: true }
+    const third = { ...cell, path: cell.path + '3' }
+    const id = '17000000003'
+    const queues = {
+      A: {
+        ...playlist,
+        ids: [first, second, id],
+        mode: 'schedule',
+        times: { [first]: '06:00', [second]: '12:00', [id]: '18:00' }
+      },
+      B: { ...playlist, ids: [id, second, 'unreadable'] }
+    }
+    api.invoke.mockResolvedValueOnce(
+      JSON.stringify({
+        ...store.settings,
+        queues,
+        last_playback: { A: { id: first, mute: false }, B: saved }
+      })
+    )
+    await store.loadSettings()
+    await loadLibrary(store)
+    store.wpList.push(third)
+    api.invoke.mockClear()
+    api.invoke
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(
+        JSON.stringify({ files: { [other.path]: {} }, configs: { [other.path]: other.config } })
+      )
+    const result = await store.deleteWallpapers([cell, other, third])
+    expect(result).toEqual({ deleted: [cell, third], skipped: [], failed: [other] })
+    expect(store.settings.last_playback).toEqual({ B: saved })
+    expect(store.settings.queues.A).toEqual({
+      ...queues.A,
+      ids: [second],
+      times: { [second]: '12:00' },
+      enabled: false
+    })
+    expect(store.settings.queues.B).toEqual({ ...queues.B, ids: [second, 'unreadable'] })
+    expect(api.invoke.mock.calls.map(([cmd]) => cmd)).toEqual([
+      'del_folder',
+      'del_folder',
+      'del_folder',
+      'set_settings',
+      'read_resource_dir'
+    ])
+    expect(api.invoke.mock.calls[3][1]).toEqual({ settings: store.settings })
+  })
+
+  it.each(['B', 'all', 'span'])(
+    'rechecks active players on %s before batch deletion',
+    async (target) => {
+      const { store } = simulatePlayers()
+      await loadLibrary(store)
+      store.selectTarget(target)
+      await store.applyWallpaper(cell)
+      store.selectTarget('A')
+      api.invoke.mockClear()
+      const skipped = await store.deleteWallpapers([cell, cell])
+      expect(skipped).toEqual({ deleted: [], skipped: [cell], failed: [] })
+      expect(api.invoke).not.toHaveBeenCalled()
+      api.invoke.mockResolvedValueOnce(true)
+      const result = await store.deleteWallpapers([cell, other])
+      expect(result).toEqual({ deleted: [other], skipped: [cell], failed: [] })
+      expect(api.invoke.mock.calls[0]).toEqual(['del_folder', { id: playlist.ids[1] }])
+      expect(store.isPlaying(cell)).toBe(true)
+    }
+  )
 
   it.each(['retry', 'stop', 'opt-out', 'replace'])(
     'retains unreadable assignments until a successful scan or explicit change (%s)',

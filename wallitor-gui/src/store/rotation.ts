@@ -232,7 +232,7 @@ export function createRotation(host: RotationHost) {
     for (const id of [...pending.keys(), ...remaining.keys()]) if (!next[id]?.enabled) cancel(id)
   }
 
-  // Playback and deletion may have completed before a settings write fails.
+  // Playback may have completed before a settings write fails.
   // Don't let a stale timer undo the user's choice in the current session.
   async function reconcile(next: Queues, target: string) {
     try {
@@ -331,24 +331,29 @@ export function createRotation(host: RotationHost) {
       await reconcile(updated, target)
   }
 
-  async function forget(key: string) {
+  // The store persists the queues and dormant display assignments together
+  // after deletion. The in-memory state must change even if that write fails.
+  function forget(removed: ReadonlySet<string>) {
     const updated = { ...queues.value }
     let changed = false
     const resync: string[] = []
     for (const [id, config] of Object.entries(updated)) {
-      if (!config.ids.includes(key)) continue
-      const ids = config.ids.filter((item) => item !== key)
+      const ids = config.ids.filter((item) => !removed.has(item))
+      if (ids.length === config.ids.length) continue
       updated[id] = { ...config, ids, enabled: config.enabled && ids.length >= 2 }
       if (config.times) {
-        const times = { ...config.times }
-        delete times[key]
-        updated[id].times = times
+        updated[id].times = Object.fromEntries(
+          Object.entries(config.times).filter(([key]) => !removed.has(key))
+        )
       }
       if (config.mode === 'schedule' && updated[id].enabled) resync.push(id)
       changed = true
     }
-    if (changed) await reconcile(updated, host.target.value)
+    if (!changed) return false
+    host.settings.value.queues = updated
+    cancelInactive(updated)
     for (const id of resync) schedule(id, 0)
+    return true
   }
 
   return {

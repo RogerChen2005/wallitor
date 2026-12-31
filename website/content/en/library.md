@@ -19,6 +19,12 @@ Click the star on a card to add it to Favorites. Press **Ctrl+F** to search by t
 
 Use **Folders → New folder** to group wallpapers. Each wallpaper can belong to one folder and carry multiple tags. Folders leave files in place on disk. Right-click a folder and choose **Dissolve folder** to return its wallpapers to Unfiled.
 
+## Delete multiple wallpapers
+
+Choose **Select**, mark the wallpapers to remove, then choose **Delete selected**. Selections persist when you change search terms or filters. Review the list before confirming, including any items hidden by the current filter.
+
+Wallitor permanently removes library copies and their queue entries. It keeps the original files and skips wallpapers playing on any display. Failed items stay selected for retry.
+
 ## Save effects for one wallpaper
 
 Click the cover to open **Personalize**. For example, select Harbor breeze, reduce camera parallax and then adjust depth of field. Click **Save effects** to keep your changes. Applying the wallpaper also saves the effects.

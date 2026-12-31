@@ -167,7 +167,7 @@ Enlarge the window to keep the display map and wallpaper details on the right. S
 - Adjust zoom, position and HTML controls. Videos also support volume, playback speed and fit.
 - For HTML wallpapers, **Data permissions** lists the optional data the page requests. Each switch takes effect immediately. Wallitor asks for confirmation when you turn **Audio spectrum**, **Audio beat** or **Individual icon positions** back on. See [privacy and revocation](docs/html-api.md#permissions-and-privacy) and the [TypeScript declarations](skills/wallitor/wallitor.d.ts).
 - Pointer access and cursor trails default to off. Light, Stardust and Fireflies work with HTML or video and never grant the page access on their own. HTML receives coordinates only with explicit pointer access or a visible **Drawn by wallpaper** trail. The player shares up to 30 desktop samples per second and stops sampling for a paused wallpaper. Shared packages require a fresh opt-in. See [personalization and HTML events](docs/personalization.md).
-- Select multiple items to favorite, move into logical folders or add to a queue. Choose sequential, shuffle or daily schedules in local time. Global shortcuts can show Wallitor, pause or resume, mute or skip.
+- Select multiple items to favorite, move into logical folders, add to a queue or delete. Review the list before deleting. Wallitor skips wallpapers currently playing. Choose sequential, shuffle or daily schedules in local time. Global shortcuts can show Wallitor, pause or resume, mute or skip.
 
 ### HTML projects
 

@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { t, errorMessage, wallpaperCount } from '@/i18n'
-import { computed, defineAsyncComponent, onActivated, onDeactivated, ref, watch, toRefs } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  h,
+  onActivated,
+  onDeactivated,
+  ref,
+  watch,
+  toRefs
+} from 'vue'
 import { useLibraryView, type LibraryScope } from '@/store/libraryView'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { ElButton, ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
@@ -28,6 +37,7 @@ import {
   ArrowUpDown,
   Tags,
   FolderInput,
+  Trash2,
   Repeat2,
   X
 } from '@lucide/vue'
@@ -323,6 +333,61 @@ async function stop() {
   }
 }
 
+async function removeSelected() {
+  if (busy.value || !picked.value.length) return
+  // Snapshot the actual selection, including items outside the current filters.
+  const candidates = picked.value.filter((cell) => !store.isPlaying(cell))
+  const playing = picked.value.length - candidates.length
+  if (!candidates.length) {
+    ElMessage.warning(t('stopFirst'))
+    return
+  }
+  const visible = new Set(items.value.map((cell) => cell.path))
+  const hidden = candidates.filter((cell) => !visible.has(cell.path)).length
+  const prompt = h('div', [
+    h('p', t('bulkDeletePrompt', { count: wallpaperCount(candidates.length) })),
+    playing ? h('p', t('bulkPlaying', { count: playing })) : null,
+    hidden ? h('p', t('bulkHidden', { count: hidden })) : null,
+    h(
+      'ul',
+      { class: 'delete-list' },
+      candidates.map((cell) => h('li', cell.config.name))
+    )
+  ])
+  const confirmed = await ElMessageBox.confirm(prompt, t('bulkDelete'), {
+    confirmButtonText: t('delete'),
+    cancelButtonText: t('cancel'),
+    confirmButtonType: 'danger',
+    autofocus: false,
+    closeIcon: X,
+    type: 'warning'
+  }).catch(() => false)
+  if (!confirmed || !active || busy.value) return
+  if (candidates.some((cell) => cell.path === inspected.value?.path) && !(await confirmLeave()))
+    return
+  deleting.value = true
+  try {
+    const result = await whileBusy(() => store.deleteWallpapers(candidates))
+    const { deleted, failed, skipped } = result
+    if (failed.length) {
+      selection.clear()
+      for (const cell of failed) selection.add(cell.path)
+      if (failed.some((cell) => !visible.has(cell.path))) resetFilters()
+    } else endSelection()
+    const kept = playing + skipped.length
+    if (kept || failed.length) {
+      ElMessage.warning(
+        t('bulkResult', { deleted: deleted.length, skipped: kept, failed: failed.length })
+      )
+    } else ElMessage.success(t('bulkDeleted', { count: wallpaperCount(deleted.length) }))
+    if (result.warning) ElMessage.warning(result.warning)
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    deleting.value = false
+  }
+}
+
 async function remove(item?: Cell) {
   menu.value = undefined
   if (!item || busy.value) return
@@ -335,7 +400,7 @@ async function remove(item?: Cell) {
     await ElMessageBox.confirm(t('deletePrompt', { name: item.config.name }), t('deleteTitle'), {
       confirmButtonText: t('delete'),
       cancelButtonText: t('cancel'),
-      confirmButtonClass: 'el-button--danger',
+      confirmButtonType: 'danger',
       closeIcon: X,
       type: 'warning'
     })
@@ -458,7 +523,7 @@ async function remove(item?: Cell) {
       </div>
       <div v-if="selecting" class="selection">
         <span>{{ t('selectedCount', { count: picked.length }) }}</span>
-        <button @click="selectMatches">
+        <button :disabled="busy" @click="selectMatches">
           {{ items.every((c) => selection.has(c.path)) ? t('clearSelection') : t('selectAll') }}
         </button>
         <button :disabled="!picked.length || busy" @click="folderCells = picked">
@@ -469,6 +534,13 @@ async function remove(item?: Cell) {
         </button>
         <button :disabled="!picked.length || !store.targetId || busy" @click="batch('queue')">
           {{ t('bulkQueue') }}
+        </button>
+        <button
+          class="bulk-delete"
+          :disabled="!picked.length || busy || !store.settingsReady || !!store.loadError"
+          @click="removeSelected"
+        >
+          <Trash2 />{{ t('bulkDelete') }}
         </button>
       </div>
       <div v-if="store.layoutSaveFailed" class="warning" role="alert">
@@ -707,6 +779,22 @@ async function remove(item?: Cell) {
   gap: 6px;
   align-items: center;
   color: var(--accent);
+}
+.selection .bulk-delete {
+  margin-left: auto;
+  color: var(--danger);
+  border-radius: 8px;
+}
+.selection .bulk-delete:enabled:hover {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+:global(.el-message-box .delete-list) {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  max-height: min(190px, 30vh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--muted);
 }
 .selection button:disabled {
   color: var(--muted);
