@@ -35,6 +35,23 @@ it('reuses one cached frame for a visible video with no manual cover', async () 
   releaseCovers([cell])
 })
 
+it('lets the next visible tile retry a failed thumbnail read and shares that retry', async () => {
+  const cell = video()
+  api.invoke
+    .mockRejectedValueOnce(new Error('temporary read failure'))
+    .mockResolvedValue(new Uint8Array([255, 216, 255, 217]).buffer)
+  await loadCover(cell)
+  expect(cell.img).toBe('')
+  expect(api.invoke).toHaveBeenCalledOnce()
+
+  await Promise.all([loadCover(cell), loadCover(cell)])
+  expect(api.invoke).toHaveBeenCalledTimes(2)
+  expect(cell.img).toMatch(/^blob:/)
+  await loadCover(cell)
+  expect(api.invoke).toHaveBeenCalledTimes(2)
+  releaseCovers([cell])
+})
+
 it('ties a new frame to the entry point read before decoding', async () => {
   const cell = video()
   const bytes = [255, 216, 255, 217]
