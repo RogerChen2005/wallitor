@@ -415,6 +415,41 @@ describe('wallpaper library', () => {
     expect(store.busy).toBe(false)
   })
 
+  it.each([
+    ['before', 'A.mp4', 35],
+    ['after', 'A.mp4', 35],
+    ['before', 'replacement.mp4', 80],
+    ['after', 'replacement.mp4', 80]
+  ] as const)(
+    'keeps the right volume when a save finishes %s a refresh of %s',
+    async (order, entry, volume) => {
+      const store = useWallpaperStore()
+      const config = { ...cell.config, option: { mute: false, volume: 80 } }
+      store.wpList = [{ ...cell, config }]
+      const source = store.wpList[0]!
+      const snapshot = JSON.stringify({
+        files: { [cell.path]: { 'config.json': 'config' } },
+        configs: { [cell.path]: { ...config, info: { ...config.info, entry_point: entry } } }
+      })
+      let finish!: () => void
+      const pending = new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      const saveFirst = order === 'before'
+      api.invoke
+        .mockReturnValueOnce(saveFirst ? pending.then(() => snapshot) : snapshot)
+        .mockReturnValueOnce(saveFirst ? undefined : pending)
+      const loading = store.loadWallpapers()
+      const saving = store.saveStyle(source, { mute: false, volume: 35 })
+      await (saveFirst ? saving : loading)
+      finish()
+      await Promise.all([loading, saving])
+      expect(source.config.option.volume).toBe(35)
+      expect(store.wpList[0]?.config.info.entry_point).toBe(entry)
+      expect(store.wpList[0]?.config.option.volume).toBe(volume)
+    }
+  )
+
   it('leaves the entire selection in place on a failed folder write', async () => {
     const store = useWallpaperStore()
     store.wpList = [cell, other].map((item) => ({
