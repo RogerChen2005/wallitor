@@ -47,8 +47,8 @@ const store = useWallpaperStore()
 const scope = defineProps<LibraryScope>()
 const router = useRouter()
 const view = useLibraryView(scope)
-const { filters, query, folders, collection, tags, filtered, items, sort } = toRefs(view)
-const { resetFilters } = view
+const { filters, query, folders, collection, tags, filtered, items, sort, picked } = toRefs(view)
+const { resetFilters, selection, selectMatches } = view
 const isLibrary = computed(() => !scope.favorites && !scope.folder)
 const heading = computed(() => {
   if (scope.folder) return scope.folder === noFolder ? t('uncategorized') : scope.folder
@@ -75,8 +75,6 @@ const selected = ref<Cell>()
 const menu = ref<{ x: number; y: number; cell: Cell }>()
 const folderCells = ref<Cell[]>([])
 const selecting = ref(false)
-const selection = ref(new Set<string>())
-const picked = computed(() => collection.value.filter((item) => selection.value.has(item.path)))
 const widthQuery = matchMedia('(min-width: 1160px)')
 const wide = ref(widthQuery.matches)
 const pinned = ref(false)
@@ -115,11 +113,6 @@ watch(
     if (!selected.value) applying.value = false
   }
 )
-watch(collection, (items) => {
-  if (!selection.value.size) return
-  const paths = new Set(items.map((item) => item.path))
-  selection.value = new Set([...selection.value].filter((path) => paths.has(path)))
-})
 async function confirmLeave() {
   if (!draft.dirty) return true
   return ElMessageBox.confirm(t('discardStyle'), t('personalize'), {
@@ -136,17 +129,11 @@ async function confirmLeave() {
 }
 function endSelection() {
   selecting.value = false
-  selection.value.clear()
+  selection.clear()
 }
 function folderSaved() {
   folderCells.value = []
   endSelection()
-}
-function selectMatches() {
-  const remove = items.value.every((item) => selection.value.has(item.path))
-  for (const item of items.value)
-    if (remove) selection.value.delete(item.path)
-    else selection.value.add(item.path)
 }
 async function batch(action: 'queue' | 'favorite') {
   if (!picked.value.length || busy.value) return
@@ -289,8 +276,8 @@ async function toggleQueued(item?: Cell) {
 async function openDetails(item: Cell) {
   if (busy.value) return
   if (selecting.value) {
-    if (selection.value.has(item.path)) selection.value.delete(item.path)
-    else selection.value.add(item.path)
+    if (selection.has(item.path)) selection.delete(item.path)
+    else selection.add(item.path)
     return
   }
   if (item.path !== inspected.value?.path && !(await confirmLeave())) return
