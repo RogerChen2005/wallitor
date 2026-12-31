@@ -96,7 +96,10 @@ pub fn run() -> ExitCode {
         .register_asynchronous_uri_scheme_protocol("wallitor-video", video_stream::serve)
         // Disable the default menu in every WebView2, including dynamically
         // created players and embedded documents. DOM events remain available.
-        .on_page_load(|view, _| {
+        .on_page_load(|view, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                setup::apply_backdrop(view);
+            }
             let _ = view.with_webview(|platform| {
                 // SAFETY: the controller is accessed on its owning UI thread.
                 unsafe {

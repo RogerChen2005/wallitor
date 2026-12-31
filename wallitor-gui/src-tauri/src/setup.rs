@@ -1,4 +1,18 @@
-use tauri::{App, AppHandle, Manager, WindowEvent};
+use tauri::{App, AppHandle, Manager, Webview, WindowEvent};
+
+// WebView2 is transparent. Expose the native backdrop only after DWM accepts
+// it, and only on the library window. A reload creates a new document.
+pub fn apply_backdrop(view: &Webview) {
+    if view.label() != "main" {
+        return;
+    }
+    let window = view.window();
+    if window_vibrancy::apply_mica(&window, None).is_ok() {
+        let _ = view.eval("document.documentElement.dataset.backdrop = 'mica'");
+    } else if window_vibrancy::apply_acrylic(&window, Some((10, 10, 10, 210))).is_ok() {
+        let _ = view.eval("document.documentElement.dataset.backdrop = 'acrylic'");
+    }
+}
 
 pub fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -22,10 +36,6 @@ pub fn init(app: &mut App, tray: bool) -> Result<(), Box<dyn std::error::Error>>
             }
         }
     });
-    // Windows versions and accessibility settings can disable both effects.
-    if window_vibrancy::apply_mica(&win, None).is_err() {
-        let _ = window_vibrancy::apply_acrylic(&win, Some((10, 10, 10, 210)));
-    }
     let icon = app.default_window_icon().ok_or("No application icon")?;
     win.set_icon(icon.clone())?;
     crate::tray::install(app, icon.clone())?;
